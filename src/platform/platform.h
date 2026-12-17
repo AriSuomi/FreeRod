@@ -207,6 +207,10 @@ const uint8_t * plat_loadFile(
 	size_t *	 pSize
 );
 
+bool plat_fileExists(
+	const char * pName
+);
+
 void plat_freeFile(
 	const uint8_t * pData
 );

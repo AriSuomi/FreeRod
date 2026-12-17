@@ -8,6 +8,7 @@ add_library(freerod_core STATIC
     main.c
     dos/dos.c
     dos/fpu.c
+    game/amiga.c
     game/anim.c
     game/calendar.c
     game/cars.c

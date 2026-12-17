@@ -11,17 +11,24 @@
  *
  * 			Opening: Enter, Esc, Space or a mouse click skips a screen.
  * 			Viewer: Right/Left (or PageDown/PageUp) = next/previous
- * 			resource, Home = title, Esc = quit.
+ * 			resource, Home = title, Esc = quit; in Amiga mode 0..6 =
+ * 			palette.
  *
  * 			Switches of the original (any case): 1, nomouse, demo, auto,
  * 			nouemem.
  *
  * 			Options:
  * 			--data DIR			folder with the original game files
- * 								(default: original)
+ * 								(default: original, with --amiga
+ * 								original/Amiga)
+ * 			--amiga				Amiga mode: use the Amiga files
+ * 								(docs/amiga.md); so far only the
+ * 								resource viewer
  * 			--saves DIR			folder for saved games (default: saves)
  * 			--mod DIR			folder with replacement PNGs, e.g.
- * 								mods/hires (lib1/000.png, ...)
+ * 								mods/hires (lib1/000.png, ...); Amiga
+ * 								mode uses its subfolder amiga
+ * 								(amiga/lib/000.png, ...)
  * 			--viewer			skip the opening, start in the viewer
  * 			--show N			resource the viewer shows first
  * 								(default 0)
@@ -71,6 +78,7 @@
 #include <string.h>
 
 #include "dos/dos.h"
+#include "game/amiga.h"
 #include "game/challenge.h"
 #include "game/cursor.h"
 #include "game/exe.h"
@@ -106,6 +114,7 @@
  */
 typedef struct main__options_tag {
 	const char * pDataDir;	  /**< Folder with the game files. */
+	bool		 amiga;		  /**< Use the Amiga files. */
 	const char * pSaveDir;	  /**< Folder for saved games. */
 	const char * pModDir;	  /**< Replacement folder, or NULL. */
 	const char * pScreenshot; /**< Screenshot file, or NULL. */
@@ -195,6 +204,8 @@ static void main__runViewer(
 	long maxFrames
 );
 
+static void main__setViewerPalette(void);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -215,6 +226,16 @@ static main__Click main__clicks[MAIN_MAX_CLICKS];
  * The test joystick moves of the --joystick-at options, in order.
  */
 static main__JoystickMove main__moves[MAIN_MAX_MOVES];
+
+/**
+ * Amiga mode: the palette the viewer shows, 0..AMIGA_PALETTE_COUNT - 1.
+ */
+static int main__amigaPalette;
+
+/**
+ * Amiga mode: the replacement folder, the amiga subfolder of --mod.
+ */
+static char main__amigaModDir[512];
 
 /*******************************************************************************
 ;
@@ -246,7 +267,8 @@ int main(
 	char ** pArgv
 ) {
 	main__Options options = {
-		.pDataDir = "original",
+		.pDataDir = NULL,
+		.amiga = false,
 		.pSaveDir = "saves",
 		.pModDir = NULL,
 		.pScreenshot = NULL,
@@ -276,6 +298,15 @@ int main(
 		return 2;
 	}
 
+	if (!options.pDataDir) {
+		options.pDataDir = options.amiga ? "original/Amiga" : "original";
+	}
+
+	if (options.amiga && !options.viewerOnly) {
+		plat_log("Amiga mode: only the resource viewer so far");
+		options.viewerOnly = true;
+	}
+
 	plat_setDataDir(options.pDataDir);
 	plat_setSaveDir(options.pSaveDir);
 
@@ -283,7 +314,19 @@ int main(
 		return 1;
 	}
 
-	plat_setModDir(options.pModDir);
+	const char * pModDir = options.pModDir;
+
+	if (options.amiga && pModDir) {
+		snprintf(
+			main__amigaModDir,
+			sizeof main__amigaModDir,
+			"%s/amiga",
+			pModDir
+		);
+		pModDir = main__amigaModDir;
+	}
+
+	plat_setModDir(pModDir);
 
 	if (options.moveCount > 0 && !plat_attachTestJoystick()) {
 		plat_shutdown();
@@ -309,7 +352,18 @@ int main(
 
 	screen_initSurfaces();
 	input_init();
-	video_setGamePalette();
+
+	if (options.amiga && !amiga_load()) {
+		plat_log(
+			"could not load the Amiga program from %s",
+			options.pDataDir
+		);
+		input_shutdown();
+		plat_shutdown();
+		return 1;
+	}
+
+	main__setViewerPalette();
 
 	if (!lib_open()) {
 		plat_log(
@@ -318,17 +372,22 @@ int main(
 		);
 		input_shutdown();
 		plat_shutdown();
+		amiga_unload();
 		return 1;
 	}
 
-	if (!exe_load()) {
+	if (!options.amiga && !exe_load()) {
 		input_shutdown();
 		plat_shutdown();
 		lib_close();
 		return 1;
 	}
 
-	cursor_init();
+	if (!options.amiga) {
+		/* The cursor shapes are PC data; the viewer hides the cursor. */
+		cursor_init();
+	}
+
 	main__options = options;
 
 	bool testing = options.shotAt >= 0 || options.clickCount > 0 ||
@@ -348,7 +407,7 @@ int main(
 	plat_setCursor(0, 0, 0, 0, 0);
 	input_shutdown();
 	plat_selectPage(0);
-	video_setGamePalette();
+	main__setViewerPalette();
 
 	if (options.show < 0 || options.show >= lib_count()) {
 		options.show = 0;
@@ -377,6 +436,7 @@ int main(
 	plat_shutdown();
 	lib_close();
 	exe_unload();
+	amiga_unload();
 
 	return exitCode;
 }
@@ -399,6 +459,7 @@ static void main__exitGame(void) {
 	plat_shutdown();
 	lib_close();
 	exe_unload();
+	amiga_unload();
 	exit(MAIN_EXIT_CODE);
 }
 
@@ -456,7 +517,21 @@ static void main__showResource(
 		plat_drawImage(image, left, top);
 	}
 
-	char title[128];
+	char kind[32];
+
+	if (amiga_active()) {
+		snprintf(
+			kind,
+			sizeof kind,
+			"%d planes  palette %d",
+			pResource->planeCount,
+			main__amigaPalette
+		);
+	} else {
+		snprintf(kind, sizeof kind, "%s", main__resourceKindName(pResource));
+	}
+
+	char title[160];
 
 	snprintf(
 		title,
@@ -467,7 +542,7 @@ static void main__showResource(
 		lib_count() - 1,
 		pResource->width,
 		pResource->height,
-		main__resourceKindName(pResource),
+		kind,
 		plat_imageIsReplaced(image) ? "  [replaced]" : ""
 	);
 	plat_setTitle(title);
@@ -587,6 +662,11 @@ static bool main__parseOptions(
 
 		if (strcmp(pOption, "--viewer") == 0) {
 			pOptions->viewerOnly = true;
+			continue;
+		}
+
+		if (strcmp(pOption, "--amiga") == 0) {
+			pOptions->amiga = true;
 			continue;
 		}
 
@@ -779,6 +859,15 @@ static void main__runViewer(
 				running = false;
 			}
 
+			bool paletteKey = amiga_active() && key >= '0' &&
+				key < '0' + AMIGA_PALETTE_COUNT;
+
+			if (paletteKey) {
+				main__amigaPalette = key - '0';
+				main__setViewerPalette();
+				main__showResource(shown);
+			}
+
 			int next = main__nextResource(shown, key);
 
 			if (next != shown) {
@@ -789,6 +878,22 @@ static void main__runViewer(
 
 		plat_present();
 		frames++;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the colors the viewer shows resources in.
+ *
+ * \details	PC: the game palette. Amiga mode: the Amiga palette chosen
+ * 			with the keys 0..6 (0 at the start).
+ *
+ ******************************************************************************/
+static void main__setViewerPalette(void) {
+	if (amiga_active()) {
+		amiga_setPalette(main__amigaPalette);
+	} else {
+		video_setGamePalette();
 	}
 }
 

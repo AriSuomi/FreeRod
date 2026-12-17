@@ -5,11 +5,13 @@
  * \brief	Graphics libraries Lib1 and Lib2.
  *
  * \details	Port of OpenLibraries (1f38:6943), LibReadResource (1f38:62ba)
- * 			and LibDecode (1e92:0006). Format notes are in CLAUDE.md, "Data
- * 			formats".
+ * 			and LibDecode (1e92:0006). Format notes are in docs/formats.md.
  *
  * 			Resources are numbered across both files: ids
  * 			0..lib_count() - 1, Lib1 first, then Lib2.
+ *
+ * 			In Amiga mode (amiga_active) the files are libstart.p and
+ * 			lib.p instead: 6 + 375 resources, libstart.p first.
  *
  ******************************************************************************/
 
@@ -52,11 +54,12 @@ enum {
 typedef struct lib_resource_tag {
 	uint16_t		width;		  /**< Width in pixels. */
 	uint16_t		height;		  /**< Height in pixels. */
-	uint16_t		unpackedSize; /**< Size in bytes of all 4 planes. */
+	uint16_t		unpackedSize; /**< Size in bytes of all planes. */
 	uint8_t			flag;		  /**< LIB_FLAG_IMAGE, _SPRITE or _MONO. */
+	uint8_t			planeCount;	  /**< Bit planes: PC 1 or 4, Amiga 1..6. */
 	uint8_t			tokenCount;	  /**< Number of tokens used. */
 	uint8_t			tokens[16];	  /**< Bytes that stand for runs. */
-	const uint8_t * pPacked;	  /**< First byte after the 0xBC marker. */
+	const uint8_t * pPacked;	  /**< First packed byte (PC: after 0xBC). */
 	uint16_t		packedSize;	  /**< Bytes at pPacked. */
 	char			name[16];	  /**< "lib1/000", used for replacements. */
 } lib_Resource;

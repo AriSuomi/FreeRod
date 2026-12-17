@@ -921,6 +921,38 @@ const uint8_t * plat_loadFile(
 
 /** ****************************************************************************
  *
+ * \brief	Tell whether a game file exists.
+ *
+ * \param	pName			File name in the data folder, as for
+ * 							plat_loadFile.
+ *
+ * \retval	true	plat_loadFile can open the file.
+ * \retval	false	It cannot; nothing is logged.
+ *
+ * \details	Lets the game look for a file in more than one place without
+ * 			logging the places where it is not.
+ *
+ ******************************************************************************/
+bool plat_fileExists(
+	const char * pName
+) {
+	char path[640];
+
+	snprintf(path, sizeof path, "%s/%s", plat__dataDir, pName);
+
+	FILE * pFile = fopen(path, "rb");
+
+	if (!pFile) {
+		return false;
+	}
+
+	fclose(pFile);
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Release a file loaded with plat_loadFile or plat_readSave.
  *
  * \param	pData			File contents, or NULL.
@@ -2621,10 +2653,10 @@ static void plat__drawCursor(void) {
 
 	const int scale = plat__renderScale;
 	SDL_Rect  source = {
-		0,
-		plat__cursorSource * textureHeight / pImage->height,
-		textureWidth,
-		plat__cursorRows * textureHeight / pImage->height,
+		 0,
+		 plat__cursorSource * textureHeight / pImage->height,
+		 textureWidth,
+		 plat__cursorRows * textureHeight / pImage->height,
 	};
 	SDL_Rect target = {
 		plat__cursorLeft * scale,

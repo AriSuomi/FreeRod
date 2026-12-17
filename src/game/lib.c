@@ -5,7 +5,10 @@
  * \brief	Graphics libraries Lib1 and Lib2.
  *
  * \details	Loads both library files, parses their entry tables and decodes
- * 			resources to indexed pixels.
+ * 			resources to indexed pixels. In Amiga mode the files are the
+ * 			Amiga's libstart.p and lib.p: big-endian 28-byte entries, 1 to
+ * 			6 planes, no start marker, the same packing with the Amiga's
+ * 			token tables (docs/formats.md).
  *
  ******************************************************************************/
 
@@ -20,6 +23,7 @@
 #include <string.h>
 
 #include "game/lib.h"
+#include "game/amiga.h"
 #include "platform/platform.h"
 
 /*******************************************************************************
@@ -28,16 +32,51 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define LIB_TOTAL_RESOURCES 277	 /**< OpenLibraries requires 0x115. */
-#define LIB_ENTRY_SIZE		30	 /**< Bytes per library entry. */
-#define LIB_MARKER			0xBC /**< First byte of each resource. */
-#define LIB_FILE_COUNT		2	 /**< Lib1 and Lib2. */
+#define LIB_TOTAL_RESOURCES	 277  /**< OpenLibraries requires 0x115. */
+#define LIB_ENTRY_SIZE		 30	  /**< Bytes per library entry. */
+#define LIB_MARKER			 0xBC /**< First byte of each resource. */
+#define LIB_FILE_COUNT		 2	  /**< Lib1 and Lib2. */
+#define LIB_TOKENS			 16	  /**< Tokens of a resource at most. */
+#define LIB_PC_PLANES		 4	  /**< Planes of a PC image or sprite. */
+
+#define LIB_AMIGA_RESOURCES	 381 /**< libstart.p 6, lib.p 375. */
+#define LIB_AMIGA_ENTRY_SIZE 28	 /**< Bytes per Amiga entry. */
+#define LIB_AMIGA_MAX_PLANES 6	 /**< 64 colors (Extra Half-Brite). */
+
+/**
+ * Resources at most: the Amiga's count, the larger one.
+ */
+#define LIB_MAX_RESOURCES LIB_AMIGA_RESOURCES
+
+/**
+ * Amiga resource numbers: libstart.p from 1000, lib.p from 1, the bases
+ * FUN_000604ca (Amiga 5:04ca) sets for FUN_000603ec (Amiga 5:03ec).
+ */
+#define LIB_AMIGA_START_BASE 1000
+#define LIB_AMIGA_LIB_BASE	 1
+
+/**
+ * Hunk 58 of Street_Rod: the Amiga's run lengths (+0x00) and byte values
+ * (+0x10) for the 16 per-resource tokens.
+ */
+#define LIB_AMIGA_TOKEN_HUNK	58
+#define LIB_AMIGA_TOKEN_LENGTHS 0x00
+#define LIB_AMIGA_TOKEN_VALUES	0x10
 
 /*******************************************************************************
 ;
 ;	T Y P E S
 ;
 ;-----------------------------------------------------------------------------*/
+
+/**
+ * One library file.
+ */
+typedef struct lib__file_tag {
+	const char * pFileName; /**< File name on the disk. */
+	const char * pName;		/**< Resource name prefix, e.g. "lib1". */
+	int			 disk;		/**< Amiga disk, 1 or 2; 0 on the PC. */
+} lib__File;
 
 /*******************************************************************************
 ;
@@ -53,13 +92,27 @@ static uint32_t lib__readU32(
 	const uint8_t * pBytes
 );
 
+static uint16_t lib__readBigU16(
+	const uint8_t * pBytes
+);
+
+static uint32_t lib__readBigU32(
+	const uint8_t * pBytes
+);
+
 static void lib__readTokens(
 	lib_Resource *	pResource,
-	const uint8_t * pEntry
+	const uint8_t * pTokens
 );
 
 static bool lib__parseLibrary(
 	int				fileIndex,
+	const uint8_t * pFile,
+	size_t			size
+);
+
+static bool lib__parseAmigaLibrary(
+	const char *	pLibraryName,
 	const uint8_t * pFile,
 	size_t			size
 );
@@ -98,12 +151,35 @@ static const uint8_t lib__tokenValues[16] = {
 /* clang-format on */
 
 /**
- * Contents of Lib1 and Lib2, from plat_loadFile.
+ * The PC libraries.
+ */
+static const lib__File lib__pcFiles[LIB_FILE_COUNT] = {
+	{ "Lib1", "lib1", 0 },
+	{ "Lib2", "lib2", 0 },
+};
+
+/**
+ * The Amiga libraries.
+ */
+static const lib__File lib__amigaFiles[LIB_FILE_COUNT] = {
+	{ "libstart.p", "libstart", 1 },
+	{ "lib.p",	   "lib",	  2 },
+};
+
+/**
+ * Contents of both library files, from plat_loadFile or amiga_loadFile.
  */
 static const uint8_t * lib__files[LIB_FILE_COUNT];
 
-static lib_Resource lib__resources[LIB_TOTAL_RESOURCES]; /**< All resources. */
-static int			lib__count;							 /**< Loaded. */
+static lib_Resource lib__resources[LIB_MAX_RESOURCES]; /**< All resources. */
+static int			lib__count;						   /**< Loaded. */
+static int			lib__firstCount;				   /**< In the 1st file. */
+
+/**
+ * Token tables in use: the PC's above, or the Amiga's from Street_Rod.
+ */
+static const uint8_t * lib__pTokenLengths = lib__tokenLengths;
+static const uint8_t * lib__pTokenValues = lib__tokenValues; /**< Values. */
 
 /*******************************************************************************
 ;
@@ -119,35 +195,77 @@ static int			lib__count;							 /**< Loaded. */
  * \retval	false	A file is missing or corrupt; the reason is logged.
  *
  * \details	The files Lib1 and Lib2 are loaded with plat_loadFile from the
- * 			platform's data folder.
+ * 			platform's data folder. In Amiga mode libstart.p and lib.p
+ * 			are loaded with amiga_loadFile, and the token tables are the
+ * 			Amiga's (amiga_load must have succeeded before).
  *
  ******************************************************************************/
 bool lib_open(void) {
-	static const char * const fileNames[LIB_FILE_COUNT] = { "Lib1", "Lib2" };
+	bool amiga = amiga_active();
+	int	 expected = amiga ? LIB_AMIGA_RESOURCES : LIB_TOTAL_RESOURCES;
+
+	const lib__File * pFiles = amiga ? lib__amigaFiles : lib__pcFiles;
 
 	lib_close();
 
-	for (int index = 0; index < LIB_FILE_COUNT; index++) {
-		size_t size = 0;
+	if (amiga) {
+		lib__pTokenLengths = amiga_data(
+			LIB_AMIGA_TOKEN_HUNK,
+			LIB_AMIGA_TOKEN_LENGTHS,
+			LIB_TOKENS
+		);
+		lib__pTokenValues = amiga_data(
+			LIB_AMIGA_TOKEN_HUNK,
+			LIB_AMIGA_TOKEN_VALUES,
+			LIB_TOKENS
+		);
 
-		lib__files[index] = plat_loadFile(fileNames[index], &size);
+		if (!lib__pTokenLengths || !lib__pTokenValues) {
+			plat_log("Amiga token tables not found");
+			return false;
+		}
+	} else {
+		lib__pTokenLengths = lib__tokenLengths;
+		lib__pTokenValues = lib__tokenValues;
+	}
+
+	for (int index = 0; index < LIB_FILE_COUNT; index++) {
+		const lib__File * pFile = &pFiles[index];
+		size_t			  size = 0;
+
+		lib__files[index] = amiga
+			? amiga_loadFile(pFile->pFileName, pFile->disk, &size)
+			: plat_loadFile(pFile->pFileName, &size);
 
 		if (!lib__files[index]) {
 			lib_close();
 			return false;
 		}
 
-		if (!lib__parseLibrary(index, lib__files[index], size)) {
+		bool parsed;
+
+		if (amiga) {
+			parsed =
+				lib__parseAmigaLibrary(pFile->pName, lib__files[index], size);
+		} else {
+			parsed = lib__parseLibrary(index, lib__files[index], size);
+		}
+
+		if (!parsed) {
 			lib_close();
 			return false;
 		}
+
+		if (index == 0) {
+			lib__firstCount = lib__count;
+		}
 	}
 
-	if (lib__count != LIB_TOTAL_RESOURCES) {
+	if (lib__count != expected) {
 		plat_log(
 			"libraries hold %d resources, expected %d",
 			lib__count,
-			LIB_TOTAL_RESOURCES
+			expected
 		);
 		lib_close();
 		return false;
@@ -213,11 +331,30 @@ const lib_Resource * lib_get(
  * 			remap table (DS:0x7c6) is not needed because the port always
  * 			uses the 16-color libraries.
  *
+ * 			In Amiga mode the numbers are the Amiga's: 1000.. are
+ * 			libstart/000.. and 1.. are lib/000... The Amiga keeps one
+ * 			library open at a time and subtracts its base (FUN_000603ec,
+ * 			Amiga 5:03ec); the two ranges do not overlap, so the port keeps
+ * 			both open.
+ *
  ******************************************************************************/
 int lib_indexFromGameId(
 	int gameId
 ) {
-	int	 index = gameId < 1000 ? gameId - 1 : gameId - 0x3df;
+	int index;
+
+	if (amiga_active()) {
+		index = gameId >= LIB_AMIGA_START_BASE
+			? gameId - LIB_AMIGA_START_BASE
+			: lib__firstCount + gameId - LIB_AMIGA_LIB_BASE;
+
+		if (gameId >= LIB_AMIGA_START_BASE && index >= lib__firstCount) {
+			return -1;
+		}
+	} else {
+		index = gameId < 1000 ? gameId - 1 : gameId - 0x3df;
+	}
+
 	bool valid = index >= 0 && index < lib__count;
 
 	return valid ? index : -1;
@@ -234,7 +371,9 @@ int lib_indexFromGameId(
  * \retval	false	The id is invalid or the data is corrupt.
  *
  * \details	Each output byte is a color index 0..15. 1-plane images give 0
- * 			or 4 (white in the game palette).
+ * 			or 4 (white in the game palette). In Amiga mode the index is
+ * 			0..63 (5 planes: 0..31, 6 planes: Extra Half-Brite), and
+ * 			1-plane images give 0 or 1.
  *
  ******************************************************************************/
 bool lib_decodePixels(
@@ -247,19 +386,21 @@ bool lib_decodePixels(
 		return false;
 	}
 
-	int width = pResource->width;
-	int height = pResource->height;
-	int bytesPerRow = (width + 7) / 8;
-	int planeSize = bytesPerRow * height;
-	int planeCount = pResource->flag == LIB_FLAG_MONO ? 1 : 4;
+	int	 width = pResource->width;
+	int	 height = pResource->height;
+	int	 bytesPerRow = (width + 7) / 8;
+	int	 planeSize = bytesPerRow * height;
+	int	 planeCount = pResource->planeCount;
+	int	 bufferPlanes = planeCount > LIB_PC_PLANES ? planeCount : LIB_PC_PLANES;
+	bool pcMono = planeCount == 1 && !amiga_active();
 
-	uint8_t * pPlanar = calloc((size_t)planeSize, 4);
+	uint8_t * pPlanar = calloc((size_t)planeSize, (size_t)bufferPlanes);
 
 	if (!pPlanar) {
 		return false;
 	}
 
-	int decoded = lib__unpack(pResource, pPlanar, planeSize * 4);
+	int decoded = lib__unpack(pResource, pPlanar, planeSize * bufferPlanes);
 
 	if (decoded != planeSize * planeCount) {
 		plat_log(
@@ -273,8 +414,8 @@ bool lib_decodePixels(
 	}
 
 	/*
-	 * EGA planar: all rows of plane 0, then planes 1..3. Each plane is one
-	 * bit of the color index.
+	 * Planar: all rows of plane 0, then the next planes (EGA: 1..3, Amiga:
+	 * up to 5). Each plane is one bit of the color index.
 	 */
 	for (int row = 0; row < height; row++) {
 		for (int column = 0; column < width; column++) {
@@ -289,7 +430,7 @@ bool lib_decodePixels(
 			}
 
 			pPixels[row * width + column] =
-				planeCount == 1 ? (uint8_t)(color * 4) : color;
+				pcMono ? (uint8_t)(color * 4) : color;
 		}
 	}
 
@@ -333,21 +474,54 @@ static uint32_t lib__readU32(
 
 /** ****************************************************************************
  *
+ * \brief	Read a big-endian 16-bit value.
+ *
+ * \param	pBytes			The two bytes to read.
+ *
+ * \return	The value.
+ *
+ ******************************************************************************/
+static uint16_t lib__readBigU16(
+	const uint8_t * pBytes
+) {
+	return (uint16_t)((pBytes[0] << 8) | pBytes[1]);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Read a big-endian 32-bit value.
+ *
+ * \param	pBytes			The four bytes to read.
+ *
+ * \return	The value.
+ *
+ ******************************************************************************/
+static uint32_t lib__readBigU32(
+	const uint8_t * pBytes
+) {
+	uint32_t high = lib__readBigU16(pBytes);
+	uint32_t low = lib__readBigU16(pBytes + 2);
+
+	return (high << 16) | low;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Copy the token bytes of a library entry.
  *
  * \param	pResource		Resource to fill in.
- * \param	pEntry			The 30-byte library entry.
+ * \param	pTokens			The token field of the entry (PC: offset 7,
+ * 							Amiga: offset 6).
  *
- * \details	The tokens are up to 16 bytes at offset 7, zero-terminated.
+ * \details	The tokens are up to 16 bytes, zero-terminated when fewer.
  *
  ******************************************************************************/
 static void lib__readTokens(
 	lib_Resource *	pResource,
-	const uint8_t * pEntry
+	const uint8_t * pTokens
 ) {
-	const uint8_t * pTokens = pEntry + 7;
-
-	while (pResource->tokenCount < 16 && pTokens[pResource->tokenCount]) {
+	while (pResource->tokenCount < LIB_TOKENS &&
+		   pTokens[pResource->tokenCount]) {
 		pResource->tokens[pResource->tokenCount] =
 			pTokens[pResource->tokenCount];
 		pResource->tokenCount++;
@@ -395,7 +569,9 @@ static bool lib__parseLibrary(
 		pResource->height = lib__readU16(pEntry + 2);
 		pResource->unpackedSize = lib__readU16(pEntry + 4);
 		pResource->flag = pEntry[6];
-		lib__readTokens(pResource, pEntry);
+		pResource->planeCount =
+			pResource->flag == LIB_FLAG_MONO ? 1 : LIB_PC_PLANES;
+		lib__readTokens(pResource, pEntry + 7);
 
 		size_t	 start = dataStart + lib__readU32(pEntry + 24);
 		uint16_t packedSize = lib__readU16(pEntry + 28);
@@ -412,6 +588,88 @@ static bool lib__parseLibrary(
 
 		pResource->pPacked = pFile + start + 1;
 		pResource->packedSize = (uint16_t)(packedSize - 1);
+		snprintf(
+			pResource->name,
+			sizeof pResource->name,
+			"%s/%03d",
+			pLibraryName,
+			index
+		);
+		lib__count++;
+	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Parse the entry table of one Amiga library file.
+ *
+ * \param	pLibraryName	"libstart" or "lib", for names and messages.
+ * \param	pFile			The file contents.
+ * \param	size			The file size in bytes.
+ *
+ * \retval	true	All entries were added to lib__resources.
+ * \retval	false	The file is corrupt; the reason is logged.
+ *
+ * \details	Big-endian u16 count, then 28-byte entries: +0 width, +2
+ * 			height, +4 planes (1, 4, 5 or 6), +5 zero, +6 16 token bytes,
+ * 			+22 u32 data offset from the end of the table, +26 u16 packed
+ * 			size. The packed data has no start marker. Read by
+ * 			FUN_000604ca (Amiga 5:04ca) into 32-byte records.
+ *
+ ******************************************************************************/
+static bool lib__parseAmigaLibrary(
+	const char *	pLibraryName,
+	const uint8_t * pFile,
+	size_t			size
+) {
+	if (size < 2) {
+		plat_log("%s: file too small", pLibraryName);
+		return false;
+	}
+
+	int	   count = lib__readBigU16(pFile);
+	size_t dataStart = 2 + (size_t)count * LIB_AMIGA_ENTRY_SIZE;
+
+	if (dataStart > size || lib__count + count > LIB_MAX_RESOURCES) {
+		plat_log("%s: bad resource count %d", pLibraryName, count);
+		return false;
+	}
+
+	for (int index = 0; index < count; index++) {
+		const uint8_t * pEntry = pFile + 2 + index * LIB_AMIGA_ENTRY_SIZE;
+		lib_Resource *	pResource = &lib__resources[lib__count];
+
+		memset(pResource, 0, sizeof *pResource);
+		pResource->width = lib__readBigU16(pEntry);
+		pResource->height = lib__readBigU16(pEntry + 2);
+		pResource->planeCount = pEntry[4];
+		pResource->flag =
+			pResource->planeCount == 1 ? LIB_FLAG_MONO : LIB_FLAG_IMAGE;
+		lib__readTokens(pResource, pEntry + 6);
+
+		long unpacked = (long)((pResource->width + 7) / 8) *
+			pResource->height * pResource->planeCount;
+		size_t	 start = dataStart + lib__readBigU32(pEntry + 22);
+		uint16_t packedSize = lib__readBigU16(pEntry + 26);
+		bool	 inFile = start <= size && packedSize <= size - start;
+		bool	 validPlanes = pResource->planeCount >= 1 &&
+			pResource->planeCount <= LIB_AMIGA_MAX_PLANES;
+
+		if (!inFile || packedSize == 0 || !validPlanes ||
+			unpacked > UINT16_MAX) {
+			plat_log(
+				"%s/%03d: bad entry",
+				pLibraryName,
+				index
+			);
+			return false;
+		}
+
+		pResource->unpackedSize = (uint16_t)unpacked;
+		pResource->pPacked = pFile + start;
+		pResource->packedSize = packedSize;
 		snprintf(
 			pResource->name,
 			sizeof pResource->name,
@@ -474,8 +732,8 @@ static int lib__unpack(
 			value = code;
 
 		} else if (tokenNumber[code]) {
-			runLength = lib__tokenLengths[tokenNumber[code] - 1];
-			value = lib__tokenValues[tokenNumber[code] - 1];
+			runLength = lib__pTokenLengths[tokenNumber[code] - 1];
+			value = lib__pTokenValues[tokenNumber[code] - 1];
 
 		} else {
 			runLength = 1;

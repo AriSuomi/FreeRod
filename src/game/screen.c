@@ -35,7 +35,7 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define SCREEN_RESOURCES	   277 /**< Resources in Lib1 and Lib2. */
+#define SCREEN_RESOURCES	   381 /**< Most resources (Amiga: 6 + 375). */
 #define SCREEN_DISPLAY_PAGE	   0   /**< The page shown by the platform. */
 #define SCREEN_WORK_PAGE	   1   /**< The other page. */
 #define SCREEN_WIPE_PASSES	   5   /**< Passes of screen_wipe. */

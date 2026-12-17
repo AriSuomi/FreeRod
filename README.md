@@ -91,6 +91,7 @@ Common options:
 - `--render-scale N` — internal scene resolution multiplier (default: `4`)
 - `--viewer` — launch the built-in resource viewer (`Left`/`Right` to browse, `Home` for title, `Esc` to quit)
 - `--show N` — starting resource index in the viewer
+- `--amiga` — experimental: use the Amiga version's files (`Street_Rod`, `libstart.p`, `lib.p`; default `--data` is `original/Amiga`, flat or in `SR1AMIGA_DISK1/` and `SR1AMIGA_DISK2/`). So far only the resource viewer; keys `0`..`6` choose the Amiga palette. Replacement PNGs go in `DIR/amiga/lib/000.png` etc.
 
 Original DOS command-line switches (`1`, `nomouse`, `demo`, `auto`, `nouemem`) are also accepted.
 
