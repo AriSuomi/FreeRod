@@ -26,6 +26,7 @@
 
 #include "dos/dos.h"
 #include "dos/fpu.h"
+#include "game/amiga.h"
 #include "game/cursor.h"
 #include "game/drive.h"
 #include "game/effects.h"
@@ -2551,37 +2552,22 @@ int16_t cars_isComplete(
 
 /** ****************************************************************************
  *
- * \brief	The parts of a car and how fast they make it.
+ * \brief	What the top speed of a car is made of.
  *
  * \param	model			-1 for the car in use; otherwise a model, as it
  * 							comes (the parts its model record lists, no
  * 							body changes, tuning 0).
- * \param	pSetup			Receives the result.
+ * \param	pParts			Receives them.
  *
- * \details	The 8087 code FUN_1000_e218 and FUN_1000_dcbe share
- * 			(constants are doubles at DS:0x6988..0x6a00), and the car
- * 			record FUN_1000_e218 and FUN_1000_e0e2 make up for a model.
- * 			The sum of 0.09 for a chopped
- * 			roof, 0.05 without front bumper and 0.01 without rear bumper
- * 			(also when the model has none to take off), 0.1 * weight / 88
- * 			(DS:0x556e by class), 0.15 * carburetors with manifold / 100
- * 			(DS:0x552e), 0.25 * engine / 100 (DS:0x554c), 0.15 *
- * 			transmission / 100 (DS:0x5552) and 0.2 * (1 - |tuning / 8|)
- * 			(car +0x20) is stored as a qword real; times (10000 - engine
- * 			wear) / 10000, stored again; times 0.8 for the first
- * 			transmission (else 1), times 0.3, plus 0.7 (the factor,
- * 			stored as a qword real), times 130 (the speed, stored as a
- * 			qword real; 130 when above).
- * 			For a model the original leaves the body bits (+0x24) of its
- * 			record on the stack unset; the port takes 0. Its engine gets
- * 			the kind word of carburetors (DS:0x496a) as wear, as in the
- * 			original. An empty part slot counts as subtype 0 (the
- * 			original reads through a null pointer).
+ * \details	The first half of cars_measure (FUN_1000_e218/FUN_1000_dcbe
+ * 			before the 8087 code), shared with the Amiga's integer version
+ * 			(cars_amiga.c). For a model the engine's wear is the word
+ * 			DS:0x496a (see cars_measure).
  *
  ******************************************************************************/
-void cars_measure(
+void cars_readParts(
 	int16_t		 model,
-	cars_Setup * pSetup
+	cars_Parts * pParts
 ) {
 	uint16_t mods = 0;
 	int16_t	 tuning = 0;
@@ -2638,6 +2624,72 @@ void cars_measure(
 		exe_readS16((uint16_t)(partsAt + STATE_PARTS_FRONT)) == 0;
 	int rear = (mods & CARS_MOD_REAR) != 0 ||
 		exe_readS16((uint16_t)(partsAt + STATE_PARTS_REAR)) == 0;
+
+	pParts->model = model;
+	pParts->mods = mods;
+	pParts->tuning = tuning;
+	pParts->engineWear = engineWear;
+	pParts->gearbox = gearbox;
+	pParts->engine = engine;
+	pParts->intake = intake;
+	pParts->carb = carb;
+	pParts->tires = tires;
+	pParts->weightClass = weightClass;
+	pParts->roof = roof;
+	pParts->front = front;
+	pParts->rear = rear;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The parts of a car and how fast they make it.
+ *
+ * \param	model			-1 for the car in use; otherwise a model, as it
+ * 							comes (the parts its model record lists, no
+ * 							body changes, tuning 0).
+ * \param	pSetup			Receives the result.
+ *
+ * \details	The 8087 code FUN_1000_e218 and FUN_1000_dcbe share
+ * 			(constants are doubles at DS:0x6988..0x6a00), and the car
+ * 			record FUN_1000_e218 and FUN_1000_e0e2 make up for a model.
+ * 			The sum of 0.09 for a chopped
+ * 			roof, 0.05 without front bumper and 0.01 without rear bumper
+ * 			(also when the model has none to take off), 0.1 * weight / 88
+ * 			(DS:0x556e by class), 0.15 * carburetors with manifold / 100
+ * 			(DS:0x552e), 0.25 * engine / 100 (DS:0x554c), 0.15 *
+ * 			transmission / 100 (DS:0x5552) and 0.2 * (1 - |tuning / 8|)
+ * 			(car +0x20) is stored as a qword real; times (10000 - engine
+ * 			wear) / 10000, stored again; times 0.8 for the first
+ * 			transmission (else 1), times 0.3, plus 0.7 (the factor,
+ * 			stored as a qword real), times 130 (the speed, stored as a
+ * 			qword real; 130 when above).
+ * 			For a model the original leaves the body bits (+0x24) of its
+ * 			record on the stack unset; the port takes 0. Its engine gets
+ * 			the kind word of carburetors (DS:0x496a) as wear, as in the
+ * 			original. An empty part slot counts as subtype 0 (the
+ * 			original reads through a null pointer).
+ *
+ ******************************************************************************/
+void cars_measure(
+	int16_t		 model,
+	cars_Setup * pSetup
+) {
+	cars_Parts parts;
+
+	cars_readParts(model, &parts);
+	model = parts.model;
+
+	int		 gearbox = parts.gearbox;
+	int		 engine = parts.engine;
+	int		 intake = parts.intake;
+	int		 carb = parts.carb;
+	int		 tires = parts.tires;
+	int16_t	 tuning = parts.tuning;
+	int16_t	 engineWear = parts.engineWear;
+	uint8_t	 weightClass = parts.weightClass;
+	int		 roof = parts.roof;
+	int		 front = parts.front;
+	int		 rear = parts.rear;
 	fpu_Real hundred = cars__constant(CARS_FPU_HUNDRED);
 	fpu_Real sum = fpu_mul(fpu_fromInt(roof), cars__constant(CARS_FPU_ROOF));
 
@@ -2730,13 +2782,18 @@ void cars_measure(
  *
  * \return	Speed in mph, at most 130.
  *
- * \details	Port of FUN_1000_e218 (see cars_measure).
+ * \details	Port of FUN_1000_e218 (see cars_measure). Amiga mode:
+ * 			cars_amigaMaxSpeed.
  *
  ******************************************************************************/
 int16_t cars_maxSpeed(
 	int16_t model
 ) {
 	cars_Setup setup;
+
+	if (amiga_active()) {
+		return cars_amigaMaxSpeed(model);
+	}
 
 	cars_measure(model, &setup);
 

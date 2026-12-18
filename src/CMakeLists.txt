@@ -13,18 +13,22 @@ add_library(freerod_core STATIC
     game/anim.c
     game/calendar.c
     game/cars.c
+    game/cars_amiga.c
     game/challenge.c
     game/cursor.c
     game/drive.c
     game/driving.c
+    game/driving_amiga.c
     game/event.c
     game/exe.c
     game/game.c
     game/garage.c
+    game/garage_amiga.c
     game/hood.c
     game/station.c
     game/street.c
     game/race.c
+    game/race_amiga.c
     game/fame.c
     game/mover.c
     game/globals.c

@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "dos/fpu.h"
+#include "game/amiga.h"
 #include "game/calendar.h"
 #include "game/cars.h"
 #include "game/cursor.h"
@@ -973,11 +974,16 @@ static fpu_Real garage__constant(
  * 			0.9, and price = kept + (base - kept) * c% * 0.9.
  * 			Carburetors and manifolds (2, 3) fetch a random 70..89 % of
  * 			the base, tires (4) nothing; other kinds keep the base.
+ * 			Amiga mode: garage_amigaPartPrice.
  *
  ******************************************************************************/
 static uint16_t garage__partPrice(
 	uint16_t part
 ) {
+	if (amiga_active()) {
+		return garage_amigaPartPrice(part);
+	}
+
 	uint16_t base = cars_partBasePrice(part);
 	int16_t	 index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
 	uint16_t entry = (uint16_t)(STATE_PARTS + index * 8);

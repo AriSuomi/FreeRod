@@ -34,6 +34,15 @@
 
 #define RACE_WON	0x7676 /**< s16 DS offset: 1 when the player won. */
 
+/*
+ * The times of a race (also used by race_amiga.c).
+ */
+#define RACE_TIMES_SCREEN 0x21	 /**< The screen showing them. */
+#define RACE_LINE_1		  0x2b3f /**< char[51]: first line of the times. */
+#define RACE_LINE_1_SIZE  0x33	 /**< Its size. */
+#define RACE_LINE_2		  0x2b72 /**< char[144]: second line. */
+#define RACE_LINE_2_SIZE  0x90	 /**< Its size. */
+
 /** Value of race_testFlags when no outcome was given. */
 #define RACE_NO_TEST (-1)
 
@@ -61,5 +70,13 @@ extern int16_t race_testSpeed;
 bool race_testOutcome(void);
 
 int16_t race_result(void);
+
+/* Amiga mode (race_amiga.c) */
+
+void race_amigaShowTimes(void);
+
+int16_t race_amigaSalePrice(
+	int16_t price
+);
 
 #endif // GAME_RACE_H_INCLUDED

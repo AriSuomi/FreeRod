@@ -319,6 +319,59 @@ uint32_t amiga_readU32(
 
 /** ****************************************************************************
  *
+ * \brief	Multiply two longs as the Amiga program's C runtime does.
+ *
+ * \param	left			First factor.
+ * \param	right			Second factor.
+ *
+ * \return	The low 32 bits of the product.
+ *
+ * \details	Port of Mul32 (Amiga 0:1ecc, register arguments D0 and D1):
+ * 			three 16-bit multiplications, the product modulo 2^32.
+ *
+ ******************************************************************************/
+int32_t amiga_mul32(
+	int32_t left,
+	int32_t right
+) {
+	return (int32_t)((uint32_t)left * (uint32_t)right);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Divide two longs as the Amiga program's C runtime does.
+ *
+ * \param	dividend		Number divided (D0).
+ * \param	divisor			Number it is divided by (D1).
+ *
+ * \return	The quotient, rounded toward zero; 0 for a divisor of 0.
+ *
+ * \details	Port of SDiv32 (Amiga 0:1eec, register arguments): the
+ * 			signs are taken off, 00011f1e divides, and the quotient gets
+ * 			the sign back when the signs differ. A divisor of 0 makes
+ * 			the 68000 trap (the game would crash); the port logs it and
+ * 			returns 0.
+ *
+ ******************************************************************************/
+int32_t amiga_div32(
+	int32_t dividend,
+	int32_t divisor
+) {
+	if (divisor == 0) {
+		plat_log("Amiga: long division by zero");
+
+		return 0;
+	}
+
+	if (dividend == INT32_MIN && divisor == -1) {
+		return INT32_MIN;
+	}
+
+	return dividend / divisor;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Set the screen colors to one of the Amiga palettes.
  *
  * \param	number			Palette 0..AMIGA_PALETTE_COUNT - 1.

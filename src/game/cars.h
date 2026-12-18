@@ -61,6 +61,25 @@
 ;-----------------------------------------------------------------------------*/
 
 /**
+ * What the top speed of a car is made of (cars_readParts).
+ */
+typedef struct cars_parts_tag {
+	int16_t	 model;		  /**< Its model. */
+	uint16_t mods;		  /**< Body changes (car +0x24), 0 for a model. */
+	int16_t	 tuning;	  /**< Car +0x20, 0 for a model. */
+	int16_t	 engineWear;  /**< Wear of its engine. */
+	int		 gearbox;	  /**< Subtype of its transmission. */
+	int		 engine;	  /**< Subtype of its engine. */
+	int		 intake;	  /**< Subtype of its manifold. */
+	int		 carb;		  /**< Subtype of its carburetors. */
+	int		 tires;		  /**< Subtype of its tires. */
+	uint8_t	 weightClass; /**< Weight class of the model. */
+	int		 roof;		  /**< 1: roof chopped or none. */
+	int		 front;		  /**< 1: no front bumper. */
+	int		 rear;		  /**< 1: no rear bumper. */
+} cars_Parts;
+
+/**
  * What cars_measure finds out about a car.
  */
 typedef struct cars_setup_tag {
@@ -176,6 +195,11 @@ int16_t cars_isComplete(
 	int16_t	 checkRunningGear
 );
 
+void cars_readParts(
+	int16_t		 model,
+	cars_Parts * pParts
+);
+
 void cars_measure(
 	int16_t		 model,
 	cars_Setup * pSetup
@@ -220,6 +244,25 @@ plat_ImageHandle cars_tireImage(
 	bool	  well,
 	int16_t * pWidth,
 	int16_t * pHeight
+);
+
+/* Amiga mode (cars_amiga.c) */
+
+void cars_amigaReadParts(
+	int16_t		 model,
+	cars_Parts * pParts
+);
+
+int32_t cars_amigaFactor(
+	const cars_Parts * pParts
+);
+
+int16_t cars_amigaSpeed(
+	int32_t factor
+);
+
+int16_t cars_amigaMaxSpeed(
+	int16_t model
 );
 
 #endif // GAME_CARS_H_INCLUDED

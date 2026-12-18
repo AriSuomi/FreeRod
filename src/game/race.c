@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "dos/fpu.h"
+#include "game/amiga.h"
 #include "game/cars.h"
 #include "game/cursor.h"
 #include "game/drive.h"
@@ -128,7 +129,6 @@
  * Screens.
  */
 #define RACE_SCREEN		   1	  /**< Open while the result shows. */
-#define RACE_TIMES_SCREEN  0x21	  /**< The times of the race. */
 #define RACE_STATUS_SCREEN 0x18	  /**< One hotspot over the whole screen. */
 #define RACE_PARTS_SCREEN  0x19	  /**< Tow: pay for parts, or sell. */
 #define RACE_FIX_SCREEN	   0x1a	  /**< Tow: pay to get it running, or sell. */
@@ -144,10 +144,6 @@
 /*
  * Times and texts (DS offsets).
  */
-#define RACE_LINE_1			0x2b3f /**< char[51]: first line of the times. */
-#define RACE_LINE_1_SIZE	0x33
-#define RACE_LINE_2			0x2b72 /**< char[144]: second line. */
-#define RACE_LINE_2_SIZE	0x90
 #define RACE_FMT_WON		0x53e8 /**< "Your winning time %2.1f sec., ..." */
 #define RACE_FMT_LOST		0x542d /**< "In %2.1f sec you covered only ..." */
 #define RACE_FMT_LOST_2		0x5451 /**< "of the distance. Your avg. ..." */
@@ -818,7 +814,7 @@ static int16_t race__crashed(
  * \details	Part of FUN_1000_c613. A player who cannot pay sees the pay
  * 			button in color 14 and its keys changed in the screen's key
  * 			map. The car sells for 0.4 times its price (8087 code,
- * 			rounded toward 0).
+ * 			rounded toward 0; Amiga mode: race_amigaSalePrice).
  *
  ******************************************************************************/
 static int16_t race__tow(
@@ -889,7 +885,11 @@ static int16_t race__tow(
 	fpu_Real price = fpu_fromInt(exe_readS16(carAt));
 	fpu_Real sale = fpu_mul(price, fpu_fromDouble(exe_data(RACE_SALE_FACTOR)));
 
-	ui_addMoney((int16_t)fpu_toLong(sale));
+	if (amiga_active()) {
+		ui_addMoney(race_amigaSalePrice(exe_readS16(carAt)));
+	} else {
+		ui_addMoney((int16_t)fpu_toLong(sale));
+	}
 	exe_writeU16(STATE_CAR, 0);
 	ui_close(1);
 
@@ -1197,6 +1197,12 @@ static void race__crashPicture(void) {
  *
  ******************************************************************************/
 static void race__showTimes(void) {
+	if (amiga_active()) {
+		race_amigaShowTimes();
+
+		return;
+	}
+
 	if (exe_readS16(RACE_WON) != 0) {
 		race__printTime(
 			RACE_LINE_1,

@@ -26,6 +26,7 @@
 #include <stdbool.h>
 
 #include "dos/fpu.h"
+#include "game/amiga.h"
 #include "game/cars.h"
 #include "game/drive.h"
 #include "game/effects.h"
@@ -57,23 +58,10 @@
 #define DRIVING_GEARS_AT	 0x5560 /**< DS: gears by transmission. */
 #define DRIVING_TIRE_GRIP	 0x5568 /**< DS: by tires. */
 #define DRIVING_TABLE_ROW	 10		/**< Bytes of a row of these tables. */
-#define DRIVING_WEAR_STEP	 2000	/**< Tire wear per table column. */
-#define DRIVING_WEAR_RISKY	 8000	/**< Tire wear that can blow them. */
-#define DRIVING_WEAR_RANGE	 2000	/**< Random part added to the wear. */
-#define DRIVING_WEAR_BLOWN	 9500	/**< Above it the tires will blow. */
-#define DRIVING_START		 200	/**< Where a drive starts. */
-#define DRIVING_IDLE_REVS	 1500	/**< Revs at the start. */
-#define DRIVING_LAST_REVS	 5700	/**< End of the last range of a gear. */
-#define DRIVING_SECOND_GEAR	 1		/**< Gear record with stronger pull. */
-#define DRIVING_WIDE_TIRES	 2		/**< Tires that triple that pull. */
-#define DRIVING_HEAVIEST	 130	/**< Minus the model's weight class. */
 #define DRIVING_AUTO_REVS	 0x14b4 /**< DS:0x6cba with an automatic. */
 #define DRIVING_TOP_AUTO	 0x1518 /**< Opponent top revs on fast PC. */
 #define DRIVING_SKILL_REVS	 100	/**< Revs per point of the ad's +1. */
 #define DRIVING_FAST_MACHINE 4		/**< DS:0x8acc from it: fast machine. */
-#define DRIVING_DRAG_END	 0x17c	/**< Place where a drag race ends. */
-#define DRIVING_ROAD_END	 0x3fc	/**< Place where the other races end. */
-#define DRIVING_POLICE_MODEL 0x19	/**< Police car model for chases. */
 #define DRIVING_POLICE_COLOR 5		/**< Paint index for police chase. */
 #define DRIVING_POLICE_CARS	 12		/**< Police pictures copied (0x18 words). */
 #define DRIVING_FLAG_LOST	 0x01	/**< Race flag: crossed too late. */
@@ -107,21 +95,11 @@
 /*
  * Variables in the data segment image.
  */
-#define DRIVING_UNKNOWN_5D6	   0x5d6  /**< s16: cleared before a drive. */
-#define DRIVING_UNKNOWN_5D8	   0x5d8  /**< s16: cleared before a drive. */
-#define DRIVING_UNKNOWN_5DA	   0x5da  /**< s16: cleared before a drive. */
-#define DRIVING_UNKNOWN_53E6   0x53e6 /**< s16: 1 after finish recorded. */
 #define DRIVING_UNKNOWN_54D0   0x54d0 /**< s16: opponent's last +0xc0. */
-#define DRIVING_UNKNOWN_54D2   0x54d2 /**< s16: player ram toggle. */
 #define DRIVING_RIVAL_SIDE	   0x54d4 /**< s16: opponent preferred side. */
 #define DRIVING_OPP_CURVE	   0x54d6 /**< s16: 1 while opponent curves. */
 #define DRIVING_BUMP_TICKS	   0x54d8 /**< s16: steps beside player. */
 #define DRIVING_FORCED_BRAKE   0x54da /**< s16: forced braking steps. */
-#define DRIVING_LENGTH		   0x6caa /**< s16: 380 drag race, else 1020. */
-#define DRIVING_RIVAL_SPEED	   0x6cac /**< s16: top speed of DS:0x7648. */
-#define DRIVING_UNKNOWN_6CAE   0x6cae /**< s16: 10 slow machine, else 16. */
-#define DRIVING_RIVAL_FAST	   0x6cb0 /**< s16: 0.8 of that top speed. */
-#define DRIVING_RIVAL_CRUISE   0x6cb2 /**< s16: 0.7/0.6 of that top speed. */
 #define DRIVING_RIVAL_SKILL	   0x6cb4 /**< s16: byte +1 of the ad record. */
 #define DRIVING_RIVAL_PLACE	   0x6cb6 /**< s16: opponent target lateral X. */
 #define DRIVING_RIVAL_RANGE	   0x6cb8 /**< s16: opponent range index. */
@@ -129,14 +107,9 @@
 #define DRIVING_UNKNOWN_70C0   0x70c0 /**< s16: road left edge +4 ahead. */
 #define DRIVING_CRASHED		   0x72f2 /**< s16: 1: ran into the opponent. */
 #define DRIVING_POLICE_AT	   0x755a /**< s16: place police may appear. */
-#define DRIVING_AVERAGE_SPEED  0x7644 /**< s16: average speed (mph). */
-#define DRIVING_RIVAL_MODEL	   0x7648 /**< s16: the opponent's car model. */
-#define DRIVING_TIRES_BLOWN	   0x787c /**< u8: cleared before a drive. */
 #define DRIVING_RACE_FLAGS	   0x799c /**< u16: race outcome flags. */
 #define DRIVING_WON_FLAGS	   0x7a9e /**< u16: bit 0 set when player won. */
 #define DRIVING_UNKNOWN_7D2E   0x7d2e /**< s16: road right edge +4 ahead. */
-#define DRIVING_PLACE		   0x7d30 /**< s16: player's place on road. */
-#define DRIVING_PLAYER_SUB	   0x7d32 /**< s16: player's eighth-tile pos. */
 #define DRIVING_PLAYER_STEP	   0x7d34 /**< s16: player's speed step. */
 #define DRIVING_PLAYER_LAT	   0x7d36 /**< s16: player's lateral offset. */
 #define DRIVING_ROAD_X		   0x7d38 /**< s16: eye height of the view. */
@@ -150,21 +123,13 @@
 #define DRIVING_RIVAL_AD	   0x7d84 /**< u16: DS offset of the ad record. */
 #define DRIVING_RIVAL_AD_SKILL 1	  /**< Ad record: s8 skill factor. */
 #define DRIVING_RIVAL_AD_CURVE 2	  /**< Ad record: s8 corner speed drop. */
-#define DRIVING_UNKNOWN_7E8A   0x7e8a /**< s16: opponent's place on road. */
-#define DRIVING_UNKNOWN_7E8C   0x7e8c /**< s16: opponent's eighth-tile pos. */
 #define DRIVING_OPP_STEP	   0x7e8e /**< s16: opponent's speed step. */
 #define DRIVING_UNKNOWN_7E90   0x7e90 /**< s16: opponent's lateral offset. */
-#define DRIVING_KIND		   0x7ec0 /**< s16: 0 drag race, 1 road race. */
 #define DRIVING_POLICE		   0x7f88 /**< s16: 0 none, 1..3 chase state. */
 #define DRIVING_POLICE_AD	   0x80ac /**< u16: police car ad in Hot_data. */
-#define DRIVING_UNKNOWN_8630   0x8630 /**< s16: -1 before a drive. */
 #define DRIVING_UNKNOWN_8228   0x8228 /**< s16: cleared before a drive. */
-#define DRIVING_DISTANCE	   0x82bc /**< u32: cumulative speed steps. */
-#define DRIVING_COVERED		   0x82c8 /**< s16: percent covered (max 99). */
-#define DRIVING_PLAYER_AHEAD   0x8632 /**< s16: 1 player beat/tied rival. */
 #define DRIVING_WEAVE_READY	   0x8648 /**< s16: 1 opponent may change side. */
 #define DRIVING_CARS_NEAR	   0x8bc2 /**< s16: 1 when 3645 sees overlap. */
-#define DRIVING_RACE_TIME	   0x8bc4 /**< float: elapsed seconds in race. */
 #define DRIVING_ROAD_RIGHT	   0x8bd0 /**< s16: road right edge at player. */
 #define DRIVING_ROAD_CLEAR	   0x8236 /**< s16: -6 skips auto-rev cap. */
 #define DRIVING_SAVED_COLORS   0x51ac /**< 2 x u8: colors before a race. */
@@ -301,7 +266,8 @@ static uint16_t driving__gearRange(
  * 			transmission (the record then shifts at the engine's upper
  * 			revs), top revs by engine (DS:0x555a), (130 - weight class)
  * 			* 5 / 50 + the value of the tires (DS:0x5568) at +0x3e, the
- * 			number of gears (DS:0x5560) and gear 1.
+ * 			number of gears (DS:0x5560) and gear 1. Amiga mode:
+ * 			driving_amigaPrepare.
  *
  ******************************************************************************/
 void driving_prepare(
@@ -309,6 +275,12 @@ void driving_prepare(
 	uint16_t drivingAt
 ) {
 	cars_Setup setup;
+
+	if (amiga_active()) {
+		driving_amigaPrepare(model, drivingAt);
+
+		return;
+	}
 
 	cars_measure(model, &setup);
 
@@ -374,12 +346,19 @@ void driving_prepare(
  * 			the model DS:0x7648 and 0.7 and 0.8 of it are stored
  * 			(DS:0x6cac, 0x6cb2, 0x6cb0). DS:0x6cae is 10 on a slow
  * 			machine (DS:0x8acc < 4, loops counted in a timer tick by
- * 			FUN_1000_05c6) and 16 otherwise; the port takes 16.
+ * 			FUN_1000_05c6) and 16 otherwise; the port takes 16. Amiga
+ * 			mode: driving_amigaReset.
  *
  ******************************************************************************/
 void driving_reset(
 	uint16_t drivingAt
 ) {
+	if (amiga_active()) {
+		driving_amigaReset(drivingAt);
+
+		return;
+	}
+
 	if (globals_savedCursorX == 0 && globals_savedCursorY == 0) {
 		globals_savedCursorX = globals_cursorX;
 		globals_savedCursorY = globals_cursorY;
@@ -1552,7 +1531,8 @@ static void driving__advanceOpponent(void) {
  * 			gear to the current opponent speed, switches race paint to police
  * 			colors (5), copies the pictures 0..11 of the police car over the
  * 			opponent's (DS:0x7526 to DS:0x8ace), and stores 0.6 and
- * 			0.8 of the cruiser's top speed.
+ * 			0.8 of the cruiser's top speed (Amiga mode:
+ * 			driving_amigaPoliceSpeeds).
  *
  ******************************************************************************/
 static void driving__spawnPolice(void) {
@@ -1571,6 +1551,12 @@ static void driving__spawnPolice(void) {
 
 	for (int position = 0; position < DRIVING_POLICE_CARS; position++) {
 		roadpic_set.pOpponent[position] = roadpic_set.pPolice[position];
+	}
+
+	if (amiga_active()) {
+		driving_amigaPoliceSpeeds();
+
+		return;
 	}
 
 	int16_t	 topSpeed = cars_maxSpeed(DRIVING_POLICE_MODEL);
@@ -1600,10 +1586,16 @@ static void driving__spawnPolice(void) {
  * 			DRIVING_PLAYER_AHEAD, divides DRIVING_DISTANCE by player time for
  * 			DRIVING_AVERAGE_SPEED, writes elapsed seconds to DRIVING_RACE_TIME,
  * 			and stores distance covered percentage (up to 99) in
- * 			DRIVING_COVERED.
+ * 			DRIVING_COVERED. Amiga mode: driving_amigaFinish.
  *
  ******************************************************************************/
 static void driving__finish(void) {
+	if (amiga_active()) {
+		driving_amigaFinish();
+
+		return;
+	}
+
 	if (exe_readS16(DRIVING_UNKNOWN_53E6) != 0) {
 		return;
 	}

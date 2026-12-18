@@ -80,6 +80,16 @@ uint32_t amiga_readU32(
 	uint32_t offset
 );
 
+int32_t amiga_mul32(
+	int32_t left,
+	int32_t right
+);
+
+int32_t amiga_div32(
+	int32_t dividend,
+	int32_t divisor
+);
+
 void amiga_setPalette(
 	int number
 );

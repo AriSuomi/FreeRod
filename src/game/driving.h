@@ -72,6 +72,50 @@
 #define DRIVING_RANGE_PULL	4	 /**< Range: revs gained a step with gas. */
 #define DRIVING_RANGE_PULL2 6	 /**< Range: revs lost a step without gas. */
 
+/*
+ * Numbers of a drive (also used by driving_amiga.c).
+ */
+#define DRIVING_WEAR_STEP	 2000  /**< Tire wear per table column. */
+#define DRIVING_WEAR_RISKY	 8000  /**< Tire wear that can blow them. */
+#define DRIVING_WEAR_RANGE	 2000  /**< Random part added to the wear. */
+#define DRIVING_WEAR_BLOWN	 9500  /**< Above it the tires will blow. */
+#define DRIVING_START		 200   /**< Where a drive starts. */
+#define DRIVING_IDLE_REVS	 1500  /**< Revs at the start. */
+#define DRIVING_LAST_REVS	 5700  /**< End of the last range of a gear. */
+#define DRIVING_SECOND_GEAR	 1	   /**< Gear record with stronger pull. */
+#define DRIVING_WIDE_TIRES	 2	   /**< Tires that triple that pull. */
+#define DRIVING_HEAVIEST	 130   /**< Minus the model's weight class. */
+#define DRIVING_DRAG_END	 0x17c /**< Place where a drag race ends. */
+#define DRIVING_ROAD_END	 0x3fc /**< Place where the other races end. */
+#define DRIVING_POLICE_MODEL 0x19  /**< Police car model for chases. */
+
+/*
+ * Words of the data segment image (also used by driving_amiga.c).
+ */
+#define DRIVING_UNKNOWN_5D6	  0x5d6	 /**< s16: cleared before a drive. */
+#define DRIVING_UNKNOWN_5D8	  0x5d8	 /**< s16: cleared before a drive. */
+#define DRIVING_UNKNOWN_5DA	  0x5da	 /**< s16: cleared before a drive. */
+#define DRIVING_UNKNOWN_53E6  0x53e6 /**< s16: 1 after finish recorded. */
+#define DRIVING_UNKNOWN_54D2  0x54d2 /**< s16: player ram toggle. */
+#define DRIVING_LENGTH		  0x6caa /**< s16: 380 drag race, else 1020. */
+#define DRIVING_RIVAL_SPEED	  0x6cac /**< s16: top speed of DS:0x7648. */
+#define DRIVING_UNKNOWN_6CAE  0x6cae /**< s16: 10 slow machine, else 16. */
+#define DRIVING_RIVAL_FAST	  0x6cb0 /**< s16: 0.8 of that top speed. */
+#define DRIVING_RIVAL_CRUISE  0x6cb2 /**< s16: 0.7/0.6 of that top speed. */
+#define DRIVING_AVERAGE_SPEED 0x7644 /**< s16: average speed (mph). */
+#define DRIVING_RIVAL_MODEL	  0x7648 /**< s16: the opponent's car model. */
+#define DRIVING_TIRES_BLOWN	  0x787c /**< u8: cleared before a drive. */
+#define DRIVING_PLACE		  0x7d30 /**< s16: player's place on road. */
+#define DRIVING_PLAYER_SUB	  0x7d32 /**< s16: player's eighth-tile pos. */
+#define DRIVING_UNKNOWN_7E8A  0x7e8a /**< s16: opponent's place on road. */
+#define DRIVING_UNKNOWN_7E8C  0x7e8c /**< s16: opponent's eighth-tile pos. */
+#define DRIVING_KIND		  0x7ec0 /**< s16: 0 drag race, 1 road race. */
+#define DRIVING_UNKNOWN_8630  0x8630 /**< s16: -1 before a drive. */
+#define DRIVING_DISTANCE	  0x82bc /**< u32: cumulative speed steps. */
+#define DRIVING_COVERED		  0x82c8 /**< s16: percent covered (max 99). */
+#define DRIVING_PLAYER_AHEAD  0x8632 /**< s16: 1 player beat/tied rival. */
+#define DRIVING_RACE_TIME	  0x8bc4 /**< float: seconds (Amiga: s16 tenths). */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -108,5 +152,20 @@ void driving_setRaceColors(
 );
 
 void driving_move(void);
+
+/* Amiga mode (driving_amiga.c) */
+
+void driving_amigaPrepare(
+	int16_t	 model,
+	uint16_t drivingAt
+);
+
+void driving_amigaReset(
+	uint16_t drivingAt
+);
+
+void driving_amigaFinish(void);
+
+void driving_amigaPoliceSpeeds(void);
 
 #endif // GAME_DRIVING_H_INCLUDED
