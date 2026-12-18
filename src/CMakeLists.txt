@@ -30,6 +30,7 @@ add_library(freerod_core STATIC
     game/globals.c
     game/hotdata.c
     game/input.c
+    game/input_amiga.c
     game/lib.c
     game/opening.c
     game/paper.c
@@ -37,6 +38,7 @@ add_library(freerod_core STATIC
     game/effects.c
     game/music.c
     game/random.c
+    game/random_amiga.c
     game/road.c
     game/roaddraw.c
     game/roadpic.c
@@ -45,6 +47,7 @@ add_library(freerod_core STATIC
     game/roadview.c
     game/save.c
     game/screen.c
+    game/screen_amiga.c
     game/text.c
     game/ui.c
     game/video.c

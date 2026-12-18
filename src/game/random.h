@@ -45,4 +45,14 @@ int16_t random_next(
 	int16_t range
 );
 
+/* Amiga mode (random_amiga.c) */
+
+void random_amigaReset(void);
+
+int16_t random_amigaRuntime(void);
+
+void random_amigaRuntimeSeed(
+	int16_t seed
+);
+
 #endif // GAME_RANDOM_H_INCLUDED

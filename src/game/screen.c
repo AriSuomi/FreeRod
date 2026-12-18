@@ -24,6 +24,7 @@
 #include "game/screen.h"
 
 #include "dos/dos.h"
+#include "game/amiga.h"
 #include "game/cursor.h"
 #include "game/globals.h"
 #include "game/lib.h"
@@ -1353,12 +1354,19 @@ static void screen__waitTick(void) {
  * \param	count			Retraces to wait for.
  *
  * \details	Port of WaitRetraces (1f38:177d). The port waits a tick of the game
- * 			clock for each retrace, as screen_slide does.
+ * 			clock for each retrace, as screen_slide does. Amiga mode:
+ * 			screen_amigaWaitRetraces.
  *
  ******************************************************************************/
 void screen_waitRetraces(
 	int16_t count
 ) {
+	if (amiga_active()) {
+		screen_amigaWaitRetraces(count);
+
+		return;
+	}
+
 	for (int16_t index = 0; index < count; index++) {
 		screen__waitTick();
 	}

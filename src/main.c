@@ -69,6 +69,11 @@
  * 			--ds-dump FILE		write the data segment as loaded (64 KB;
  * 								in Amiga mode the image built from the
  * 								Amiga program)
+ * 			--pal				Amiga mode: 50 vertical blanks a second
+ * 								(a PAL Amiga) instead of 60 (NTSC)
+ * 			--timing-test		measure the clock (the 72.8 Hz timer, in
+ * 								Amiga mode the vertical blank) and the
+ * 								Amiga runtime's rand, log them and exit
  *
  ******************************************************************************/
 
@@ -93,6 +98,7 @@
 #include "game/input.h"
 #include "game/lib.h"
 #include "game/opening.h"
+#include "game/random.h"
 #include "game/race.h"
 #include "game/screen.h"
 #include "game/video.h"
@@ -142,6 +148,8 @@ typedef struct main__options_tag {
 	const char * pSoundLog;	  /**< Log of the speaker, or NULL. */
 	const char * pCoverage;	  /**< Data segment coverage, or NULL. */
 	const char * pDsDump;	  /**< Data segment dump file, or NULL. */
+	bool		 pal;		  /**< Amiga mode: 50 Hz vertical blank. */
+	bool		 timingTest;  /**< Measure the clock and exit. */
 } main__Options;
 
 /**
@@ -174,6 +182,10 @@ static void main__exitGame(void);
 static void main__testHook(void);
 
 static void main__soundTest(void);
+
+static void main__timingTest(
+	int16_t rate
+);
 
 static const char * main__resourceKindName(
 	const lib_Resource * pResource
@@ -298,6 +310,8 @@ int main(
 		.pSoundLog = NULL,
 		.pCoverage = NULL,
 		.pDsDump = NULL,
+		.pal = false,
+		.timingTest = false,
 	};
 
 	globals_mouseAllowed = 1;
@@ -361,16 +375,33 @@ int main(
 	}
 
 	screen_initSurfaces();
-	input_init();
 
 	if (options.amiga && !amiga_load()) {
 		plat_log(
 			"could not load the Amiga program from %s",
 			options.pDataDir
 		);
-		input_shutdown();
 		plat_shutdown();
 		return 1;
+	}
+
+	if (options.amiga) {
+		random_amigaReset();
+		input_amigaSetFrameRate(
+			options.pal ? INPUT_AMIGA_PAL_HZ : INPUT_AMIGA_NTSC_HZ
+		);
+	}
+
+	input_init();
+
+	if (options.timingTest) {
+		main__timingTest(
+			options.pal ? INPUT_AMIGA_PAL_HZ : INPUT_AMIGA_NTSC_HZ
+		);
+		input_shutdown();
+		plat_shutdown();
+		amiga_unload();
+		return 0;
 	}
 
 	main__setViewerPalette();
@@ -695,6 +726,16 @@ static bool main__parseOptions(
 			continue;
 		}
 
+		if (strcmp(pOption, "--pal") == 0) {
+			pOptions->pal = true;
+			continue;
+		}
+
+		if (strcmp(pOption, "--timing-test") == 0) {
+			pOptions->timingTest = true;
+			continue;
+		}
+
 		bool hasValue = index + 1 < argc;
 
 		if (!hasValue) {
@@ -828,6 +869,78 @@ static void main__soundTest(void) {
 	for (int wait = 0; wait < 200; wait++) {
 		dos_service();
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Measure the clock (--timing-test), to check the timer without
+ * 			the game.
+ *
+ * \details	Not in the original. PC mode: the time of 73 waits for a
+ * 			retrace (a 72.8 Hz tick each: about 1000 ms). Amiga mode: the
+ * 			time of as many WaitRetraces steps as vertical blanks in a
+ * 			second, then of 10 WaitEvent units (6 vertical blank signals
+ * 			each: 1000 ms NTSC, 1200 ms PAL) with the frames counted, and
+ * 			the first 8 numbers of the runtime's rand.
+ *
+ * \param	rate			Amiga mode: vertical blanks a second.
+ *
+ ******************************************************************************/
+static void main__timingTest(
+	int16_t rate
+) {
+	if (!amiga_active()) {
+		uint32_t start = plat_ticksMs();
+
+		screen_waitRetraces(73);
+		plat_log(
+			"73 retraces: %lu ms",
+			(unsigned long)(plat_ticksMs() - start)
+		);
+
+		return;
+	}
+
+	input_amigaWaitFrame();
+
+	uint32_t start = plat_ticksMs();
+
+	screen_amigaWaitRetraces(rate);
+	plat_log(
+		"%d vertical blanks: %lu ms",
+		rate,
+		(unsigned long)(plat_ticksMs() - start)
+	);
+
+	input_amigaWaitSignal();
+
+	uint32_t firstFrame = input_amigaFrames();
+
+	start = plat_ticksMs();
+
+	for (int signal = 0; signal < 60; signal++) {
+		input_amigaWaitSignal();
+	}
+
+	plat_log(
+		"10 WaitEvent units: %lu ms, %lu frames",
+		(unsigned long)(plat_ticksMs() - start),
+		(unsigned long)(input_amigaFrames() - firstFrame)
+	);
+
+	char line[96];
+	int	 length = 0;
+
+	for (int draw = 0; draw < 8; draw++) {
+		length += snprintf(
+			line + length,
+			sizeof line - (size_t)length,
+			" %d",
+			random_amigaRuntime()
+		);
+	}
+
+	plat_log("rand:%s", line);
 }
 
 /** ****************************************************************************

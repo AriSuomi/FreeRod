@@ -258,4 +258,10 @@ void screen_slideAt(
 	int16_t stripBottom
 );
 
+/* Amiga mode (screen_amiga.c) */
+
+void screen_amigaWaitRetraces(
+	int16_t count
+);
+
 #endif // GAME_SCREEN_H_INCLUDED

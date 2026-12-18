@@ -22,6 +22,7 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /*******************************************************************************
@@ -31,6 +32,9 @@
 ;-----------------------------------------------------------------------------*/
 
 #define INPUT_TIMER_DIVISOR 0x4000 /**< 1193182 / 16384 = 72.8 Hz. */
+
+#define INPUT_AMIGA_NTSC_HZ 60 /**< Amiga vertical blanks a second (NTSC). */
+#define INPUT_AMIGA_PAL_HZ	50 /**< The same on a PAL Amiga (--pal). */
 
 /*******************************************************************************
 ;
@@ -86,5 +90,21 @@ void input_beginTextInput(
 );
 
 void input_endTextInput(void);
+
+/* Amiga mode (input_amiga.c) */
+
+void input_amigaSetFrameRate(
+	uint16_t hertz
+);
+
+void input_amigaInit(void);
+
+void input_amigaShutdown(void);
+
+uint32_t input_amigaFrames(void);
+
+void input_amigaWaitFrame(void);
+
+void input_amigaWaitSignal(void);
 
 #endif // GAME_INPUT_H_INCLUDED

@@ -165,6 +165,25 @@ void dos_setTimerDivisor(
 
 /** ****************************************************************************
  *
+ * \brief	Run the timer at a fixed rate instead of the timer chip's.
+ *
+ * \param	hertz			Ticks a second.
+ *
+ * \details	Not a PC service: the Amiga mode's vertical blank interrupt
+ * 			(50 or 60 times a second) is this timer, and its interrupt
+ * 			servers run in the handler set with dos_setTimerHandler.
+ * 			Ticks that were due at the old rate are dropped.
+ *
+ ******************************************************************************/
+void dos_setTimerRate(
+	uint16_t hertz
+) {
+	plat_timerSetRate(hertz, 1);
+	dos__timerSeen = plat_timerTicks();
+}
+
+/** ****************************************************************************
+ *
  * \brief	Install a timer interrupt handler (INT 8).
  *
  * \param	pHandler		Called once per timer tick; NULL restores the

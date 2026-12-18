@@ -22,6 +22,7 @@
 #include "game/input.h"
 
 #include "dos/dos.h"
+#include "game/amiga.h"
 #include "game/anim.h"
 #include "game/globals.h"
 #include "game/music.h"
@@ -99,10 +100,18 @@ static int16_t input__mouseStep(
  * 			from the center counts as moved (globals_joystickLeft and the
  * 			others). Not ported: the values it stores at
  * 			DS:0x8ef6..0x8efc (use unknown; DS:0x79b0.. is music_init), the
- * 			critical-error handler (_harderr) and the speaker setup.
+ * 			critical-error handler (_harderr) and the speaker setup. In
+ * 			Amiga mode input_amigaInit replaces it.
  *
  ******************************************************************************/
 void input_init(void) {
+	if (amiga_active()) {
+		input_amigaInit();
+		globals_timerInstalled = 1;
+
+		return;
+	}
+
 	int16_t countX;
 	int16_t countY;
 	uint8_t buttons;
@@ -161,10 +170,18 @@ void input_init(void) {
  *
  * \brief	Give the timer and the keyboard back to the BIOS.
  *
- * \details	Port of RestoreTimerAndKeyboard (1000:0fb7).
+ * \details	Port of RestoreTimerAndKeyboard (1000:0fb7). In Amiga mode
+ * 			input_amigaShutdown replaces it.
  *
  ******************************************************************************/
 void input_shutdown(void) {
+	if (amiga_active()) {
+		input_amigaShutdown();
+		globals_timerInstalled = 0;
+
+		return;
+	}
+
 	dos_setTimerDivisor(0);
 	dos_setTimerHandler(NULL);
 	dos_setKeyboardHandler(NULL);
