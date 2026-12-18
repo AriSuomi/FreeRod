@@ -230,6 +230,12 @@ bool plat_writeSave(
 	size_t			size
 );
 
+bool plat_writeFile(
+	const char *	pPath,
+	const uint8_t * pData,
+	size_t			size
+);
+
 void plat_deleteSave(
 	const char * pName
 );

@@ -105,6 +105,7 @@ bool hotdata_load(void) {
 			(size_t)destination + size <= 0x10000;
 
 		if (complete) {
+			exe_noteWrite(destination, size);
 			memcpy(exe_data(destination), pFile + position, size);
 			position += size;
 		}
@@ -168,6 +169,7 @@ void hotdata_loadHallOfFame(void) {
 	size_t	  size = (size_t)count * HOTDATA_HALL_ENTRY;
 
 	if (count > 0) {
+		exe_noteWrite(HOTDATA_HALL_ENTRIES, (uint16_t)size);
 		memcpy(pEntries, pFile + 2, size);
 	}
 

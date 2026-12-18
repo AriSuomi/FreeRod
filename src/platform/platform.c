@@ -1057,10 +1057,31 @@ bool plat_writeSave(
 	plat__makeFolder(plat__saveDir);
 	snprintf(path, sizeof path, "%s/%s", plat__saveDir, pName);
 
-	FILE * pFile = fopen(path, "wb");
+	return plat_writeFile(path, pData, size);
+}
+
+/** ****************************************************************************
+ *
+ * rief	Write a file, replacing one of the same name.
+ *
+ * \param	pPath			Path of the file.
+ * \param	pData			The contents.
+ * \param	size			Bytes in pData.
+ *
+ * etval	true	The file was written completely.
+ * etval	false	It could not be written (logged); a partly written
+ * 					file is deleted.
+ *
+ ******************************************************************************/
+bool plat_writeFile(
+	const char *	pPath,
+	const uint8_t * pData,
+	size_t			size
+) {
+	FILE * pFile = fopen(pPath, "wb");
 
 	if (!pFile) {
-		plat_log("cannot create %s", path);
+		plat_log("cannot create %s", pPath);
 		return false;
 	}
 
@@ -1072,8 +1093,8 @@ bool plat_writeSave(
 	}
 
 	if (!complete) {
-		plat_log("cannot write %s", path);
-		remove(path);
+		plat_log("cannot write %s", pPath);
+		remove(pPath);
 	}
 
 	return complete;

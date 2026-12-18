@@ -97,4 +97,13 @@ const uint8_t * exe_glyph(
 	char character
 );
 
+bool exe_recordCoverage(
+	const char * pPath
+);
+
+void exe_noteWrite(
+	uint16_t offset,
+	uint16_t length
+);
+
 #endif // GAME_EXE_H_INCLUDED

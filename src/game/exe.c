@@ -19,6 +19,7 @@
 
 #include "game/exe.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -53,11 +54,37 @@
 #define EXE_SKIP_VARIANT   0x12 /**< Entry IP of stubs with a skip length. */
 #define EXE_FONT_BYTES	   (EXE_FONT_GLYPHS * EXE_GLYPH_BYTES)
 
+#define EXE_COVER_FAR_MAX  512 /**< Far regions the coverage keeps. */
+#define EXE_COVER_LINE	   48  /**< Room for one line of the coverage. */
+#define EXE_COVER_HEADER   4   /**< Lines of the coverage besides regions. */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
 ;
 ;-----------------------------------------------------------------------------*/
+
+/**
+ * How a byte of the data segment was used first (--ds-coverage).
+ */
+typedef enum exe__access_tag {
+	EXE_ACCESS_NONE = 0, /**< Not used yet. */
+	EXE_ACCESS_WRITE,	 /**< Stored before it was read. */
+	EXE_ACCESS_WORD,	 /**< Read as part of a 16-bit value. */
+	EXE_ACCESS_LONG,	 /**< Read as part of a 32-bit value. */
+	EXE_ACCESS_TEXT,	 /**< Read as part of a text. */
+	EXE_ACCESS_POINTER,	 /**< Reached through exe_data (read or stored). */
+	EXE_ACCESS_CHANGED	 /**< When saving: a pointer byte that changed. */
+} exe__Access;
+
+/**
+ * Bytes of another segment read through exe_far or exe_glyph.
+ */
+typedef struct exe__far_region_tag {
+	uint16_t segment; /**< Segment as the data segment holds it. */
+	uint16_t offset;  /**< Offset in that segment. */
+	uint16_t length;  /**< Bytes read. */
+} exe__FarRegion;
 
 /*******************************************************************************
 ;
@@ -81,6 +108,29 @@ static bool exe__decompress(
 	long	  imageSize
 );
 
+static void exe__cover(
+	uint16_t	offset,
+	long		length,
+	exe__Access access
+);
+
+static void exe__coverFar(
+	uint16_t segment,
+	uint16_t offset,
+	uint16_t length
+);
+
+static exe__Access exe__coverKind(
+	long offset
+);
+
+static int exe__compareFar(
+	const void * pLeft,
+	const void * pRight
+);
+
+static void exe__saveCoverage(void);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -88,6 +138,27 @@ static bool exe__decompress(
 ;-----------------------------------------------------------------------------*/
 
 static uint8_t * exe__pData; /**< Copy of the data segment, 64 KB. */
+
+static uint16_t exe__fontSegment; /**< Segment of the font in the image. */
+
+static const char * exe__pCoveragePath; /**< --ds-coverage file, or NULL. */
+static uint8_t *	exe__pFirstAccess;	/**< exe__Access of each DS byte. */
+static uint8_t *	exe__pInitial;		/**< The data segment at the start. */
+
+static exe__FarRegion * exe__pFarRegions; /**< Far reads, unsorted. */
+static int				exe__farCount;	  /**< Entries used. */
+static bool				exe__farFull;	  /**< More were left out. */
+
+/** Names of exe__Access in the coverage file. */
+static const char * const exe__accessNames[] = {
+	"none",
+	"write",
+	"word",
+	"long",
+	"text",
+	"pointer",
+	"pointer-changed",
+};
 
 static uint8_t * exe__pImage;	 /**< The unpacked load image, for exe_far. */
 static long		 exe__imageSize; /**< Its size in bytes. */
@@ -147,7 +218,8 @@ bool exe_load(void) {
 	if (usable) {
 		const uint8_t * pSegment = pImage + dataStart + EXE_FONT_SEGMENT;
 
-		fontStart = exe__fileU16(pSegment) * 16L;
+		exe__fontSegment = exe__fileU16(pSegment);
+		fontStart = exe__fontSegment * 16L;
 		usable = fontStart + EXE_FONT_BYTES <= imageSize;
 	}
 
@@ -179,6 +251,16 @@ bool exe_load(void) {
  *
  ******************************************************************************/
 void exe_unload(void) {
+	if (exe__pFirstAccess) {
+		exe__saveCoverage();
+	}
+
+	free(exe__pFirstAccess);
+	free(exe__pInitial);
+	free(exe__pFarRegions);
+	exe__pFirstAccess = NULL;
+	exe__pInitial = NULL;
+	exe__pFarRegions = NULL;
 	free(exe__pData);
 	free(exe__pImage);
 	exe__pData = NULL;
@@ -212,6 +294,8 @@ const uint8_t * exe_far(
 		return NULL;
 	}
 
+	exe__coverFar(segment, offset, length);
+
 	return exe__pImage + start;
 }
 
@@ -228,6 +312,8 @@ const uint8_t * exe_far(
 uint8_t * exe_data(
 	uint16_t offset
 ) {
+	exe__cover(offset, 1, EXE_ACCESS_POINTER);
+
 	return exe__pData + offset;
 }
 
@@ -243,7 +329,17 @@ uint8_t * exe_data(
 const char * exe_text(
 	uint16_t offset
 ) {
-	return (const char *)exe_data(offset);
+	if (exe__pFirstAccess) {
+		long end = offset;
+
+		while (end < EXE_DATA_SIZE - 1 && exe__pData[end] != 0) {
+			end++;
+		}
+
+		exe__cover(offset, end - offset + 1, EXE_ACCESS_TEXT);
+	}
+
+	return (const char *)(exe__pData + offset);
 }
 
 /** ****************************************************************************
@@ -258,7 +354,9 @@ const char * exe_text(
 uint16_t exe_readU16(
 	uint16_t offset
 ) {
-	return exe__fileU16(exe_data(offset));
+	exe__cover(offset, 2, EXE_ACCESS_WORD);
+
+	return exe__fileU16(exe__pData + offset);
 }
 
 /** ****************************************************************************
@@ -288,8 +386,9 @@ void exe_writeU16(
 	uint16_t offset,
 	uint16_t value
 ) {
-	uint8_t * pBytes = exe_data(offset);
+	uint8_t * pBytes = exe__pData + offset;
 
+	exe__cover(offset, 2, EXE_ACCESS_WRITE);
 	pBytes[0] = (uint8_t)(value & 0xff);
 	pBytes[1] = (uint8_t)(value >> 8);
 }
@@ -314,6 +413,12 @@ const uint8_t * exe_glyph(
 	if (glyph < 0 || glyph >= EXE_FONT_GLYPHS) {
 		glyph = 0;
 	}
+
+	exe__coverFar(
+		exe__fontSegment,
+		(uint16_t)(glyph * EXE_GLYPH_BYTES),
+		EXE_GLYPH_BYTES
+	);
 
 	return &exe__font[glyph * EXE_GLYPH_BYTES];
 }
@@ -496,6 +601,8 @@ static bool exe__decompress(
 uint32_t exe_readU32(
 	uint16_t offset
 ) {
+	exe__cover(offset, 4, EXE_ACCESS_LONG);
+
 	uint32_t high = exe_readU16((uint16_t)(offset + 2));
 
 	return (high << 16) | exe_readU16(offset);
@@ -515,4 +622,314 @@ void exe_writeU32(
 ) {
 	exe_writeU16(offset, (uint16_t)(value & 0xffff));
 	exe_writeU16((uint16_t)(offset + 2), (uint16_t)(value >> 16));
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Start recording which bytes of the data segment the game reads
+ * 			(--ds-coverage), for the Amiga mode's PC-layout data segment.
+ *
+ * \param	pPath			File that exe_unload writes: one line per region
+ * 							of bytes whose first use was a read (word, long,
+ * 							text, pointer), then the far regions read.
+ *
+ * \retval	true	Recording; call after exe_load.
+ * \retval	false	No data segment or no memory; the reason is logged.
+ *
+ * \details	Each byte keeps the kind of its first use. Bytes stored before
+ * 			they were read need no initial value and are left out. Bytes
+ * 			reached through exe_data are only known by their first byte;
+ * 			"pointer-changed" marks those whose value changed by the end.
+ *
+ ******************************************************************************/
+bool exe_recordCoverage(
+	const char * pPath
+) {
+	if (!exe__pData) {
+		plat_log("--ds-coverage needs the data segment of %s", EXE_FILE);
+		return false;
+	}
+
+	exe__pFirstAccess = calloc(1, EXE_DATA_SIZE);
+	exe__pInitial = malloc(EXE_DATA_SIZE);
+	exe__pFarRegions = malloc(EXE_COVER_FAR_MAX * sizeof(exe__FarRegion));
+
+	if (!exe__pFirstAccess || !exe__pInitial || !exe__pFarRegions) {
+		plat_log("no memory for --ds-coverage");
+		free(exe__pFirstAccess);
+		free(exe__pInitial);
+		free(exe__pFarRegions);
+		exe__pFirstAccess = NULL;
+		exe__pInitial = NULL;
+		exe__pFarRegions = NULL;
+		return false;
+	}
+
+	memcpy(exe__pInitial, exe__pData, EXE_DATA_SIZE);
+	exe__farCount = 0;
+	exe__farFull = false;
+	exe__pCoveragePath = pPath;
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tell the coverage that bytes of the data segment were stored
+ * 			through a pointer (loaded from a file).
+ *
+ * \param	offset			DS offset of the first byte.
+ * \param	length			Bytes stored.
+ *
+ * \details	Without --ds-coverage nothing happens.
+ *
+ ******************************************************************************/
+void exe_noteWrite(
+	uint16_t offset,
+	uint16_t length
+) {
+	exe__cover(offset, length, EXE_ACCESS_WRITE);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Record the first use of bytes of the data segment.
+ *
+ * \param	offset			DS offset of the first byte.
+ * \param	length			Bytes used.
+ * \param	access			How they are used.
+ *
+ ******************************************************************************/
+static void exe__cover(
+	uint16_t	offset,
+	long		length,
+	exe__Access access
+) {
+	if (!exe__pFirstAccess) {
+		return;
+	}
+
+	for (long index = 0; index < length; index++) {
+		uint8_t * pFirst = &exe__pFirstAccess[(uint16_t)(offset + index)];
+
+		if (*pFirst == EXE_ACCESS_NONE) {
+			*pFirst = (uint8_t)access;
+		}
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Record a read of bytes of another segment.
+ *
+ * \param	segment			Segment as the data segment holds it.
+ * \param	offset			Offset in that segment.
+ * \param	length			Bytes read.
+ *
+ ******************************************************************************/
+static void exe__coverFar(
+	uint16_t segment,
+	uint16_t offset,
+	uint16_t length
+) {
+	if (!exe__pFarRegions) {
+		return;
+	}
+
+	long end = (long)offset + length;
+
+	for (int index = 0; index < exe__farCount; index++) {
+		exe__FarRegion * pRegion = &exe__pFarRegions[index];
+		long			 regionEnd = (long)pRegion->offset + pRegion->length;
+
+		if (pRegion->segment == segment && offset <= regionEnd &&
+			pRegion->offset <= end) {
+			/* Touching or overlapping: one region of both. */
+			uint16_t start =
+				offset < pRegion->offset ? offset : pRegion->offset;
+
+			if (end < regionEnd) {
+				end = regionEnd;
+			}
+
+			pRegion->offset = start;
+			pRegion->length = (uint16_t)(end - start);
+			return;
+		}
+	}
+
+	if (exe__farCount == EXE_COVER_FAR_MAX) {
+		if (!exe__farFull) {
+			plat_log("--ds-coverage: over %d far regions", EXE_COVER_FAR_MAX);
+			exe__farFull = true;
+		}
+
+		return;
+	}
+
+	exe__FarRegion * pRegion = &exe__pFarRegions[exe__farCount++];
+
+	pRegion->segment = segment;
+	pRegion->offset = offset;
+	pRegion->length = length;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	What the coverage file says about a byte of the data segment.
+ *
+ * \param	offset			DS offset of the byte.
+ *
+ * \return	Its first use; EXE_ACCESS_NONE for bytes stored first,
+ * 			EXE_ACCESS_CHANGED for pointer bytes whose value changed.
+ *
+ ******************************************************************************/
+static exe__Access exe__coverKind(
+	long offset
+) {
+	exe__Access access = (exe__Access)exe__pFirstAccess[offset];
+
+	if (access == EXE_ACCESS_WRITE) {
+		return EXE_ACCESS_NONE;
+	}
+
+	if (access == EXE_ACCESS_POINTER &&
+		exe__pInitial[offset] != exe__pData[offset]) {
+		return EXE_ACCESS_CHANGED;
+	}
+
+	return access;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Order far regions by their address in the load image (qsort).
+ *
+ * \param	pLeft			A region.
+ * \param	pRight			Another region.
+ *
+ * \return	Negative, zero or positive as for qsort.
+ *
+ ******************************************************************************/
+static int exe__compareFar(
+	const void * pLeft,
+	const void * pRight
+) {
+	const exe__FarRegion * pFirst = pLeft;
+	const exe__FarRegion * pSecond = pRight;
+
+	long firstStart = pFirst->segment * 16L + pFirst->offset;
+	long secondStart = pSecond->segment * 16L + pSecond->offset;
+
+	if (firstStart != secondStart) {
+		return firstStart < secondStart ? -1 : 1;
+	}
+
+	return (int)pFirst->length - (int)pSecond->length;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Write the coverage file of --ds-coverage.
+ *
+ * \details	Runs of bytes with the same kind become one region. Far
+ * 			regions of one segment that touch or overlap are joined.
+ *
+ ******************************************************************************/
+static void exe__saveCoverage(void) {
+	int	 farCount = exe__farCount;
+	long regionCount = 0;
+
+	for (long offset = 0; offset < EXE_DATA_SIZE; offset++) {
+		exe__Access kind = exe__coverKind(offset);
+
+		if (kind != EXE_ACCESS_NONE &&
+			(offset == 0 || exe__coverKind(offset - 1) != kind)) {
+			regionCount++;
+		}
+	}
+
+	size_t capacity =
+		(size_t)(regionCount + farCount + EXE_COVER_HEADER) * EXE_COVER_LINE;
+	char * pText = malloc(capacity);
+
+	if (!pText) {
+		plat_log("no memory to write %s", exe__pCoveragePath);
+		return;
+	}
+
+	size_t used = (size_t)snprintf(
+		pText,
+		capacity,
+		"# FreeRod data segment coverage: first use of each byte\n"
+		"# area\toffset\tlength\tkind\n"
+	);
+	long start = 0;
+
+	while (start < EXE_DATA_SIZE) {
+		exe__Access kind = exe__coverKind(start);
+		long		end = start + 1;
+
+		while (end < EXE_DATA_SIZE && exe__coverKind(end) == kind) {
+			end++;
+		}
+
+		if (kind != EXE_ACCESS_NONE) {
+			used += (size_t)snprintf(
+				pText + used,
+				capacity - used,
+				"ds\t0x%04lx\t%ld\t%s\n",
+				start,
+				end - start,
+				exe__accessNames[kind]
+			);
+		}
+
+		start = end;
+	}
+
+	qsort(
+		exe__pFarRegions,
+		(size_t)farCount,
+		sizeof(exe__FarRegion),
+		exe__compareFar
+	);
+
+	for (int index = 0; index < farCount;) {
+		exe__FarRegion region = exe__pFarRegions[index++];
+		long		   regionEnd = (long)region.offset + region.length;
+
+		while (index < farCount &&
+			   exe__pFarRegions[index].segment == region.segment &&
+			   exe__pFarRegions[index].offset <= regionEnd) {
+			long nextEnd = (long)exe__pFarRegions[index].offset +
+				exe__pFarRegions[index].length;
+
+			if (nextEnd > regionEnd) {
+				regionEnd = nextEnd;
+			}
+
+			index++;
+		}
+
+		used += (size_t)snprintf(
+			pText + used,
+			capacity - used,
+			"far\t0x%04x:0x%04x\t%ld\tbytes\n",
+			(unsigned)region.segment,
+			(unsigned)region.offset,
+			regionEnd - region.offset
+		);
+	}
+
+	if (plat_writeFile(exe__pCoveragePath, (const uint8_t *)pText, used)) {
+		plat_log(
+			"wrote %s: %ld regions, %d far",
+			exe__pCoveragePath,
+			regionCount,
+			farCount
+		);
+	}
+
+	free(pText);
 }

@@ -70,10 +70,10 @@
 #define SAVE_SLOT_SPARE		6	   /**< Car record: first part slot. */
 #define SAVE_SLOT_FITTED	8	   /**< Car record: 5 more part slots. */
 #define SAVE_FITTED_SLOTS	5	   /**< Slots from +8. */
-#define SAVE_CANCEL			(-4)	   /**< List result: leave. */
-#define SAVE_CHOSEN			(-3)	   /**< List result: the selected item. */
-#define SAVE_ANSWER_YES		(-20)	   /**< Overwrite screen: yes. */
-#define SAVE_ANSWER_NO		(-21)	   /**< Overwrite screen: no. */
+#define SAVE_CANCEL			(-4)   /**< List result: leave. */
+#define SAVE_CHOSEN			(-3)   /**< List result: the selected item. */
+#define SAVE_ANSWER_YES		(-20)  /**< Overwrite screen: yes. */
+#define SAVE_ANSWER_NO		(-21)  /**< Overwrite screen: no. */
 #define SAVE_LOAD_SCREEN	3	   /**< List of saved games to load. */
 #define SAVE_SAVE_SCREEN	5	   /**< List of slots to save in. */
 #define SAVE_FAILED_SCREEN	6	   /**< Saving failed. */
@@ -791,6 +791,7 @@ static bool save__getParts(
 
 		uint16_t part = cars_allocPart();
 
+		exe_noteWrite(part, sizeof record);
 		memcpy(exe_data(part), record, sizeof record);
 
 		if (last == 0) {
@@ -863,6 +864,7 @@ static bool save__getCars(
 
 		uint16_t car = cars_allocCar();
 
+		exe_noteWrite(car, sizeof record);
 		memcpy(exe_data(car), record, sizeof record);
 
 		if (last == 0) {
@@ -951,7 +953,13 @@ static bool save__read(
 
 	save__Stream stream = { pFile, size, 0 };
 	uint8_t		 clocks[8];
-	bool		 complete =
+
+	exe_noteWrite(STATE_PLAYER_NAME, SAVE_HEADER_SIZE);
+	exe_noteWrite(SAVE_EXTRA, SAVE_EXTRA_SIZE);
+	exe_noteWrite(STATE_ADS, SAVE_ADS_SIZE);
+	exe_noteWrite(SAVE_ROAD_SEED, 2);
+
+	bool complete =
 		save__get(&stream, exe_data(STATE_PLAYER_NAME), SAVE_HEADER_SIZE);
 
 	if (complete) {

@@ -63,6 +63,9 @@
  * 			--sound-wav FILE	record the sound as a WAV file
  * 			--sound-log FILE	write every change of the speaker (time,
  * 								divisor or port bits) to a text file
+ * 			--ds-coverage FILE	write which bytes of the data segment
+ * 								the game read before storing them (for
+ * 								the Amiga mode; PC mode only)
  *
  ******************************************************************************/
 
@@ -134,6 +137,7 @@ typedef struct main__options_tag {
 	bool		 soundTest;	  /**< Play the test sounds and exit. */
 	const char * pSoundWav;	  /**< Sound recording, or NULL. */
 	const char * pSoundLog;	  /**< Log of the speaker, or NULL. */
+	const char * pCoverage;	  /**< Data segment coverage, or NULL. */
 } main__Options;
 
 /**
@@ -288,6 +292,7 @@ int main(
 		.soundTest = false,
 		.pSoundWav = NULL,
 		.pSoundLog = NULL,
+		.pCoverage = NULL,
 	};
 
 	globals_mouseAllowed = 1;
@@ -380,6 +385,16 @@ int main(
 		input_shutdown();
 		plat_shutdown();
 		lib_close();
+		return 1;
+	}
+
+	if (options.pCoverage && options.amiga) {
+		plat_log("--ds-coverage is ignored in the Amiga mode");
+	} else if (options.pCoverage && !exe_recordCoverage(options.pCoverage)) {
+		input_shutdown();
+		plat_shutdown();
+		lib_close();
+		exe_unload();
 		return 1;
 	}
 
@@ -697,6 +712,8 @@ static bool main__parseOptions(
 			pOptions->pSoundWav = pValue;
 		} else if (strcmp(pOption, "--sound-log") == 0) {
 			pOptions->pSoundLog = pValue;
+		} else if (strcmp(pOption, "--ds-coverage") == 0) {
+			pOptions->pCoverage = pValue;
 		} else if (strcmp(pOption, "--frames") == 0) {
 			pOptions->maxFrames = atol(pValue);
 		} else if (strcmp(pOption, "--shot-at") == 0) {
