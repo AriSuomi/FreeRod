@@ -66,6 +66,9 @@
  * 			--ds-coverage FILE	write which bytes of the data segment
  * 								the game read before storing them (for
  * 								the Amiga mode; PC mode only)
+ * 			--ds-dump FILE		write the data segment as loaded (64 KB;
+ * 								in Amiga mode the image built from the
+ * 								Amiga program)
  *
  ******************************************************************************/
 
@@ -138,6 +141,7 @@ typedef struct main__options_tag {
 	const char * pSoundWav;	  /**< Sound recording, or NULL. */
 	const char * pSoundLog;	  /**< Log of the speaker, or NULL. */
 	const char * pCoverage;	  /**< Data segment coverage, or NULL. */
+	const char * pDsDump;	  /**< Data segment dump file, or NULL. */
 } main__Options;
 
 /**
@@ -293,6 +297,7 @@ int main(
 		.pSoundWav = NULL,
 		.pSoundLog = NULL,
 		.pCoverage = NULL,
+		.pDsDump = NULL,
 	};
 
 	globals_mouseAllowed = 1;
@@ -381,11 +386,16 @@ int main(
 		return 1;
 	}
 
-	if (!options.amiga && !exe_load()) {
+	if (!exe_load()) {
 		input_shutdown();
 		plat_shutdown();
 		lib_close();
+		amiga_unload();
 		return 1;
+	}
+
+	if (options.pDsDump && !exe_dumpData(options.pDsDump)) {
+		plat_log("could not write %s", options.pDsDump);
 	}
 
 	if (options.pCoverage && options.amiga) {
@@ -714,6 +724,8 @@ static bool main__parseOptions(
 			pOptions->pSoundLog = pValue;
 		} else if (strcmp(pOption, "--ds-coverage") == 0) {
 			pOptions->pCoverage = pValue;
+		} else if (strcmp(pOption, "--ds-dump") == 0) {
+			pOptions->pDsDump = pValue;
 		} else if (strcmp(pOption, "--frames") == 0) {
 			pOptions->maxFrames = atol(pValue);
 		} else if (strcmp(pOption, "--shot-at") == 0) {

@@ -7,7 +7,8 @@
  * \details	Sr.exe is packed with Microsoft EXEPACK. exe_load unpacks it
  * 			(as tools/Unexepack.java does), copies the data segment into a
  * 			64 KB buffer and the font into its own table, and releases the
- * 			rest.
+ * 			rest. In Amiga mode the buffer is built from the Amiga program
+ * 			instead (game/amigads.c); there is no load image and no font.
  *
  ******************************************************************************/
 
@@ -23,6 +24,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "game/amiga.h"
+#include "game/amigads.h"
 #include "platform/platform.h"
 
 /*******************************************************************************
@@ -131,6 +134,8 @@ static int exe__compareFar(
 
 static void exe__saveCoverage(void);
 
+static bool exe__loadAmiga(void);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -183,8 +188,15 @@ static uint8_t exe__font[EXE_FONT_BYTES];
  * \retval	false	Sr.exe is missing or is not the expected program; the
  * 					reason is logged.
  *
+ * \details	In Amiga mode (amiga_load succeeded) the data segment is
+ * 			built from the Amiga program instead; Sr.exe is not read.
+ *
  ******************************************************************************/
 bool exe_load(void) {
+	if (amiga_active()) {
+		return exe__loadAmiga();
+	}
+
 	size_t			fileSize;
 	const uint8_t * pFile = plat_loadFile(EXE_FILE, &fileSize);
 
@@ -243,6 +255,25 @@ bool exe_load(void) {
 	exe__imageSize = imageSize;
 
 	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Write the data segment as it is now to a file.
+ *
+ * \param	pPath			The file.
+ *
+ * \retval	true	Written.
+ * \retval	false	No data segment, or the file could not be written.
+ *
+ * \details	For checks of the Amiga mode: the image it builds against the
+ * 			PC one (--ds-dump).
+ *
+ ******************************************************************************/
+bool exe_dumpData(
+	const char * pPath
+) {
+	return exe__pData && plat_writeFile(pPath, exe__pData, EXE_DATA_SIZE);
 }
 
 /** ****************************************************************************
@@ -932,4 +963,34 @@ static void exe__saveCoverage(void) {
 	}
 
 	free(pText);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Build the data segment of the Amiga mode.
+ *
+ * \retval	true	The image is there; regions the Amiga program could not
+ * 					fill are logged and stay zero.
+ * \retval	false	Out of memory.
+ *
+ * \details	The image has the PC layout (docs/amiga.md, decision 2), filled
+ * 			by amigads_build. exe_far and exe_glyph have nothing to serve
+ * 			yet (far data: A4/A6; the font: A7).
+ *
+ ******************************************************************************/
+static bool exe__loadAmiga(void) {
+	exe__pData = calloc(1, EXE_DATA_SIZE);
+
+	if (!exe__pData) {
+		plat_log("out of memory for the data segment");
+		return false;
+	}
+
+	int problems = amigads_build(exe__pData);
+
+	if (problems != 0) {
+		plat_log("Amiga data: %d regions not filled", problems);
+	}
+
+	return true;
 }

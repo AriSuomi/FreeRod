@@ -57,6 +57,10 @@ bool exe_load(void);
 
 void exe_unload(void);
 
+bool exe_dumpData(
+	const char * pPath
+);
+
 uint8_t * exe_data(
 	uint16_t offset
 );
