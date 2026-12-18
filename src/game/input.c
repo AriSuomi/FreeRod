@@ -719,12 +719,19 @@ static int16_t input__mouseStep(
  *
  * \details	Port of BeginTextInput (1000:2c04): Backspace gives 8, the
  * 			comma and period keys their characters. The click key no
- * 			longer counts as held.
+ * 			longer counts as held. In Amiga mode the handler is told
+ * 			instead (TextInput, Amiga 28:0000).
  *
  ******************************************************************************/
 void input_beginTextInput(
 	int16_t numeric
 ) {
+	if (amiga_active()) {
+		input_amigaSetTextInput(numeric == 0);
+
+		return;
+	}
+
 	if (numeric == 0) {
 		globals_keyCodes[INPUT_SCAN_SPACE] = ' ';
 	}
@@ -740,10 +747,17 @@ void input_beginTextInput(
  * \brief	Undo input_beginTextInput.
  *
  * \details	Port of EndTextInput (1000:2c2b): Backspace, comma and period
- * 			are ignored again and the space bar is the click key.
+ * 			are ignored again and the space bar is the click key. In
+ * 			Amiga mode the handler is told instead (Amiga 28:02f0).
  *
  ******************************************************************************/
 void input_endTextInput(void) {
+	if (amiga_active()) {
+		input_amigaSetTextInput(false);
+
+		return;
+	}
+
 	globals_keyCodes[INPUT_SCAN_BACKSPACE] = 0;
 	globals_keyCodes[INPUT_SCAN_COMMA] = 0;
 	globals_keyCodes[INPUT_SCAN_PERIOD] = 0;

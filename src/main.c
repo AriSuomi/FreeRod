@@ -74,6 +74,10 @@
  * 			--timing-test		measure the clock (the 72.8 Hz timer, in
  * 								Amiga mode the vertical blank) and the
  * 								Amiga runtime's rand, log them and exit
+ * 			--input-test		Amiga mode: send test keys and joystick
+ * 								moves through the input handler, log the
+ * 								window's messages, the pointer and the
+ * 								driving bits and exit
  *
  ******************************************************************************/
 
@@ -150,6 +154,7 @@ typedef struct main__options_tag {
 	const char * pDsDump;	  /**< Data segment dump file, or NULL. */
 	bool		 pal;		  /**< Amiga mode: 50 Hz vertical blank. */
 	bool		 timingTest;  /**< Measure the clock and exit. */
+	bool		 inputTest;	  /**< Test the Amiga input and exit. */
 } main__Options;
 
 /**
@@ -186,6 +191,10 @@ static void main__soundTest(void);
 static void main__timingTest(
 	int16_t rate
 );
+
+static void main__inputTest(void);
+
+static void main__logAmigaInput(void);
 
 static const char * main__resourceKindName(
 	const lib_Resource * pResource
@@ -312,6 +321,7 @@ int main(
 		.pDsDump = NULL,
 		.pal = false,
 		.timingTest = false,
+		.inputTest = false,
 	};
 
 	globals_mouseAllowed = 1;
@@ -394,10 +404,17 @@ int main(
 
 	input_init();
 
-	if (options.timingTest) {
-		main__timingTest(
-			options.pal ? INPUT_AMIGA_PAL_HZ : INPUT_AMIGA_NTSC_HZ
-		);
+	if (options.timingTest || options.inputTest) {
+		if (options.timingTest) {
+			main__timingTest(
+				options.pal ? INPUT_AMIGA_PAL_HZ : INPUT_AMIGA_NTSC_HZ
+			);
+		}
+
+		if (options.inputTest) {
+			main__inputTest();
+		}
+
 		input_shutdown();
 		plat_shutdown();
 		amiga_unload();
@@ -736,6 +753,11 @@ static bool main__parseOptions(
 			continue;
 		}
 
+		if (strcmp(pOption, "--input-test") == 0) {
+			pOptions->inputTest = true;
+			continue;
+		}
+
 		bool hasValue = index + 1 < argc;
 
 		if (!hasValue) {
@@ -941,6 +963,106 @@ static void main__timingTest(
 	}
 
 	plat_log("rand:%s", line);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Test the Amiga input (--input-test) without the game.
+ *
+ * \details	Not in the original. In menu mode: A (a RAWKEY message,
+ * 			key code 'A'), cursor right (the pointer moves from 160,100
+ * 			to 162,100), Insert (keypad 0) and the space bar (two
+ * 			clicks); their releases are dropped. With the test joystick:
+ * 			right and down at an empty event (pointer +2,+2); then
+ * 			driving: up with fire (bits 0x11 at the next timer event,
+ * 			0x01 at the one after, fire counting once), let go (0). The
+ * 			driving steps wait 6 frames each: one timer event at 60 Hz.
+ *
+ ******************************************************************************/
+static void main__inputTest(void) {
+	if (!amiga_active()) {
+		plat_log("--input-test: Amiga mode only");
+
+		return;
+	}
+
+	input_amigaWaitFrame();
+	main__logAmigaInput();
+	input_amigaModifyIdcmp(
+		INPUT_AMIGA_IDCMP_RAWKEY | INPUT_AMIGA_IDCMP_MOUSEBUTTONS |
+		INPUT_AMIGA_IDCMP_MOUSEMOVE
+	);
+	input_amigaClearAnyInput();
+	dos_pressKey('a');
+	dos_pressKey(PLAT_KEY_RIGHT);
+	dos_pressKey(PLAT_KEY_INSERT);
+	dos_pressKey(' ');
+	main__logAmigaInput();
+	plat_log(
+		"any input %u, key code of 0x20: 0x%02x",
+		(unsigned)input_amigaAnyInput(),
+		(unsigned)input_amigaKeyCode(0x20)
+	);
+
+	if (!plat_attachTestJoystick()) {
+		plat_log("no test joystick");
+		input_amigaModifyIdcmp(0);
+
+		return;
+	}
+
+	plat_setTestJoystick(32767, 32767, 0);
+	input_amigaWaitFrame(); /* the stick is read at the next poll */
+	input_amigaNullEvent();
+	main__logAmigaInput();
+	input_amigaBeginDriving();
+	plat_setTestJoystick(0, -32768, PLAT_JOY_BUTTON_1);
+
+	for (int step = 0; step < 3; step++) {
+		if (step == 2) {
+			plat_setTestJoystick(0, 0, 0);
+		}
+
+		/* 6 frames: one timer event at 60 Hz */
+		for (int frame = 0; frame < 6; frame++) {
+			input_amigaWaitFrame();
+		}
+
+		plat_log(
+			"driving bits 0x%02x",
+			(unsigned)input_amigaDrivingBits()
+		);
+	}
+
+	input_amigaEndDriving();
+	input_amigaModifyIdcmp(0);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Log the Amiga window's messages and the pointer.
+ *
+ * \details	Not in the original; for main__inputTest.
+ *
+ ******************************************************************************/
+static void main__logAmigaInput(void) {
+	input_AmigaMessage message;
+
+	while (input_amigaGetMessage(&message)) {
+		plat_log(
+			"message 0x%03lx code 0x%02x at %d,%d",
+			(unsigned long)message.messageClass,
+			(unsigned)message.code,
+			message.mouseLeft,
+			message.mouseTop
+		);
+	}
+
+	int16_t left;
+	int16_t top;
+
+	input_amigaPointer(&left, &top);
+	plat_log("pointer %d,%d", left, top);
 }
 
 /** ****************************************************************************
