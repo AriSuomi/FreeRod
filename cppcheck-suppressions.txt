@@ -4,7 +4,7 @@
 #   id                    everywhere
 #   id:path/file.c        in one file (wildcards * and ? work)
 #   id:path/file.c:123    on one line
-# Which categories run is set with --enable= on the command line (see CLAUDE.md).
+# Which categories run is set with --enable= on the command line (see AGENTS.md).
 # The ID of a finding is shown in [brackets] with --template='{file}:{line}: {severity} [{id}] {message}'.
 
 # The standard library headers are not needed for the analysis.

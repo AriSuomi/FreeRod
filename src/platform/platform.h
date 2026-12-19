@@ -10,7 +10,7 @@
  * 			the PC speaker (plat_sound*, implemented in sound.c).
  * 			Game and dos/ code use only this interface.
  *
- * 			Each page is two layers (see CLAUDE.md, "Graphics and hi-res
+ * 			Each page is two layers (see AGENTS.md, "Graphics and hi-res
  * 			replacement"):
  * 			- Image layer: whole images drawn by id at 320x200
  * 			  coordinates. Each image is the original indexed picture, or a
