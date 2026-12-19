@@ -22,6 +22,7 @@
 
 #include "game/road.h"
 
+#include "game/amiga.h"
 #include "game/exe.h"
 #include "game/globals.h"
 #include "game/random.h"
@@ -141,7 +142,8 @@ static int16_t road__step;	 /**< DS:0x6e02: change of the curve per tile. */
  * 			roadside. Then the fixed marks: the cruise starts, the ends
  * 			of the town and of the road, three tiles with something
  * 			across the road and the hill at tile 0xdc. The route is laid
- * 			last (road_build). The tables are not cleared first: the
+ * 			last on PC. PC_3645_0d48 (Amiga 40:08e8) sets bit zero
+ * 			and leaves the route to InitNewGame. As on PC, the
  * 			tiles of a cross street are only written to, as in the
  * 			original, where the memory is zero at this point.
  *
@@ -237,8 +239,12 @@ void road_init(void) {
 		tile += 0x54;
 	} while (tile + 0x5a < ROAD_ROUTE_BASE);
 
-	road_table[ROAD_FLAGS + 0x181] |= 0x0100;
-	road_build(ROAD_NEW_ROUTE);
+	if (amiga_active()) {
+		road_table[ROAD_FLAGS + 0x181] |= 1;
+	} else {
+		road_table[ROAD_FLAGS + 0x181] |= 0x0100;
+		road_build(ROAD_NEW_ROUTE);
+	}
 }
 
 /** ****************************************************************************

@@ -17,6 +17,8 @@
 #include <string.h>
 
 #include "dos/dos.h"
+#include "game/amiga.h"
+#include "game/lib.h"
 #include "game/calendar.h"
 #include "game/cars.h"
 #include "game/cursor.h"
@@ -134,6 +136,8 @@ static bool game__play(
 static int16_t game__quitDialog(void);
 
 static int16_t game__newGame(void);
+
+static int16_t game__amigaNewGame(void);
 
 static void game__makeAds(void);
 
@@ -690,20 +694,26 @@ static int16_t game__newGame(void) {
  *
  * \details	Port of FUN_1000_56a9: no cars and no parts, 750 dollars
  * 			(10000 in the demo), new classified ads, the game clock at 0.
- * 			A new route is laid for the road (road_build).
+ * 			InitNewGame (Amiga 44:02ca) makes ads before road_build
+ * 			and leaves the BIOS clock alone.
  *
  ******************************************************************************/
 void game_initNewGame(void) {
-	bool	 demo = globals_demoMode != 0;
+	bool	 demo = !amiga_active() && globals_demoMode != 0;
 	uint32_t money = demo ? GAME_DEMO_MONEY : GAME_START_MONEY;
 
 	game_initRecords(1);
 	exe_writeU32(STATE_MONEY, money);
 	exe_writeU16(STATE_UNKNOWN_AE, GAME_UNKNOWN_AE);
-	road_build(ROAD_NEW_ROUTE);
-	game__makeAds();
+	if (amiga_active()) {
+		game__makeAds();
+		road_build(ROAD_NEW_ROUTE);
+	} else {
+		road_build(ROAD_NEW_ROUTE);
+		game__makeAds();
+		globals_biosTicksAtStart = globals_biosTicks;
+	}
 	globals_gameTime = 0;
-	globals_biosTicksAtStart = globals_biosTicks;
 	memset(exe_data(STATE_UNKNOWN_4970), 0, 8);
 }
 
@@ -766,6 +776,7 @@ void game_initRecords(
  * 			14..20. In the demo the first list loses its last model, and
  * 			the ad at DS:0x4ff4 is made again for model 24 with the value
  * 			0x629 in its +6 field.
+ * 			MakeAds (Amiga 44:013a) has no demo substitution.
  *
  ******************************************************************************/
 static void game__makeAds(void) {
@@ -785,7 +796,7 @@ static void game__makeAds(void) {
 		lists[list][++lists[list][0]] = model;
 	}
 
-	if (globals_demoMode != 0) {
+	if (!amiga_active() && globals_demoMode != 0) {
 		lists[0][0]--;
 	}
 
@@ -799,7 +810,7 @@ static void game__makeAds(void) {
 
 	*exe_data(STATE_ADS_DONE) = 0;
 
-	if (globals_demoMode != 0) {
+	if (!amiga_active() && globals_demoMode != 0) {
 		int16_t demoAd = exe_readS16(STATE_DEMO_AD);
 		int		record = STATE_ADS + demoAd * STATE_AD_SIZE;
 
@@ -819,7 +830,8 @@ static void game__makeAds(void) {
  * 							indexes. The chosen one is replaced by -1, so that
  * 							no model is advertised twice.
  *
- * \details	Port of FUN_1000_542e. The ad gets a random color 0..5 (5
+ * \details	Port of FUN_1000_542e and MakeAd (Amiga 44:0000).
+ * 			Amiga draws one of 13 colors. The ad gets a random color 0..5 (5
  * 			only half as often), a random model of the list, and random
  * 			flags whose chance grows with the model's class: +15 a value
  * 			0..8, +14 bits 0..1 (only if the model's second record has
@@ -835,9 +847,13 @@ void game_makeAd(
 ) {
 	int16_t color;
 
-	do {
-		color = random_next(6);
-	} while (color == 5 && random_next(2) != 1);
+	if (amiga_active()) {
+		color = random_next(13);
+	} else {
+		do {
+			color = random_next(6);
+		} while (color == 5 && random_next(2) != 1);
+	}
 
 	int		  record = STATE_ADS + advert * STATE_AD_SIZE;
 	uint8_t * pAd = exe_data((uint16_t)record);
@@ -876,4 +892,53 @@ void game_makeAd(
 	if (exe_readS16((uint16_t)(partsAt + STATE_PARTS_ROOF)) > 0) {
 		pAd[STATE_AD_FLAGS] |= random_next(30) < chance ? 4 : 0;
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Enter the Amiga game after the manual question.
+ *
+ * \return	Zero for a new game or the pending menu action.
+ *
+ * \details	Start of MainLoop (Amiga 48:09ae). PC_1000_39c0 (Amiga
+ * 			48:0000) clears the name and selects New Game. Stop at
+ * 			LoadGame or ShowNewspaper until those screens are ported.
+ *
+ ******************************************************************************/
+int16_t game_amigaRun(void) {
+	*exe_data(STATE_PLAYER_NAME) = 0;
+	return game__amigaNewGame();
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Show the Amiga driver's license and ask for the player name.
+ *
+ * \return	Zero for OK or Return, -2 for Old Game.
+ *
+ * \details	Port of NewGameScreen (Amiga 44:0306).
+ *
+ ******************************************************************************/
+static int16_t game__amigaNewGame(void) {
+	char * pName = (char *)exe_data(STATE_PLAYER_NAME);
+
+	video_amigaFadeToBlack();
+	plat_selectPage(0);
+	plat_clearPage();
+	plat_drawImage(
+		screen_resourceImage(lib_indexFromAmigaId(319)),
+		GAME_NAME_LEFT,
+		GAME_NAME_TOP
+	);
+	video_amigaSetScreen(0x80);
+	video_amigaSetPointer(2);
+
+	int16_t result =
+		screen_amigaInput(GAME_NAME_SCREEN, pName, GAME_NAME_LENGTH);
+
+	if (result != GAME_NAME_OK && result != 0) {
+		return result;
+	}
+	game_initNewGame();
+	return 0;
 }

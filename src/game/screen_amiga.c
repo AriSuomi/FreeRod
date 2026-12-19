@@ -17,6 +17,9 @@
 
 #include "game/amiga.h"
 #include "game/input.h"
+#include "game/globals.h"
+#include "game/video.h"
+#include <string.h>
 #include "platform/platform.h"
 
 /*******************************************************************************
@@ -25,7 +28,11 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define SCREEN_FONT_DATA	 57
+#define SCREEN_SCREENS		 0x30cc
+#define SCREEN_RECORD		 20
+#define SCREEN_POINTER		 0x19f4
+
+#define SCREEN_DATA			 57
 #define SCREEN_FONT_BITMAP	 0x1138
 #define SCREEN_FONT_LOCATION 0x12d8
 #define SCREEN_FONT_SPACING	 0x1448
@@ -41,6 +48,29 @@
 ;	S T A T I C   F U N C T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+static void screen__amigaButton(
+	uint32_t offset
+);
+
+static plat_ImageHandle screen__amigaPointer(void);
+
+static void screen__amigaStatus(
+	uint32_t label
+);
+
+static int16_t screen__amigaEvent(
+	int						   screen,
+	const input_AmigaMessage * pMessage,
+	uint32_t *				   pHover
+);
+
+static int16_t screen__amigaWait(
+	int				 screen,
+	plat_ImageHandle pointer,
+	uint32_t *		 pHover,
+	uint16_t *		 pKey
+);
 
 /*******************************************************************************
 ;
@@ -97,14 +127,14 @@ int screen_amigaText(
 ) {
 	int				width = 0;
 	const uint8_t * pRows =
-		amiga_data(SCREEN_FONT_DATA, SCREEN_FONT_BITMAP, 8 * 52);
+		amiga_data(SCREEN_DATA, SCREEN_FONT_BITMAP, 8 * 52);
 
 	while (*pText) {
 		unsigned ch = (unsigned char)*pText++;
 		unsigned index = ch >= 32 && ch <= 122 ? ch - 32 : 91;
 		unsigned offset = SCREEN_FONT_LOCATION + index * 4;
-		int		 start = amiga_readU16(SCREEN_FONT_DATA, offset);
-		int		 bits = amiga_readU16(SCREEN_FONT_DATA, offset + 2);
+		int		 start = amiga_readU16(SCREEN_DATA, offset);
+		int		 bits = amiga_readU16(SCREEN_DATA, offset + 2);
 
 		if (left >= 0 && pRows && start + bits <= 52 * 8) {
 			for (int row = 0; row < 8; row++) {
@@ -122,8 +152,360 @@ int screen_amigaText(
 
 		unsigned spacing = SCREEN_FONT_SPACING + index * 2;
 
-		width += amiga_readU16(SCREEN_FONT_DATA, spacing);
+		width += amiga_readU16(SCREEN_DATA, spacing);
 	}
 
 	return width;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Decode pointer two from its two interleaved sprite planes.
+ *
+ * \return	Pointer image, or zero on failure.
+ *
+ * \details	Shape part of AmigaSetPointer (Amiga 8:0b82).
+ *
+ ******************************************************************************/
+static plat_ImageHandle screen__amigaPointer(void) {
+	uint8_t	 pixels[12 * 16];
+	uint32_t address = amiga_readU32(SCREEN_DATA, SCREEN_POINTER);
+
+	for (unsigned row = 0; row < 12; row++) {
+		unsigned offset = (address & 0xffff) + 4 + row * 4;
+		int		 hunk = (int)(address >> 16) - 1;
+		unsigned low = amiga_readU16(hunk, offset);
+		unsigned high = amiga_readU16(hunk, offset + 2);
+
+		for (unsigned col = 0; col < 16; col++) {
+			unsigned shift = 15 - col;
+			unsigned pen = ((low >> shift) & 1) + 2 * ((high >> shift) & 1);
+
+			pixels[row * 16 + col] = (uint8_t)(pen ? 16 + pen : 0);
+		}
+	}
+
+	return plat_imageCreate(NULL, 16, 12, pixels, true);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Center the current hotspot label on the status line.
+ *
+ * \param	label			Relocated text address, or zero to clear.
+ *
+ * \details	Port of the centered case of ShowStatus (Amiga 2:0088).
+ *
+ ******************************************************************************/
+static void screen__amigaStatus(
+	uint32_t label
+) {
+	plat_fillRect(88, 191, 232, 8, video_amigaStatusColors[1]);
+
+	if (label) {
+		const char * pName = (const char *)amiga_data(
+			(int)(label >> 16) - 1, label & 0xffff, 14
+		);
+
+		if (pName && memchr(pName, 0, 14)) {
+			int width = screen_amigaText(-1, 0, pName, 0);
+
+			int left = 88 + (160 - width) / 2;
+
+			screen_amigaText(left, 191, pName, video_amigaStatusColors[0]);
+		}
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Match a raw key or the pointer against a screen.
+ *
+ * \param	screen			Descriptor table index.
+ * \param	pMessage		Window message.
+ * \param	pHover			Current status label.
+ *
+ * \return	Selected event, or zero to keep waiting.
+ *
+ * \details	Hotspot parts of OpenScreen (Amiga 4:05bc), FindHotspot
+ * 			(Amiga 4:018c) and FUN_0005026e (Amiga 4:026e). The last
+ * 			record has bit one set. Right and bottom are exclusive.
+ *
+ ******************************************************************************/
+static int16_t screen__amigaEvent(
+	int						   screen,
+	const input_AmigaMessage * pMessage,
+	uint32_t *				   pHover
+) {
+	uint32_t entry = SCREEN_SCREENS + screen * 4;
+	uint32_t list = amiga_readU32(SCREEN_DATA, entry);
+	int		 hunk = (int)(list >> 16) - 1;
+	bool	 key = pMessage->messageClass == INPUT_AMIGA_IDCMP_RAWKEY;
+	uint32_t label = 0;
+	int16_t	 event = 0;
+
+	for (unsigned offset = list & 0xffff;; offset += SCREEN_RECORD) {
+		const uint8_t * pItem = amiga_data(hunk, offset, SCREEN_RECORD);
+
+		if (!pItem) {
+			break;
+		}
+
+		if (pItem[1] & 1) {
+			if (key && !(pMessage->code & INPUT_AMIGA_KEY_UP) &&
+				(pMessage->code == pItem[18] || pMessage->code == pItem[19])) {
+				return (int16_t)amiga_readU16(hunk, offset + 8);
+			}
+
+			int left = pMessage->mouseLeft;
+			int top = pMessage->mouseTop;
+
+			if (left >= (int16_t)amiga_readU16(hunk, offset + 10) &&
+				top >= (int16_t)amiga_readU16(hunk, offset + 12) &&
+				left < (int16_t)amiga_readU16(hunk, offset + 14) &&
+				top < (int16_t)amiga_readU16(hunk, offset + 16)) {
+				label = amiga_readU32(hunk, offset + 2);
+				event = (int16_t)amiga_readU16(hunk, offset + 8);
+				if (!key) {
+					break;
+				}
+			}
+		}
+
+		if (pItem[1] & 2) {
+			break;
+		}
+	}
+
+	if (pMessage->messageClass == INPUT_AMIGA_IDCMP_MOUSEBUTTONS &&
+		pMessage->code == INPUT_AMIGA_SELECTDOWN && event) {
+		return event;
+	}
+
+	if (label != *pHover) {
+		screen__amigaStatus(label);
+		*pHover = label;
+	}
+
+	return 0;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wait for a selection or a text input event.
+ *
+ * \param	screen			Descriptor table index.
+ * \param	pointer			Pointer image.
+ * \param	pHover			Current status label.
+ * \param	pKey			Text key output, NULL for selection only.
+ *
+ * \return	The selected event number.
+ *
+ * \details	Port of WaitEvent(1) (Amiga 19:01c6) for the manual
+ * 			question and WaitEvent(5) for text. Each unit takes six signals.
+ *
+ ******************************************************************************/
+static int16_t screen__amigaWait(
+	int				 screen,
+	plat_ImageHandle pointer,
+	uint32_t *		 pHover,
+	uint16_t *		 pKey
+) {
+	int signals = 0;
+
+	uint32_t mouse =
+		INPUT_AMIGA_IDCMP_MOUSEMOVE | INPUT_AMIGA_IDCMP_MOUSEBUTTONS;
+
+	if (!pKey) {
+		input_amigaModifyIdcmp(INPUT_AMIGA_IDCMP_RAWKEY | mouse);
+	}
+
+	for (;;) {
+		input_AmigaMessage message;
+		int16_t			   left;
+		int16_t			   top;
+
+		while (input_amigaGetMessage(&message)) {
+			int16_t event = screen__amigaEvent(
+				screen, &message, pHover
+			);
+
+			if (pKey && message.messageClass == INPUT_AMIGA_IDCMP_RAWKEY &&
+				!(message.code & INPUT_AMIGA_KEY_UP)) {
+				*pKey = input_amigaKeyCode(message.code);
+				return event ? event : 1003;
+			}
+
+			if (event) {
+				return event;
+			}
+		}
+
+		input_amigaPointer(&left, &top);
+		plat_setCursor(pointer, 0, 12, left - 2, top - 2);
+		input_amigaWaitSignal();
+		input_amigaNullEvent();
+
+		if (++signals % 6 == 0) {
+			globals_gameTime++;
+			if (pKey) {
+				if (signals == 30) {
+					return 0;
+				}
+				continue;
+			}
+			signals = 0;
+
+			if (!input_amigaEffectsOff() && input_amigaMusicOn()) {
+				video_amigaCycleColors();
+			}
+		}
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Select a hotspot with pointer two.
+ *
+ * \param	screen			Descriptor table index.
+ *
+ * \return	Selected event.
+ *
+ ******************************************************************************/
+int16_t screen_amigaSelect(
+	int screen
+) {
+	uint32_t		 hover = 0;
+	plat_ImageHandle pointer = screen__amigaPointer();
+	int16_t			 event = screen__amigaWait(screen, pointer, &hover, NULL);
+
+	input_amigaModifyIdcmp(0);
+	plat_setCursor(0, 0, 0, 0, 0);
+	plat_imageDestroy(pointer);
+	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw a framed button with its centered label.
+ *
+ * \param	offset			Descriptor in hunk 57.
+ *
+ * \details	Button case of FUN_000502ca (Amiga 4:02ca) and
+ * 			DrawFrame (Amiga 7:015c).
+ *
+ ******************************************************************************/
+static void screen__amigaButton(
+	uint32_t offset
+) {
+	uint32_t	 label = amiga_readU32(SCREEN_DATA, offset + 2);
+	const char * pText = (const char *)amiga_data(
+		(int)(label >> 16) - 1, label & 0xffff, 16
+	);
+	int left = amiga_readU16(SCREEN_DATA, offset + 10) + 1;
+	int top = amiga_readU16(SCREEN_DATA, offset + 12) + 1;
+	int width = amiga_readU16(SCREEN_DATA, offset + 14) - left - 1;
+	int height = amiga_readU16(SCREEN_DATA, offset + 16) - top - 1;
+
+	video_amigaUiColors((int16_t)amiga_readU16(SCREEN_DATA, offset + 6));
+	plat_fillRect(left - 3, top - 3, width + 6, height + 6, globals_fillColor);
+	plat_fillRect(
+		left - 2, top - 2, width + 4, height + 4, video_amigaUiColor3
+	);
+	plat_fillRect(left - 1, top - 1, width + 2, height + 2, globals_fillColor);
+	if (pText && memchr(pText, 0, 16)) {
+		left += (width - screen_amigaText(-1, 0, pText, 0)) / 2;
+		top += (height - 8) / 2;
+		screen_amigaText(left, top, pText, globals_textColor);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Edit a name in the first field of a screen.
+ *
+ * \param	screen			Descriptor table index.
+ * \param	pText			Name buffer, limit + 1 bytes.
+ * \param	limit			Maximum number of characters.
+ *
+ * \return	Negative button event or zero for Return.
+ *
+ * \details	Port of InputScreen (Amiga 28:0460), TextInput (Amiga
+ * 			28:036a), HUNK_28 (Amiga 28:0000), TextInputKey (Amiga
+ * 			28:0108), FUN_001d027c (Amiga 28:027c) and FUN_001d02f0
+ * 			(Amiga 28:02f0) for a nonnumeric field. Restore the field
+ * 			from a spare page before redrawing its proportional text.
+ *
+ ******************************************************************************/
+int16_t screen_amigaInput(
+	int	   screen,
+	char * pText,
+	int	   limit
+) {
+	uint32_t field = amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + screen * 4);
+	uint32_t offset = field & 0xffff;
+	int		 left = amiga_readU16(SCREEN_DATA, offset + 10);
+	int		 top = amiga_readU16(SCREEN_DATA, offset + 12);
+	int		 width = limit * 6 + 1;
+	int		 length = (int)strlen(pText);
+	bool	 caret = true;
+	int16_t	 event;
+
+	for (uint32_t item = offset;; item += SCREEN_RECORD) {
+		uint16_t flags = amiga_readU16(SCREEN_DATA, item);
+
+		if ((flags & 0xffd8) == 0x10) {
+			screen__amigaButton(item);
+		}
+		if (!flags || (flags & 2)) {
+			break;
+		}
+	}
+
+	video_amigaUiColors((int16_t)amiga_readU16(SCREEN_DATA, offset + 6));
+	uint32_t		 hover = 0;
+	plat_ImageHandle pointer = screen__amigaPointer();
+
+	plat_copyRect(0, 1, left, top, width, 8);
+	input_amigaSetTextInput(true);
+	uint32_t mouse =
+		INPUT_AMIGA_IDCMP_MOUSEMOVE | INPUT_AMIGA_IDCMP_MOUSEBUTTONS;
+
+	input_amigaModifyIdcmp(INPUT_AMIGA_IDCMP_RAWKEY | mouse);
+	for (;;) {
+		uint16_t key = 0;
+
+		plat_copyRect(1, 0, left, top, width, 8);
+		int advance = screen_amigaText(left, top, pText, globals_textColor);
+
+		if (caret) {
+			plat_fillRect(left + advance, top, 1, 8, globals_textColor);
+		}
+		event = screen__amigaWait(screen, pointer, &hover, &key);
+		if (event < 0 || key == 13) {
+			break;
+		}
+		if (!event) {
+			caret = !caret;
+		} else if (key == 8) {
+			if (length > 0) {
+				pText[--length] = 0;
+			}
+			caret = true;
+		} else if (key >= ' ' && key <= 'Z') {
+			if (length < limit) {
+				pText[length++] = (char)key;
+				pText[length] = 0;
+			}
+			caret = true;
+		}
+	}
+
+	input_amigaSetTextInput(false);
+	input_amigaModifyIdcmp(0);
+	plat_setCursor(0, 0, 0, 0, 0);
+	plat_imageDestroy(pointer);
+	plat_copyRect(1, 0, left, top, width, 8);
+	screen_amigaText(left, top, pText, globals_textColor);
+	return event < 0 ? event : 0;
 }

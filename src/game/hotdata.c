@@ -23,6 +23,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "game/amiga.h"
+#include "game/state.h"
 #include "game/exe.h"
 #include "platform/platform.h"
 
@@ -31,6 +33,10 @@
 ;	D E F I N E S
 ;
 ;-----------------------------------------------------------------------------*/
+
+#define HOTDATA_AMIGA_MODELS 220 /**< After 22 opponent records. */
+#define HOTDATA_AMIGA_SIZE	 14	 /**< Bytes per model. */
+#define HOTDATA_AMIGA_COUNT	 26	 /**< Includes the King. */
 
 #define HOTDATA_FILE		 "Hot_data" /**< Tables and texts. */
 #define HOTDATA_BLOCKS		 13			/**< Blocks in the file. */
@@ -180,4 +186,58 @@ void hotdata_loadHallOfFame(void) {
 		 index++) {
 		pEntries[index] &= HOTDATA_HALL_MASK;
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Load the model fields used to generate Amiga classified ads.
+ *
+ * \return	True if all three classes can supply seven distinct cars.
+ *
+ * \details	Part of LoadHotData (Amiga 1:01f4). Blocks two and three
+ * 			start at 57:5534 and 57:56a0. Keep the low three kind bits
+ * 			where game_makeAd reads them. Text pointers wait for A8.
+ *
+ ******************************************************************************/
+bool hotdata_amigaLoadModels(void) {
+	size_t			size;
+	const uint8_t * pFile = amiga_loadFile("SR_data", 2, &size);
+
+	int parts =
+		HOTDATA_AMIGA_MODELS + HOTDATA_AMIGA_COUNT * HOTDATA_AMIGA_SIZE;
+	int counts[3] = { 0 };
+
+	if (!pFile) {
+		return false;
+	}
+	if (size < (size_t)parts + HOTDATA_AMIGA_COUNT * STATE_MODEL_SIZE) {
+		plat_freeFile(pFile);
+		return false;
+	}
+
+	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
+		const uint8_t * pModel = pFile + HOTDATA_AMIGA_MODELS +
+			index * HOTDATA_AMIGA_SIZE;
+		int		  offset = index * STATE_MODEL_SIZE;
+		uint8_t * pTarget = exe_data((uint16_t)(STATE_MODELS + offset));
+
+		pTarget[STATE_MODEL_CLASS] = pModel[2];
+		pTarget[STATE_MODEL_KIND] = pModel[5] & 7;
+		if (index < STATE_MODEL_COUNT) {
+			int group = pModel[2] / 3;
+
+			counts[group < 2 ? group : 2]++;
+		}
+		for (int field = 0; field < STATE_MODEL_SIZE; field += 2) {
+			const uint8_t * pWord = pFile + parts + offset + field;
+
+			exe_writeU16(
+				(uint16_t)(STATE_MODEL_PARTS + offset + field),
+				(uint16_t)((pWord[0] << 8) | pWord[1])
+			);
+		}
+	}
+	plat_freeFile(pFile);
+	return counts[0] >= STATE_ADS_PER_SET && counts[1] >= STATE_ADS_PER_SET &&
+		counts[2] >= STATE_ADS_PER_SET;
 }

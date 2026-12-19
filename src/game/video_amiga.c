@@ -729,6 +729,7 @@ void video_amigaSetScreen(
 		case 0x1000:
 		case 0x2000:
 			video_amigaSetStatusColors(0);
+			plat_fillRect(0, 190, PLAT_WIDTH, 10, video_amigaStatusColors[1]);
 			video_amigaFadeIn(0);
 			break;
 

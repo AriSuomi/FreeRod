@@ -182,7 +182,7 @@
 { AMIGADS_SWAP, 0x5884, 6, 57, 0x446c },
 { AMIGADS_SWAP, 0x5c20, 154, 57, 0x3eb0 },
 { AMIGADS_VALUE, 0x5cba, 2, 0, 0x000c },
-{ AMIGADS_SWAP, 0x5cbc, 192, 57, 0x3f4a },
+{ AMIGADS_SWAP, 0x5cbc, 216, 57, 0x3f4a },
 { AMIGADS_SWAP, 0x5d94, 24, 57, 0x4022 },
 { AMIGADS_SWAP, 0x5e46, 8, 57, 0x3cf8 },
 { AMIGADS_SWAP, 0x5e6c, 40, 57, 0x3dfc },

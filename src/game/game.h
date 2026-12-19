@@ -51,6 +51,8 @@ int16_t game_start(void);
 
 void game_run(void);
 
+int16_t game_amigaRun(void);
+
 void game_message(
 	int16_t message
 );

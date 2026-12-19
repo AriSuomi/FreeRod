@@ -260,6 +260,16 @@ void screen_slideAt(
 
 /* Amiga mode (screen_amiga.c) */
 
+int16_t screen_amigaSelect(
+	int screen
+);
+
+int16_t screen_amigaInput(
+	int	   screen,
+	char * pText,
+	int	   limit
+);
+
 int screen_amigaText(
 	int			 left,
 	int			 top,

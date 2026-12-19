@@ -44,6 +44,8 @@
 
 bool hotdata_load(void);
 
+bool hotdata_amigaLoadModels(void);
+
 void hotdata_loadHallOfFame(void);
 
 #endif // GAME_HOTDATA_H_INCLUDED

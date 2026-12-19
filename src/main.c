@@ -22,7 +22,7 @@
  * 								(default: original, with --amiga
  * 								original/Amiga)
  * 			--amiga				Amiga mode: use the Amiga files
- * 								(docs/amiga.md), opening, question and
+ * 								(docs/amiga.md), opening, question, name and
  * 								resource viewer
  * 			--saves DIR			folder for saved games (default: saves)
  * 			--mod DIR			folder with replacement PNGs, e.g.
@@ -102,6 +102,8 @@
 
 #include "dos/dos.h"
 #include "game/amiga.h"
+#include "game/hotdata.h"
+#include "game/road.h"
 #include "game/challenge.h"
 #include "game/cursor.h"
 #include "game/exe.h"
@@ -509,6 +511,9 @@ int main(
 			opening_amigaShow();
 		}
 
+		bool models = hotdata_amigaLoadModels();
+
+		road_init();
 		video_amigaFadeToBlack();
 
 		/* Amiga main (1:032e) tests the result, then always continues. */
@@ -516,6 +521,15 @@ int main(
 
 		if (options.fixedClock) {
 			plat_log("Amiga manual answer %s", correct ? "correct" : "wrong");
+		}
+		if (!models) {
+			plat_log("Cannot load Amiga car models from SR_data");
+		} else {
+			int16_t result = game_amigaRun();
+
+			if (options.fixedClock) {
+				plat_log("Amiga name screen result %d", (int)result);
+			}
 		}
 	} else if (!options.viewerOnly) {
 		game_skipOpening = options.skipOpening;
