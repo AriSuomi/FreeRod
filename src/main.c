@@ -39,9 +39,11 @@
  * 			--frames N			viewer: exit after N frames (for
  * 								automated runs)
  * 			--skip-opening		start at the manual question
- * 			--shot-at TICKS		with --screenshot: save the picture
- * 								when the game clock reaches TICKS (72.8
- * 								per second) instead of in the viewer
+ * 			--seed N			seed from N seconds (0..29999)
+ * 			--fixed-clock		simulate time, scripted input only
+ * 			--state-dump FILE	save game state as text at --shot-at
+ * 			--shot-at TICKS		save the picture and/or state when
+ * 								the game reaches TICKS (72.8 per second)
  * 			--click-at TICKS X Y	click at column X, row Y at that time
  * 								(for automated runs; up to 16, in order)
  * 			--keys-at TICKS TEXT	type TEXT from that time on, one key per
@@ -87,7 +89,9 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#include <errno.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h> /* snprintf only; no file access or printing */
 #include <stdlib.h>
 #include <string.h>
@@ -104,6 +108,7 @@
 #include "game/opening.h"
 #include "game/random.h"
 #include "game/race.h"
+#include "game/save.h"
 #include "game/screen.h"
 #include "game/video.h"
 #include "platform/platform.h"
@@ -134,13 +139,16 @@ typedef struct main__options_tag {
 	const char * pSaveDir;	  /**< Folder for saved games. */
 	const char * pModDir;	  /**< Replacement folder, or NULL. */
 	const char * pScreenshot; /**< Screenshot file, or NULL. */
+	const char * pStateDump;  /**< Test state file, or NULL. */
+	int			 seed;		  /**< Seed time, or -1 for default. */
+	bool		 fixedClock;  /**< Simulate one ms per poll. */
 	bool		 viewerOnly;  /**< Skip the opening. */
 	int			 show;		  /**< Resource shown first. */
 	int			 windowScale; /**< Window size multiplier. */
 	int			 renderScale; /**< Scene resolution multiplier. */
 	long		 maxFrames;	  /**< Frames to run, or -1 for no limit. */
 	bool		 skipOpening; /**< Start at the manual question. */
-	long		 shotAt;	  /**< Tick of the screenshot, or -1. */
+	long		 shotAt;	  /**< Tick of the capture, or -1. */
 	int			 clickCount;  /**< Test clicks given. */
 	int			 clickNext;	  /**< Next test click to make. */
 	long		 keysAt;	  /**< Tick of the test keys, or -1. */
@@ -185,6 +193,11 @@ typedef struct main__joystick_move_tag {
 static void main__exitGame(void);
 
 static void main__testHook(void);
+
+static long main__testNumber(
+	const char * pValue,
+	long		 maximum
+);
 
 static void main__soundTest(void);
 
@@ -301,6 +314,9 @@ int main(
 		.pSaveDir = "saves",
 		.pModDir = NULL,
 		.pScreenshot = NULL,
+		.pStateDump = NULL,
+		.seed = -1,
+		.fixedClock = false,
 		.viewerOnly = false,
 		.show = 0,
 		.windowScale = 3,
@@ -343,6 +359,7 @@ int main(
 
 	plat_setDataDir(options.pDataDir);
 	plat_setSaveDir(options.pSaveDir);
+	plat_setTestClock(options.fixedClock, options.seed);
 
 	if (!plat_init("FreeRod", options.windowScale, options.renderScale)) {
 		return 1;
@@ -490,7 +507,11 @@ int main(
 
 	int exitCode = 0;
 
-	if (options.pScreenshot) {
+	if (options.pStateDump ||
+		(options.fixedClock && !options.viewerOnly && options.shotAt >= 0)) {
+		plat_log("game ended before --shot-at %ld", options.shotAt);
+		exitCode = 1;
+	} else if (options.pScreenshot) {
 		plat_present();
 
 		bool saved = plat_saveSceneScreenshot(options.pScreenshot);
@@ -675,7 +696,8 @@ static bool main__equalsIgnoringCase(
 static bool main__parseSwitch(
 	const char * pArgument
 ) {
-	if (strcmp(pArgument, "1") == 0 || main__equalsIgnoringCase(pArgument, "demo")) {
+	if (strcmp(pArgument, "1") == 0 ||
+		main__equalsIgnoringCase(pArgument, "demo")) {
 		return true;
 	}
 
@@ -690,6 +712,33 @@ static bool main__parseSwitch(
 	}
 
 	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Read a nonnegative decimal test argument.
+ *
+ * \param	pValue			Command-line value.
+ * \param	maximum			Largest accepted number.
+ *
+ * \return	The number, or -1 for invalid input.
+ *
+ ******************************************************************************/
+static long main__testNumber(
+	const char * pValue,
+	long		 maximum
+) {
+	char * pEnd;
+
+	errno = 0;
+	long value = strtol(pValue, &pEnd, 10);
+
+	if (*pValue < '0' || *pValue > '9' || *pEnd || errno == ERANGE ||
+		value > maximum) {
+		return -1;
+	}
+
+	return value;
 }
 
 /** ****************************************************************************
@@ -720,6 +769,11 @@ static bool main__parseOptions(
 
 		if (strcmp(pOption, "--skip-opening") == 0) {
 			pOptions->skipOpening = true;
+			continue;
+		}
+
+		if (strcmp(pOption, "--fixed-clock") == 0) {
+			pOptions->fixedClock = true;
 			continue;
 		}
 
@@ -781,6 +835,17 @@ static bool main__parseOptions(
 			pOptions->renderScale = atoi(pValue);
 		} else if (strcmp(pOption, "--screenshot") == 0) {
 			pOptions->pScreenshot = pValue;
+		} else if (strcmp(pOption, "--state-dump") == 0) {
+			pOptions->pStateDump = pValue;
+		} else if (strcmp(pOption, "--seed") == 0) {
+			/* Keep the initial generator value (seconds + 1) in 1..30000. */
+			pOptions->seed =
+				(int)main__testNumber(pValue, RANDOM_SEED_RANGE - 1);
+
+			if (pOptions->seed < 0) {
+				plat_log("--seed needs 0..%d", RANDOM_SEED_RANGE - 1);
+				return false;
+			}
 		} else if (strcmp(pOption, "--sound-wav") == 0) {
 			pOptions->pSoundWav = pValue;
 		} else if (strcmp(pOption, "--sound-log") == 0) {
@@ -792,7 +857,12 @@ static bool main__parseOptions(
 		} else if (strcmp(pOption, "--frames") == 0) {
 			pOptions->maxFrames = atol(pValue);
 		} else if (strcmp(pOption, "--shot-at") == 0) {
-			pOptions->shotAt = atol(pValue);
+			pOptions->shotAt = main__testNumber(pValue, INT32_MAX);
+
+			if (pOptions->shotAt < 0) {
+				plat_log("--shot-at needs a nonnegative tick");
+				return false;
+			}
 		} else if (strcmp(pOption, "--keys-at") == 0) {
 			if (index + 1 >= argc) {
 				plat_log("--keys-at needs TICKS TEXT");
@@ -836,6 +906,24 @@ static bool main__parseOptions(
 			plat_log("unknown option: %s", pOption);
 			return false;
 		}
+	}
+
+	if (pOptions->fixedClock && pOptions->pSoundWav) {
+		plat_log("--fixed-clock disables audio playback and --sound-wav");
+		return false;
+	}
+
+	if (pOptions->pStateDump && pOptions->pScreenshot &&
+		strcmp(pOptions->pStateDump, pOptions->pScreenshot) == 0) {
+		plat_log("use separate files for --state-dump and --screenshot");
+		return false;
+	}
+
+	if (pOptions->pStateDump &&
+		(pOptions->shotAt < 0 || pOptions->viewerOnly || pOptions->amiga ||
+		 pOptions->timingTest || pOptions->inputTest || pOptions->soundTest)) {
+		plat_log("--state-dump requires --shot-at in the PC game");
+		return false;
 	}
 
 	if (pOptions->pScreenshot && pOptions->shotAt < 0) {
@@ -1163,12 +1251,11 @@ static void main__setViewerPalette(void) {
 
 /** ****************************************************************************
  *
- * \brief	Test aid: take the screenshot or make the click that the
- * 			options ask for when the game clock reaches their tick.
+ * \brief	Inject test input and capture the requested outputs.
  *
  * \details	Runs from dos_service. A joystick move is seen from the next
  * 			event poll on. The click is latched like a click of
- * 			the click key at the given position. After the screenshot the
+ * 			the click key at the given position. After the capture the
  * 			program ends with exit code 0 (1 when saving failed).
  *
  ******************************************************************************/
@@ -1218,19 +1305,35 @@ static void main__testHook(void) {
 		}
 	}
 
-	bool shotDue = main__options.shotAt >= 0 && main__options.pScreenshot &&
+	bool shotDue = main__options.shotAt >= 0 &&
+		(main__options.pScreenshot || main__options.pStateDump) &&
 		globals_ticks >= (uint32_t)main__options.shotAt;
 
 	if (shotDue) {
-		plat_present();
+		bool saved = true;
 
-		bool saved = plat_saveSceneScreenshot(main__options.pScreenshot);
+		if (main__options.pStateDump) {
+			saved = save_dumpState(main__options.pStateDump);
+			plat_log(
+				"%s %s",
+				saved ? "saved" : "failed to save",
+				main__options.pStateDump
+			);
+		}
 
-		plat_log(
-			"%s %s",
-			saved ? "saved" : "failed to save",
-			main__options.pScreenshot
-		);
+		if (main__options.pScreenshot) {
+			plat_present();
+
+			bool picture = plat_saveSceneScreenshot(main__options.pScreenshot);
+
+			plat_log(
+				"%s %s",
+				picture ? "saved" : "failed to save",
+				main__options.pScreenshot
+			);
+			saved = saved && picture;
+		}
+
 		input_shutdown();
 		plat_shutdown();
 		lib_close();

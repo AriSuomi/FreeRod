@@ -15,6 +15,7 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /*******************************************************************************
@@ -48,5 +49,9 @@ void save_scanSlots(
 int16_t save_load(void);
 
 void save_save(void);
+
+bool save_dumpState(
+	const char * pPath
+);
 
 #endif // GAME_SAVE_H_INCLUDED

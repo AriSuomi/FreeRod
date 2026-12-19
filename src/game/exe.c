@@ -278,6 +278,17 @@ bool exe_dumpData(
 
 /** ****************************************************************************
  *
+ * \brief	Inspect the segment for a test dump without recording reads.
+ *
+ * \return	The loaded segment, or NULL before loading.
+ *
+ ******************************************************************************/
+const uint8_t * exe_peekData(void) {
+	return exe__pData;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Release the data read by exe_load.
  *
  ******************************************************************************/

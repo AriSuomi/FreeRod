@@ -397,13 +397,13 @@ bool plat_soundLog(
 
 /** ****************************************************************************
  *
- * \brief	Real time on the sound clock.
+ * \brief	Real or simulated time on the sound clock.
  *
  * \return	Steps of 1 / PLAT_SOUND_HZ seconds since the platform started.
  *
  ******************************************************************************/
 static uint64_t plat__soundNow(void) {
-	uint64_t nanoseconds = SDL_GetTicksNS();
+	uint64_t nanoseconds = plat_ticksNs();
 
 	/* Whole seconds and the rest separately: no overflow. */
 	uint64_t seconds = nanoseconds / SDL_NS_PER_SECOND;

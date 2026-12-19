@@ -253,6 +253,11 @@ void dos_service(void) {
 		dos__serviceHook();
 	}
 
+	/* Fixed-clock tests present only the requested screenshot. */
+	if (plat_fixedClock()) {
+		return;
+	}
+
 	uint32_t now = plat_ticksMs();
 
 	if (now - dos__lastPresent >= DOS_FRAME_MS) {

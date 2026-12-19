@@ -29,10 +29,13 @@
 
 #include <stdbool.h>
 #include <stdio.h> /* snprintf only; no file access or printing */
+#include <stdlib.h>
 #include <string.h>
 
 #include "game/cars.h"
 #include "game/cursor.h"
+#include "game/drive.h"
+#include "game/driving.h"
 #include "game/exe.h"
 #include "game/game.h"
 #include "game/globals.h"
@@ -199,6 +202,131 @@ static uint8_t save__buffer[SAVE_MAX_SIZE];
 ;	F U N C T I O N   D E F I N I T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+/** ****************************************************************************
+ *
+ * \brief	Write a comparable text snapshot for --state-dump.
+ *
+ * \param	pPath			Output file.
+ *
+ * \retval	true	Written.
+ * \retval	false	No segment, allocation failure or output failure.
+ *
+ * \details	A service call can interrupt a list update. Dump the record
+ * 			pools in address order without following links or touching
+ * 			the save buffer. Reads must not affect --ds-coverage.
+ *
+ ******************************************************************************/
+bool save_dumpState(
+	const char * pPath
+) {
+	static const struct {
+		unsigned offset; /**< First data segment byte. */
+		unsigned size;	 /**< Bytes to dump. */
+	} blocks[] = {
+		{ STATE_PLAYER_NAME,	 SAVE_HEADER_SIZE				  },
+		{ STATE_CAR_RECORDS,	 STATE_CAR_MAX * STATE_CAR_SIZE	},
+		{ STATE_PART_RECORDS, STATE_PART_MAX * STATE_PART_SIZE },
+		{ SAVE_EXTRA,		  SAVE_EXTRA_SIZE				  },
+		{ STATE_ADS,			 SAVE_ADS_SIZE					   },
+		{ SAVE_ROAD_SEED,	  2								},
+	};
+
+	static const char digits[] = "0123456789abcdef";
+	const uint8_t *	  pData = exe_peekData();
+
+	if (!pData) {
+		return false;
+	}
+
+	/* Two hex digits per byte and a short label per 16-byte row. */
+	const size_t headerSize = 512;
+	const size_t blockCount = sizeof blocks / sizeof blocks[0];
+	size_t		 capacity = headerSize;
+
+	for (size_t block = 0; block < blockCount; block++) {
+		unsigned size = blocks[block].size;
+
+		capacity += 2 * size + 8 * ((size + 15) / 16);
+	}
+
+	char * pText = malloc(capacity);
+
+	if (!pText) {
+		return false;
+	}
+
+	const uint8_t * pCar = pData + DRIVING_PLAYER;
+	uint32_t		money = save__word(pData + STATE_MONEY) |
+		((uint32_t)save__word(pData + STATE_MONEY + 2) << 16);
+
+	int length = snprintf(
+		pText,
+		headerSize,
+		"ticks=%lu\nbiosTicks=%lu\nbiosTicksAtStart=%lu\ngameTime=%lu\n"
+		"place=%d\nendFlags=%d\nrandomSeeds=%d,%d,%d\n"
+		"cursor=%d,%d\nlastKey=%d\nleftClick=%u\n"
+		"money=%lu\ncars=%u\nparts=%u\n"
+		"driveState=%d\nracing=%u\ngo=%d\nspeed=%d\nrevs=%d\ngear=%d\n",
+		(unsigned long)globals_ticks,
+		(unsigned long)globals_biosTicks,
+		(unsigned long)globals_biosTicksAtStart,
+		(unsigned long)globals_gameTime,
+		globals_place,
+		globals_endFlags,
+		globals_randomSeed1,
+		globals_randomSeed2,
+		globals_randomSeed3,
+		globals_cursorX,
+		globals_cursorY,
+		globals_lastKey,
+		(unsigned)globals_leftClick,
+		(unsigned long)money,
+		(unsigned)save__word(pData + STATE_CAR_COUNT),
+		(unsigned)save__word(pData + STATE_PART_COUNT),
+		(int16_t)save__word(pData + DRIVE_STATE),
+		(unsigned)pData[DRIVE_RACING],
+		(int16_t)save__word(pData + DRIVE_GO),
+		(int16_t)save__word(pCar + DRIVING_SPEED),
+		(int16_t)save__word(pCar + DRIVING_REVS),
+		(int16_t)save__word(pCar + DRIVING_GEAR)
+	);
+
+	if (length < 0 || (size_t)length >= headerSize) {
+		free(pText);
+		return false;
+	}
+
+	size_t used = (size_t)length;
+
+	for (size_t block = 0; block < blockCount; block++) {
+		unsigned start = blocks[block].offset;
+		unsigned end = start + blocks[block].size;
+
+		for (unsigned row = start; row < end; row += 16) {
+			for (int shift = 12; shift >= 0; shift -= 4) {
+				pText[used++] = digits[(row >> shift) & 15];
+			}
+
+			pText[used++] = '=';
+
+			for (unsigned pos = row; pos < row + 16 && pos < end; pos++) {
+				uint8_t value = pData[pos];
+
+				pText[used++] = digits[value >> 4];
+				pText[used++] = digits[value & 15];
+			}
+
+			pText[used++] = '\n';
+		}
+	}
+
+	bool saved = plat_writeFile(pPath, (const uint8_t *)pText, used);
+
+	free(pText);
+
+	return saved;
+}
 
 /** ****************************************************************************
  *

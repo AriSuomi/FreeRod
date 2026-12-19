@@ -302,7 +302,16 @@ void plat_setCursor(
 	int				 top
 );
 
+void plat_setTestClock(
+	bool fixed,
+	int	 seed
+);
+
 uint32_t plat_timeSeconds(void);
+
+bool plat_fixedClock(void);
+
+uint64_t plat_ticksNs(void);
 
 void plat_present(void);
 

@@ -61,6 +61,8 @@ bool exe_dumpData(
 	const char * pPath
 );
 
+const uint8_t * exe_peekData(void);
+
 uint8_t * exe_data(
 	uint16_t offset
 );

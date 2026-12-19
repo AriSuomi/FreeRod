@@ -95,6 +95,18 @@ Common options:
 
 Original DOS command-line switches (`1`, `nomouse`, `demo`, `auto`, `nouemem`) are also accepted.
 
+### Repeatable PC game tests
+
+This example runs a scripted new game and captures the garage at tick 520.
+
+```sh
+freerod --fixed-clock --seed 12345 --skip-opening --click-at 100 114 127 --keys-at 260 "ari!~~g" --shot-at 520 --state-dump garage.txt --screenshot garage.bmp --sound-log speaker.tsv
+```
+
+- `--seed N` replaces the clock value used to seed the PC random generators (decimal 0..29999). It also works with real-time play.
+- `--fixed-clock` advances one simulated millisecond per event poll, defaults to seed 0 and accepts scripted input only. Give it an exit point. It skips intermediate display updates and audio playback. Use `--sound-log` to compare speaker events. WAV capture requires real-time playback.
+- `--state-dump FILE` requires `--shot-at TICKS` in the PC game. It writes a text snapshot of clocks, input, random generators, inventory, driving values and saved-game memory, then exits. The BMP and sound log are optional. Compare runs with identical game data, saves and scripted inputs.
+
 ## License
 
 Licensed under the BSD Zero Clause License (0BSD). See [LICENSE](LICENSE).

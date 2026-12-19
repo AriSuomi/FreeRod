@@ -239,6 +239,8 @@ static void plat__openJoystick(
 
 static void plat__openFirstJoystick(void);
 
+static uint64_t plat__timerCount(void);
+
 static void plat__closeJoystick(void);
 
 static bool plat__isOpenJoystick(
@@ -306,6 +308,10 @@ static int				plat__cursorTop;	/**< Row in game pixels. */
  * Performance counter when the timer rate was last set.
  */
 static uint64_t plat__timerBaseCount;
+
+static bool		plat__fixedClock;	 /**< Advance once per poll. */
+static uint64_t plat__fixedMs;		 /**< Simulated milliseconds. */
+static int		plat__testSeed = -1; /**< Time for seeding, -1 for real. */
 
 static uint32_t plat__timerBaseTicks;		 /**< Timer ticks at the base. */
 static uint32_t plat__timerNumerator = 1000; /**< Rate: ticks per ... */
@@ -400,11 +406,13 @@ bool plat_init(
 		plat_clearPage();
 	}
 
-	plat__timerBaseCount = SDL_GetPerformanceCounter();
+	plat__timerBaseCount = plat__timerCount();
 	plat__timerBaseTicks = 0;
 
 	/* The game runs without sound. */
-	(void)plat_soundOpen();
+	if (!plat__fixedClock) {
+		(void)plat_soundOpen();
+	}
 
 	return true;
 }
@@ -1519,6 +1527,34 @@ void plat_setCursor(
 
 /** ****************************************************************************
  *
+ * \brief	Configure the test clocks before plat_init.
+ *
+ * \param	fixed			Simulate time and use only scripted input.
+ * \param	seed			Seconds for seeding, or -1 for the default.
+ *
+ ******************************************************************************/
+void plat_setTestClock(
+	bool fixed,
+	int	 seed
+) {
+	plat__fixedClock = fixed;
+	plat__fixedMs = 0;
+	plat__testSeed = fixed && seed < 0 ? 0 : seed;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Check whether the service loop should skip display and sleep.
+ *
+ * \return	True when a test drives the clock.
+ *
+ ******************************************************************************/
+bool plat_fixedClock(void) {
+	return plat__fixedClock;
+}
+
+/** ****************************************************************************
+ *
  * \brief	The time of day.
  *
  * \return	Seconds since 1970 (PC), or any value that differs from run
@@ -1526,6 +1562,10 @@ void plat_setCursor(
  *
  ******************************************************************************/
 uint32_t plat_timeSeconds(void) {
+	if (plat__testSeed >= 0) {
+		return (uint32_t)plat__testSeed;
+	}
+
 	return (uint32_t)time(NULL);
 }
 
@@ -1561,11 +1601,24 @@ void plat_present(void) {
  * \retval	true	Keep running.
  * \retval	false	The user closed the window.
  *
+ * \details	Each fixed-clock service pass costs one millisecond, including
+ * 			passes that present a frame. Keep pumping events for quit and
+ * 			the virtual stick, ignoring physical input.
+ *
  ******************************************************************************/
 bool plat_poll(void) {
 	SDL_Event event;
 
+	if (plat__fixedClock) {
+		plat__fixedMs++;
+	}
+
 	while (SDL_PollEvent(&event)) {
+		if (plat__fixedClock && event.type != SDL_EVENT_QUIT &&
+			event.type != SDL_EVENT_JOYSTICK_BUTTON_DOWN) {
+			continue;
+		}
+
 		switch (event.type) {
 			case SDL_EVENT_QUIT:
 				return false;
@@ -1938,9 +1991,20 @@ void plat_timerSetRate(
 	}
 
 	plat__timerBaseTicks = plat_timerTicks();
-	plat__timerBaseCount = SDL_GetPerformanceCounter();
+	plat__timerBaseCount = plat__timerCount();
 	plat__timerNumerator = numerator;
 	plat__timerDenominator = denominator;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Read the counter used for the programmable timer.
+ *
+ * \return	Simulated milliseconds or host performance counts.
+ *
+ ******************************************************************************/
+static uint64_t plat__timerCount(void) {
+	return plat__fixedClock ? plat__fixedMs : SDL_GetPerformanceCounter();
 }
 
 /** ****************************************************************************
@@ -1952,8 +2016,9 @@ void plat_timerSetRate(
  *
  ******************************************************************************/
 uint32_t plat_timerTicks(void) {
-	uint64_t frequency = SDL_GetPerformanceFrequency();
-	uint64_t elapsed = SDL_GetPerformanceCounter() - plat__timerBaseCount;
+	uint64_t frequency =
+		plat__fixedClock ? 1000 : SDL_GetPerformanceFrequency();
+	uint64_t elapsed = plat__timerCount() - plat__timerBaseCount;
 
 	/*
 	 * Whole seconds and the rest separately, so the products cannot
@@ -1969,13 +2034,24 @@ uint32_t plat_timerTicks(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Read the clock used to schedule speaker changes.
+ *
+ * \return	Real or simulated nanoseconds since initialization.
+ *
+ ******************************************************************************/
+uint64_t plat_ticksNs(void) {
+	return plat__fixedClock ? plat__fixedMs * SDL_NS_PER_MS : SDL_GetTicksNS();
+}
+
+/** ****************************************************************************
+ *
  * \brief	Milliseconds since the platform was initialized.
  *
  * \return	The time in milliseconds.
  *
  ******************************************************************************/
 uint32_t plat_ticksMs(void) {
-	return (uint32_t)SDL_GetTicks();
+	return (uint32_t)(plat__fixedClock ? plat__fixedMs : SDL_GetTicks());
 }
 
 /** ****************************************************************************
@@ -1988,7 +2064,11 @@ uint32_t plat_ticksMs(void) {
 void plat_delayMs(
 	uint32_t milliseconds
 ) {
-	SDL_Delay(milliseconds);
+	if (plat__fixedClock) {
+		plat__fixedMs += milliseconds;
+	} else {
+		SDL_Delay(milliseconds);
+	}
 }
 
 /** ****************************************************************************
@@ -2140,7 +2220,7 @@ static bool plat__createWindow(
 		return false;
 	}
 
-	if (!SDL_SetRenderVSync(plat__renderer, 1)) {
+	if (!plat__fixedClock && !SDL_SetRenderVSync(plat__renderer, 1)) {
 		SDL_LogWarn(LOG_APP, "SDL_SetRenderVSync: %s", SDL_GetError());
 	}
 
@@ -2981,7 +3061,7 @@ static void plat__openJoystick(
  *
  ******************************************************************************/
 static void plat__openFirstJoystick(void) {
-	if (plat__testJoystick != 0) {
+	if (plat__fixedClock || plat__testJoystick != 0) {
 		return;
 	}
 
