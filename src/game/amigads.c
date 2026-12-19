@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include "game/amiga.h"
+#include "game/lib.h"
 #include "game/state.h"
 #include "platform/platform.h"
 
@@ -78,13 +79,14 @@ typedef enum amigads__kind_tag {
 	AMIGADS_COPY,	   /**< Bytes as they are. */
 	AMIGADS_VALUE,	   /**< The 16-bit word in amigaOffset. */
 	AMIGADS_POINTERS,  /**< length near pointers from 32-bit pointers. */
+	AMIGADS_RESOURCES, /**< length PC resource numbers from Amiga ones. */
 } amigads__Kind;
 
 /** A row of amigads_table.inc. */
 typedef struct amigads__row_tag {
 	amigads__Kind kind;		   /**< What is copied. */
 	uint16_t	  pcOffset;	   /**< DS offset in the PC layout. */
-	uint16_t	  length;	   /**< Bytes; pointers for AMIGADS_POINTERS. */
+	uint16_t	  length;	   /**< Bytes; entries for the last two kinds. */
 	uint8_t		  hunk;		   /**< Amiga hunk. */
 	uint16_t	  amigaOffset; /**< Offset in the hunk, or the value. */
 } amigads__Row;
@@ -101,6 +103,11 @@ static bool amigads__copyRow(
 );
 
 static bool amigads__pointers(
+	uint8_t *			 pImage,
+	const amigads__Row * pRow
+);
+
+static bool amigads__resources(
 	uint8_t *			 pImage,
 	const amigads__Row * pRow
 );
@@ -195,9 +202,9 @@ static const uint8_t amigads__subtypeMask[AMIGADS_PART_KINDS] = {
  * \return	Regions that could not be filled; each is logged. 0 when the
  * 			table and the Amiga program agree.
  *
- * \details	Copies the rows of amigads_table.inc, then converts the parts
- * 			table, the pointer tables and the kind bytes. amiga_load must
- * 			have succeeded.
+ * \details	Copies the rows of amigads_table.inc (resource tables through
+ * 			the A4 table), then converts the parts table, the pointer
+ * 			tables and the kind bytes. amiga_load must have succeeded.
  *
  ******************************************************************************/
 int amigads_build(
@@ -211,6 +218,8 @@ int amigads_build(
 
 		if (pRow->kind == AMIGADS_POINTERS) {
 			done = amigads__pointers(pImage, pRow);
+		} else if (pRow->kind == AMIGADS_RESOURCES) {
+			done = amigads__resources(pImage, pRow);
 		} else {
 			done = amigads__copyRow(pImage, pRow);
 		}
@@ -236,7 +245,7 @@ int amigads_build(
  * \brief	Copy one row of amigads_table.inc into the image.
  *
  * \param	pImage			The image.
- * \param	pRow			The row (not AMIGADS_POINTERS).
+ * \param	pRow			The row (not AMIGADS_POINTERS or _RESOURCES).
  *
  * \retval	true	The row was copied.
  * \retval	false	Its Amiga bytes are outside the hunk.
@@ -320,6 +329,49 @@ static bool amigads__pointers(
 		} else {
 			found = false;
 		}
+	}
+
+	return found;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Convert a table of Amiga picture numbers to PC resource numbers.
+ *
+ * \param	pImage			The image.
+ * \param	pRow			An AMIGADS_RESOURCES row: the PC table, the
+ * 							number of words and the Amiga table of
+ * 							big-endian picture numbers.
+ *
+ * \retval	true	Every picture has a PC number in the A4 table.
+ * \retval	false	At least one has none; its word stays 0.
+ *
+ * \details	The PC code reused in Amiga mode reads PC numbers, and
+ * 			lib_indexFromGameId turns them back into the Amiga pictures.
+ *
+ ******************************************************************************/
+static bool amigads__resources(
+	uint8_t *			 pImage,
+	const amigads__Row * pRow
+) {
+	bool found = true;
+
+	for (uint16_t entry = 0; entry < pRow->length; entry++) {
+		uint16_t amigaId = amiga_readU16(
+			pRow->hunk,
+			pRow->amigaOffset + (uint32_t)entry * 2
+		);
+		int gameId = lib_gameIdFromAmigaId(amigaId);
+
+		if (gameId == 0) {
+			found = false;
+		}
+
+		amigads__putU16(
+			pImage,
+			(uint16_t)(pRow->pcOffset + entry * 2),
+			(uint16_t)gameId
+		);
 	}
 
 	return found;

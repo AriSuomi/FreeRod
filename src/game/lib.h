@@ -90,6 +90,14 @@ int lib_indexFromGameId(
 	int gameId
 );
 
+int lib_indexFromAmigaId(
+	int amigaId
+);
+
+int lib_gameIdFromAmigaId(
+	int amigaId
+);
+
 bool lib_decodePixels(
 	int		  id,
 	uint8_t * pPixels

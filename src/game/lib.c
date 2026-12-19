@@ -78,6 +78,14 @@ typedef struct lib__file_tag {
 	int			 disk;		/**< Amiga disk, 1 or 2; 0 on the PC. */
 } lib__File;
 
+/**
+ * A PC resource number and the Amiga picture shown for it (step A4).
+ */
+typedef struct lib__amiga_picture_tag {
+	uint16_t gameId;  /**< PC resource number. */
+	uint16_t amigaId; /**< Amiga picture number. */
+} lib__AmigaPicture;
+
 /*******************************************************************************
 ;
 ;	S T A T I C   F U N C T I O N S
@@ -135,6 +143,18 @@ static int lib__unpack(
 static const uint8_t lib__tokenLengths[16] = {
 	1, 1, 2, 3, 4, 2, 3, 5, 6, 6, 4, 7, 7, 5, 8, 8
 };
+
+/**
+ * PC resource numbers and their Amiga pictures, sorted by PC number
+ * (tools/amiga_res.tsv). PC numbers missing here have no Amiga picture.
+ */
+static const lib__AmigaPicture lib__amigaPictures[] = {
+#include "game/amigares_table.inc"
+};
+
+/** Entries of lib__amigaPictures. */
+#define LIB_AMIGA_PICTURE_COUNT \
+	((int)(sizeof lib__amigaPictures / sizeof lib__amigaPictures[0]))
 
 /*
  * Kept unformatted: clang-format would join the two rows into one long
@@ -322,7 +342,7 @@ const lib_Resource * lib_get(
  *
  * \brief	Convert the game's resource number to a resource index.
  *
- * \param	gameId			Resource number used by the original code.
+ * \param	gameId			PC resource number used by the original code.
  *
  * \return	Resource index, or -1 for an invalid number.
  *
@@ -331,33 +351,88 @@ const lib_Resource * lib_get(
  * 			remap table (DS:0x7c6) is not needed because the port always
  * 			uses the 16-color libraries.
  *
- * 			In Amiga mode the numbers are the Amiga's: 1000.. are
- * 			libstart/000.. and 1.. are lib/000... The Amiga keeps one
- * 			library open at a time and subtracts its base (FUN_000603ec,
- * 			Amiga 5:03ec); the two ranges do not overlap, so the port keeps
- * 			both open.
+ * 			In Amiga mode the PC code reused unchanged still passes PC
+ * 			numbers: the A4 table (tools/amiga_res.tsv) gives the Amiga
+ * 			picture shown in their place, -1 when there is none. Amiga
+ * 			ports pass Amiga numbers to lib_indexFromAmigaId instead.
  *
  ******************************************************************************/
 int lib_indexFromGameId(
 	int gameId
 ) {
-	int index;
-
 	if (amiga_active()) {
-		index = gameId >= LIB_AMIGA_START_BASE
-			? gameId - LIB_AMIGA_START_BASE
-			: lib__firstCount + gameId - LIB_AMIGA_LIB_BASE;
-
-		if (gameId >= LIB_AMIGA_START_BASE && index >= lib__firstCount) {
-			return -1;
+		for (int entry = 0; entry < LIB_AMIGA_PICTURE_COUNT; entry++) {
+			if (lib__amigaPictures[entry].gameId == gameId) {
+				return lib_indexFromAmigaId(lib__amigaPictures[entry].amigaId);
+			}
 		}
-	} else {
-		index = gameId < 1000 ? gameId - 1 : gameId - 0x3df;
+
+		return -1;
+	}
+
+	int	 index = gameId < 1000 ? gameId - 1 : gameId - 0x3df;
+	bool valid = index >= 0 && index < lib__count;
+
+	return valid ? index : -1;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Convert an Amiga picture number to a resource index.
+ *
+ * \param	amigaId			Amiga picture number.
+ *
+ * \return	Resource index, or -1 for an invalid number or on the PC.
+ *
+ * \details	Amiga numbers: 1000.. are libstart/000.. and 1.. are
+ * 			lib/000... The Amiga keeps one library open at a time and
+ * 			subtracts its base (FUN_000603ec, Amiga 5:03ec); the two
+ * 			ranges do not overlap, so the port keeps both open.
+ *
+ ******************************************************************************/
+int lib_indexFromAmigaId(
+	int amigaId
+) {
+	if (!amiga_active()) {
+		return -1;
+	}
+
+	int index = amigaId >= LIB_AMIGA_START_BASE
+		? amigaId - LIB_AMIGA_START_BASE
+		: lib__firstCount + amigaId - LIB_AMIGA_LIB_BASE;
+
+	if (amigaId >= LIB_AMIGA_START_BASE && index >= lib__firstCount) {
+		return -1;
 	}
 
 	bool valid = index >= 0 && index < lib__count;
 
 	return valid ? index : -1;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Find the PC resource number an Amiga picture stands for.
+ *
+ * \param	amigaId			Amiga picture number.
+ *
+ * \return	The PC resource number, or 0 when the A4 table has none.
+ *
+ * \details	The reverse of the A4 table: tables the PC code reads hold PC
+ * 			numbers, so the Amiga mode fills them from the Amiga's
+ * 			tables through this (game/amigads.c).
+ *
+ ******************************************************************************/
+int lib_gameIdFromAmigaId(
+	int amigaId
+) {
+	for (int entry = 0; entry < LIB_AMIGA_PICTURE_COUNT; entry++) {
+		if (lib__amigaPictures[entry].amigaId == amigaId) {
+			return lib__amigaPictures[entry].gameId;
+		}
+	}
+
+	return 0;
 }
 
 /** ****************************************************************************
