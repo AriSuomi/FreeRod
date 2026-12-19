@@ -37,6 +37,7 @@ if not defined FILES (
 )
 
 set "DB_DIR=build\clang"
+if "%FREEROD_OFFLINE%"=="1" set "DB_DIR=build\sandbox\clang"
 if not exist "%DB_DIR%\compile_commands.json" (
     echo %DB_DIR%\compile_commands.json not found. Run "build.bat clang" first.
     exit /b 1

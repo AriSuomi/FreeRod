@@ -74,10 +74,31 @@ if not defined VCPKG_ROOT (
 )
 
 cd /d "%SCRIPT_DIR%"
+if "%FREEROD_OFFLINE%"=="1" goto :offline
 if not exist "%BUILD_DIR%\build.ninja" (
     cmake --preset "%PRESET%" || exit /b 1
 )
 cmake --build --preset "%BUILD_PRESET%" || exit /b 1
+exit /b 0
+
+:offline
+rem Reuse installed packages without changing the normal preset caches.
+set "PACKAGES=%CD%\%BUILD_DIR%\vcpkg_installed"
+if not exist "%PACKAGES%\vcpkg\status" (
+    echo Missing packages. Run a normal online build for %TOOLCHAIN% first.
+    exit /b 1
+)
+set "BUILD_DIR=build\sandbox\%TOOLCHAIN%"
+set "DEBUG_INFO="
+rem Embedded symbols avoid the MSVC compiler PDB server in isolated processes.
+if /i "%TOOLCHAIN%"=="msvc" set DEBUG_INFO=-DCMAKE_POLICY_DEFAULT_CMP0141=NEW "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>"
+cmake --preset "%PRESET%" -B "%BUILD_DIR%" "-DVCPKG_INSTALLED_DIR=%PACKAGES%" ^
+    -DVCPKG_MANIFEST_INSTALL=OFF %DEBUG_INFO% || exit /b 1
+if /i "%CONFIG%"=="debug" (
+    cmake --build "%BUILD_DIR%" --config Debug || exit /b 1
+) else (
+    cmake --build "%BUILD_DIR%" --config Release || exit /b 1
+)
 exit /b 0
 
 :find_vs

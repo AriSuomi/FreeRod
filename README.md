@@ -46,6 +46,13 @@ build.bat gcc
 build.bat clang release
 ```
 
+For an offline build, first install the dependencies with a normal build
+for that compiler. Set `FREEROD_OFFLINE=1` in the shell and run the same
+commands. The build reuses the installed packages and writes to
+`build/sandbox/<compiler>/`. MSVC offline builds need CMake 3.25+ for
+embedded debug information. Clear the variable and rebuild normally after
+changing the dependency manifest. The lint script follows the same setting.
+
 Or invoke CMake directly using the included presets (`msvc`, `mingw-gcc`, `mingw-clang`):
 
 ```bat
