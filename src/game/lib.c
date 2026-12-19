@@ -772,7 +772,8 @@ static bool lib__parseAmigaLibrary(
  * \details	Port of LibDecode (1e92:0006). For each input byte: 0x00 or
  * 			0xFF followed by a count n gives the byte n + 1 times; one of
  * 			the resource's tokens gives a run from the token tables; any
- * 			other byte is copied as is.
+ * 			other byte is copied as is. HUNK_25 (Amiga 25:0000) uses
+ * 			00 00 and FF 00 to quote the first two token bytes.
  *
  ******************************************************************************/
 static int lib__unpack(
@@ -789,6 +790,7 @@ static int lib__unpack(
 	const uint8_t * pSource = pResource->pPacked;
 	int				remaining = pResource->packedSize;
 	int				written = 0;
+	bool			amiga = amiga_active();
 
 	while (remaining > 0) {
 		uint8_t code = *pSource++;
@@ -805,6 +807,16 @@ static int lib__unpack(
 			remaining--;
 			runLength = *pSource++ + 1;
 			value = code;
+
+			if (amiga && runLength == 1) {
+				int index = code == 0x00 ? 0 : 1;
+
+				if (index >= pResource->tokenCount) {
+					return -1;
+				}
+
+				value = pResource->tokens[index];
+			}
 
 		} else if (tokenNumber[code]) {
 			runLength = lib__pTokenLengths[tokenNumber[code] - 1];
