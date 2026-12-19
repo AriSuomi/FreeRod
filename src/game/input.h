@@ -122,6 +122,8 @@ void input_amigaSetFrameRate(
 	uint16_t hertz
 );
 
+uint16_t input_amigaFrameRate(void);
+
 void input_amigaInit(void);
 
 void input_amigaShutdown(void);

@@ -55,6 +55,7 @@ add_library(freerod_core STATIC
     game/text.c
     game/ui.c
     game/video.c
+    game/video_amiga.c
 )
 
 target_include_directories(freerod_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

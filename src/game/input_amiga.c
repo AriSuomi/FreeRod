@@ -487,6 +487,20 @@ void input_amigaSetFrameRate(
 
 /** ****************************************************************************
  *
+ * \brief	Get the rate of the vertical blank.
+ *
+ * \return	Vertical blanks a second (INPUT_AMIGA_NTSC_HZ or
+ * 			INPUT_AMIGA_PAL_HZ).
+ *
+ * \details	Not in the original; for waits measured in seconds.
+ *
+ ******************************************************************************/
+uint16_t input_amigaFrameRate(void) {
+	return input__amigaRate;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Start the vertical blank, add the game's interrupt server and
  * 			its input handler.
  *

@@ -80,6 +80,9 @@
  * 								moves through the input handler, log the
  * 								window's messages, the pointer and the
  * 								driving bits and exit
+ * 			--palette-test		Amiga mode: run the color functions
+ * 								(fades, car paint, nearest colors,
+ * 								screen flags), log the colors and exit
  *
  ******************************************************************************/
 
@@ -163,6 +166,7 @@ typedef struct main__options_tag {
 	bool		 pal;		  /**< Amiga mode: 50 Hz vertical blank. */
 	bool		 timingTest;  /**< Measure the clock and exit. */
 	bool		 inputTest;	  /**< Test the Amiga input and exit. */
+	bool		 paletteTest; /**< Test the Amiga colors and exit. */
 } main__Options;
 
 /**
@@ -206,6 +210,12 @@ static void main__timingTest(
 );
 
 static void main__inputTest(void);
+
+static void main__paletteTest(void);
+
+static void main__logAmigaColors(
+	const char * pWhat
+);
 
 static void main__logAmigaInput(void);
 
@@ -338,6 +348,7 @@ int main(
 		.pal = false,
 		.timingTest = false,
 		.inputTest = false,
+		.paletteTest = false,
 	};
 
 	globals_mouseAllowed = 1;
@@ -414,6 +425,7 @@ int main(
 
 	if (options.amiga) {
 		random_amigaReset();
+		video_amigaInit();
 		input_amigaSetFrameRate(
 			options.pal ? INPUT_AMIGA_PAL_HZ : INPUT_AMIGA_NTSC_HZ
 		);
@@ -421,7 +433,7 @@ int main(
 
 	input_init();
 
-	if (options.timingTest || options.inputTest) {
+	if (options.timingTest || options.inputTest || options.paletteTest) {
 		if (options.timingTest) {
 			main__timingTest(
 				options.pal ? INPUT_AMIGA_PAL_HZ : INPUT_AMIGA_NTSC_HZ
@@ -430,6 +442,10 @@ int main(
 
 		if (options.inputTest) {
 			main__inputTest();
+		}
+
+		if (options.paletteTest) {
+			main__paletteTest();
 		}
 
 		input_shutdown();
@@ -812,6 +828,11 @@ static bool main__parseOptions(
 			continue;
 		}
 
+		if (strcmp(pOption, "--palette-test") == 0) {
+			pOptions->paletteTest = true;
+			continue;
+		}
+
 		bool hasValue = index + 1 < argc;
 
 		if (!hasValue) {
@@ -921,7 +942,8 @@ static bool main__parseOptions(
 
 	if (pOptions->pStateDump &&
 		(pOptions->shotAt < 0 || pOptions->viewerOnly || pOptions->amiga ||
-		 pOptions->timingTest || pOptions->inputTest || pOptions->soundTest)) {
+		 pOptions->timingTest || pOptions->inputTest ||
+		 pOptions->paletteTest || pOptions->soundTest)) {
 		plat_log("--state-dump requires --shot-at in the PC game");
 		return false;
 	}
@@ -1124,6 +1146,113 @@ static void main__inputTest(void) {
 
 	input_amigaEndDriving();
 	input_amigaModifyIdcmp(0);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Test the Amiga colors (--palette-test) without the game.
+ *
+ * \details	Not in the original. Logs the 32 color registers and the
+ * 			frames each step took: a fade in of palette 0 (16 frames),
+ * 			car paint 3 (colors 1..9), a fade to black (as many frames as
+ * 			the brightest component), screen flags 0x8 with paint 2
+ * 			(color 31 from 57:0x42fc), three color cycles of palette 2,
+ * 			the status and UI colors of palette 0 and a few nearest
+ * 			colors.
+ *
+ ******************************************************************************/
+static void main__paletteTest(void) {
+	if (!amiga_active()) {
+		plat_log("--palette-test: Amiga mode only");
+
+		return;
+	}
+
+	input_amigaWaitFrame(); /* the timer catches up after start-up */
+
+	uint32_t start = input_amigaFrames();
+
+	video_amigaFadeIn(0);
+	plat_log("fade in 0: %u frames", (unsigned)(input_amigaFrames() - start));
+	main__logAmigaColors("palette 0");
+
+	video_amigaSetCarPaint(3);
+	main__logAmigaColors("paint 3");
+
+	start = input_amigaFrames();
+	video_amigaFadeToBlack();
+	plat_log(
+		"fade to black: %u frames",
+		(unsigned)(input_amigaFrames() - start)
+	);
+	main__logAmigaColors("black");
+
+	video_amigaPaint = 2;
+	start = input_amigaFrames();
+	video_amigaSetScreen(0x8);
+	plat_log(
+		"screen 0x8: %u frames, status colors %u %u",
+		(unsigned)(input_amigaFrames() - start),
+		(unsigned)video_amigaStatusColors[0],
+		(unsigned)video_amigaStatusColors[1]
+	);
+	main__logAmigaColors("screen 0x8");
+
+	video_amigaUiColors(11);
+	plat_log(
+		"ui colors 11: %u %u %u",
+		(unsigned)globals_textColor,
+		(unsigned)globals_fillColor,
+		(unsigned)video_amigaUiColor3
+	);
+	plat_log(
+		"nearest 0x000 %d, 0xfff %d, 0x777 %d, 0x0bf %d",
+		(int)video_amigaNearestColor(0x000),
+		(int)video_amigaNearestColor(0xfff),
+		(int)video_amigaNearestColor(0x777),
+		(int)video_amigaNearestColor(0x0bf)
+	);
+
+	video_amigaFadePalette(0, 2, 0);
+
+	for (int cycle = 0; cycle < 3; cycle++) {
+		video_amigaCycleColors();
+		plat_log(
+			"cycle %d: 3 %03x 8 %03x 20 %03x",
+			cycle,
+			(unsigned)video_amigaColor(3),
+			(unsigned)video_amigaColor(8),
+			(unsigned)video_amigaColor(20)
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Log the 32 Amiga color registers.
+ *
+ * \param	pWhat			Label of the line.
+ *
+ * \details	Not in the original; for main__paletteTest.
+ *
+ ******************************************************************************/
+static void main__logAmigaColors(
+	const char * pWhat
+) {
+	char line[32 * 4 + 1];
+	int	 length = 0;
+
+	for (int16_t index = 0; index < 32; index++) {
+		length += snprintf(
+			&line[length],
+			sizeof line - (size_t)length,
+			"%03x ",
+			(unsigned)(video_amigaColor(index) & 0xfff)
+		);
+	}
+
+	line[length - 1] = '\0';
+	plat_log("%s: %s", pWhat, line);
 }
 
 /** ****************************************************************************
