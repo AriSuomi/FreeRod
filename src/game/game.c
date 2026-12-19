@@ -902,12 +902,17 @@ void game_makeAd(
  *
  * \details	Start of MainLoop (Amiga 48:09ae). PC_1000_39c0 (Amiga
  * 			48:0000) clears the name and selects New Game. Stop at
- * 			LoadGame or ShowNewspaper until those screens are ported.
+ * 			LoadGame or the first garage visit.
  *
  ******************************************************************************/
 int16_t game_amigaRun(void) {
 	*exe_data(STATE_PLAYER_NAME) = 0;
-	return game__amigaNewGame();
+	int16_t result = game__amigaNewGame();
+
+	if (!result) {
+		paper_amigaShow();
+	}
+	return result;
 }
 
 /** ****************************************************************************

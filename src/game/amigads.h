@@ -48,6 +48,10 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+const char * amigads_text(
+	uint32_t address
+);
+
 int amigads_build(
 	uint8_t * pImage
 );

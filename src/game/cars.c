@@ -47,6 +47,7 @@
 
 #define CARS_PAINT_TABLE	   0x50c2 /**< DS offset: 2 colors per paint. */
 #define CARS_PAINT_FIRST	   6	  /**< Palette entry of the first color. */
+#define CARS_AMIGA_CARBS	   0x4464 /**< Hunk 57: counts by intake. */
 #define CARS_CARB_COUNTS	   0x5126 /**< DS offset: carburetors per setup. */
 #define CARS_CARB_SLOTS		   3	  /**< Carburetor slots of a car. */
 #define CARS_CONDITION		   3	  /**< Start value of the wear bytes. */
@@ -499,7 +500,8 @@ uint16_t cars_allocPart(void) {
  *
  * \return	DS offset of the car record.
  *
- * \details	Port of FUN_1000_4036. The model's word +4 says what is
+ * \details	Port of FUN_1000_4036 and CreateCar (Amiga 41:04be).
+ *			The converted model's word +4 says what is
  * 			fitted: bits 1..3 the make (0..7, three sizes of each part
  * 			kind), bits 4..5 the tires, bits 6..7 the transmission, bits
  * 			8..10 the engine, bits 11..13 the manifold (which sets the
@@ -532,9 +534,14 @@ uint16_t cars_create(
 
 	int16_t paint;
 
-	do {
-		paint = random_next(6);
-	} while (paint == 5 && random_next(2) != 1);
+	if (amiga_active()) {
+		/* CreateCar (Amiga 41:04be) draws once from all thirteen paints. */
+		paint = random_next(13);
+	} else {
+		do {
+			paint = random_next(6);
+		} while (paint == 5 && random_next(2) != 1);
+	}
 
 	pCar[STATE_CAR_PAINT] = (uint8_t)paint;
 	pCar[STATE_CAR_UNKNOWN_1F] = 1;
@@ -573,7 +580,9 @@ uint16_t cars_create(
 		3
 	);
 
-	int16_t carbs = exe_readS16((uint16_t)(CARS_CARB_COUNTS + intake * 2));
+	int16_t carbs = amiga_active()
+		? (int16_t)amiga_readU16(57, CARS_AMIGA_CARBS + intake * 2)
+		: exe_readS16((uint16_t)(CARS_CARB_COUNTS + intake * 2));
 
 	for (int slot = carbs; slot < CARS_CARB_SLOTS; slot++) {
 		exe_writeU16((uint16_t)(car + STATE_CAR_CARBS + slot * 2), 0);

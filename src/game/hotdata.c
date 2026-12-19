@@ -34,6 +34,10 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#define HOTDATA_AMIGA_POS	 844
+#define HOTDATA_AMIGA_INDEX	 2020
+#define HOTDATA_AMIGA_TEXT	 2132
+#define HOTDATA_AMIGA_SPACE	 2048
 #define HOTDATA_AMIGA_MODELS 220 /**< After 22 opponent records. */
 #define HOTDATA_AMIGA_SIZE	 14	 /**< Bytes per model. */
 #define HOTDATA_AMIGA_COUNT	 26	 /**< Includes the King. */
@@ -67,6 +71,9 @@
 ;	D A T A
 ;
 ;-----------------------------------------------------------------------------*/
+static char		hotdata__text[HOTDATA_AMIGA_SPACE];
+static uint16_t hotdata__starts[HOTDATA_AMIGA_COUNT];
+static uint8_t	hotdata__lines[HOTDATA_AMIGA_COUNT];
 
 /*******************************************************************************
 ;
@@ -196,7 +203,8 @@ void hotdata_loadHallOfFame(void) {
  *
  * \details	Part of LoadHotData (Amiga 1:01f4). Blocks two and three
  * 			start at 57:5534 and 57:56a0. Keep the low three kind bits
- * 			where game_makeAd reads them. Text pointers wait for A8.
+ * 			where game_makeAd reads them. Repack the fitted parts for
+ *			cars_create and resolve the ad offsets in block eleven.
  *
  ******************************************************************************/
 bool hotdata_amigaLoadModels(void) {
@@ -210,19 +218,66 @@ bool hotdata_amigaLoadModels(void) {
 	if (!pFile) {
 		return false;
 	}
-	if (size < (size_t)parts + HOTDATA_AMIGA_COUNT * STATE_MODEL_SIZE) {
+	if (size <= HOTDATA_AMIGA_TEXT ||
+		size - HOTDATA_AMIGA_TEXT > HOTDATA_AMIGA_SPACE - 12) {
 		plat_freeFile(pFile);
 		return false;
 	}
 
+	memset(hotdata__text, 0, sizeof hotdata__text);
+	memcpy(
+		hotdata__text, pFile + HOTDATA_AMIGA_TEXT, size - HOTDATA_AMIGA_TEXT
+	);
+	memcpy(
+		exe_data(STATE_MODEL_OFFSETS),
+		pFile + HOTDATA_AMIGA_POS,
+		HOTDATA_AMIGA_COUNT * 12
+	);
 	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
-		const uint8_t * pModel = pFile + HOTDATA_AMIGA_MODELS +
-			index * HOTDATA_AMIGA_SIZE;
+		const uint8_t * pModel =
+			pFile + HOTDATA_AMIGA_MODELS + index * HOTDATA_AMIGA_SIZE;
 		int		  offset = index * STATE_MODEL_SIZE;
 		uint8_t * pTarget = exe_data((uint16_t)(STATE_MODELS + offset));
 
 		pTarget[STATE_MODEL_CLASS] = pModel[2];
-		pTarget[STATE_MODEL_KIND] = pModel[5] & 7;
+		unsigned bits = (pModel[4] << 8) | pModel[5];
+		unsigned fitted = ((bits >> 13) << 1) | ((bits & 0xc00) >> 6) |
+			((bits & 0x300) >> 2) | ((bits & 7) << 8) | ((bits & 0xf8) << 8);
+		uint16_t at = (uint16_t)(STATE_MODELS + offset);
+
+		exe_writeU16(at, (uint16_t)((pModel[0] << 8) | pModel[1]));
+		exe_writeU16((uint16_t)(at + STATE_MODEL_FITTED), (uint16_t)fitted);
+		exe_writeU16(
+			(uint16_t)(at + STATE_MODEL_BODY),
+			(uint16_t)((pModel[12] << 8) | pModel[13])
+		);
+		const uint8_t * pIndex = pFile + HOTDATA_AMIGA_INDEX + 2 * index;
+		unsigned		start = (pIndex[0] << 8) | pIndex[1];
+
+		if (start >= size - HOTDATA_AMIGA_TEXT || !pModel[10] ||
+			pModel[10] > 10 || (bits & 7) > 2 ||
+			(bits >> 13) > 2 || ((bits >> 3) & 7) > 4) {
+			plat_freeFile(pFile);
+			return false;
+		}
+		/* Bound every continuation and the lookahead after each line. */
+		const char * pNext = hotdata__text + start;
+		const char * pEnd = hotdata__text + (size - HOTDATA_AMIGA_TEXT);
+		for (int line = 0; line < pModel[10]; line++) {
+			do {
+				if (pNext >= pEnd) {
+					plat_freeFile(pFile);
+					return false;
+				}
+				pNext += strlen(pNext) + 1;
+			} while (pNext < pEnd && *pNext == '+');
+		}
+		if (pNext > pEnd) {
+			plat_freeFile(pFile);
+			return false;
+		}
+		hotdata__starts[index] = (uint16_t)start;
+		hotdata__lines[index] = pModel[10];
 		if (index < STATE_MODEL_COUNT) {
 			int group = pModel[2] / 3;
 
@@ -240,4 +295,22 @@ bool hotdata_amigaLoadModels(void) {
 	plat_freeFile(pFile);
 	return counts[0] >= STATE_ADS_PER_SET && counts[1] >= STATE_ADS_PER_SET &&
 		counts[2] >= STATE_ADS_PER_SET;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Get a model's ad in the Amiga text block.
+ *
+ * \param	model			Model index.
+ * \param	pLines			Number of printed lines.
+ *
+ * \return	First string of the ad.
+ *
+ ******************************************************************************/
+const char * hotdata_amigaAd(
+	int	  model,
+	int * pLines
+) {
+	*pLines = hotdata__lines[model];
+	return hotdata__text + hotdata__starts[model];
 }

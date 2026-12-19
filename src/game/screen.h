@@ -260,6 +260,27 @@ void screen_slideAt(
 
 /* Amiga mode (screen_amiga.c) */
 
+plat_ImageHandle screen_amigaMasked(
+	int index
+);
+
+void screen_amigaMessageWait(void);
+
+void screen_amigaBankroll(void);
+
+void screen_amigaAdRow(
+	int row,
+	int first,
+	int end,
+	int event
+);
+
+void screen_amigaBuy(
+	const char * pTitle,
+	const char * pPrice,
+	bool		 car
+);
+
 int16_t screen_amigaSelect(
 	int screen
 );

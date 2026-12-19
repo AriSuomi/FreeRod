@@ -130,10 +130,6 @@ static bool amigads__kindOf(
 	uint8_t * pKind
 );
 
-static const char * amigads__text(
-	uint32_t address
-);
-
 static bool amigads__sameText(
 	uint32_t address,
 	uint32_t otherAddress
@@ -638,7 +634,7 @@ static bool amigads__kindOf(
  * 			or its text is not terminated within AMIGADS_LONGEST_TEXT.
  *
  ******************************************************************************/
-static const char * amigads__text(
+const char * amigads_text(
 	uint32_t address
 ) {
 	if (address < AMIGADS_SLOT) {
@@ -678,8 +674,8 @@ static bool amigads__sameText(
 	uint32_t address,
 	uint32_t otherAddress
 ) {
-	const char * pText = amigads__text(address);
-	const char * pOther = amigads__text(otherAddress);
+	const char * pText = amigads_text(address);
+	const char * pOther = amigads_text(otherAddress);
 
 	return pText && pOther && strcmp(pText, pOther) == 0;
 }

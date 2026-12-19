@@ -45,6 +45,8 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+void paper_amigaShow(void);
+
 int16_t paper_show(void);
 
 void paper_showAds(

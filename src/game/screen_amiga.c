@@ -20,6 +20,12 @@
 #include "game/globals.h"
 #include "game/video.h"
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "game/lib.h"
+#include "game/amigads.h"
+#include "game/exe.h"
+#include "game/state.h"
 #include "platform/platform.h"
 
 /*******************************************************************************
@@ -32,6 +38,8 @@
 #define SCREEN_RECORD		 20
 #define SCREEN_POINTER		 0x19f4
 
+#define SCREEN_BANKROLL		 0x15e8
+#define SCREEN_AD_ROWS		 24
 #define SCREEN_DATA			 57
 #define SCREEN_FONT_BITMAP	 0x1138
 #define SCREEN_FONT_LOCATION 0x12d8
@@ -77,12 +85,54 @@ static int16_t screen__amigaWait(
 ;	D A T A
 ;
 ;-----------------------------------------------------------------------------*/
+static int	screen__statusLeft = 88;
+static int	screen__statusWidth = 160;
+static bool screen__seeCar;
+static bool screen__message;
+static int	screen__rows[SCREEN_AD_ROWS][3];
 
 /*******************************************************************************
 ;
 ;	F U N C T I O N   D E F I N I T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+/** ****************************************************************************
+ *
+ * \brief	Create a sprite with transparent color zero.
+ *
+ * \param	index			Library index.
+ *
+ * \return	Image handle, or zero on failure.
+ *
+ ******************************************************************************/
+plat_ImageHandle screen_amigaMasked(
+	int index
+) {
+	const lib_Resource * pResource = lib_get(index);
+
+	if (!pResource) {
+		return 0;
+	}
+
+	uint8_t * pPixels = malloc((size_t)pResource->width * pResource->height);
+
+	plat_ImageHandle image = 0;
+
+	if (pPixels && lib_decodePixels(index, pPixels)) {
+		image = plat_imageCreate(
+			pResource->name,
+			pResource->width,
+			pResource->height,
+			pPixels,
+			true
+		);
+	}
+
+	free(pPixels);
+
+	return image;
+}
 
 /** ****************************************************************************
  *
@@ -200,17 +250,23 @@ static plat_ImageHandle screen__amigaPointer(void) {
 static void screen__amigaStatus(
 	uint32_t label
 ) {
-	plat_fillRect(88, 191, 232, 8, video_amigaStatusColors[1]);
+	plat_fillRect(
+		screen__statusLeft,
+		191,
+		320 - screen__statusLeft,
+		8,
+		video_amigaStatusColors[1]
+	);
 
 	if (label) {
 		const char * pName = (const char *)amiga_data(
-			(int)(label >> 16) - 1, label & 0xffff, 14
+			(int)(label >> 16) - 1, label & 0xffff, 32
 		);
 
-		if (pName && memchr(pName, 0, 14)) {
+		if (pName && memchr(pName, 0, 32)) {
 			int width = screen_amigaText(-1, 0, pName, 0);
 
-			int left = 88 + (160 - width) / 2;
+			int left = screen__statusLeft + (screen__statusWidth - width) / 2;
 
 			screen_amigaText(left, 191, pName, video_amigaStatusColors[0]);
 		}
@@ -251,9 +307,24 @@ static int16_t screen__amigaEvent(
 			break;
 		}
 
+		int slot = (int)(offset - (list & 0xffff)) / SCREEN_RECORD;
+		if (screen == 5 && slot == 1 && !screen__seeCar) {
+			continue;
+		}
+		if (screen == 4 && slot >= 1 && slot <= SCREEN_AD_ROWS) {
+			const int * pRow = screen__rows[slot - 1];
+			if (!key && pMessage->mouseLeft >= 64 &&
+				pMessage->mouseLeft < 256 && pMessage->mouseTop >= pRow[0] &&
+				pMessage->mouseTop < pRow[1]) {
+				event = (int16_t)pRow[2];
+				break;
+			}
+			continue;
+		}
 		if (pItem[1] & 1) {
 			if (key && !(pMessage->code & INPUT_AMIGA_KEY_UP) &&
-				(pMessage->code == pItem[18] || pMessage->code == pItem[19])) {
+				(screen == 6 || pMessage->code == pItem[18] ||
+				 pMessage->code == pItem[19])) {
 				return (int16_t)amiga_readU16(hunk, offset + 8);
 			}
 
@@ -312,6 +383,7 @@ static int16_t screen__amigaWait(
 	uint16_t *		 pKey
 ) {
 	int signals = 0;
+	int timeouts = 0;
 
 	uint32_t mouse =
 		INPUT_AMIGA_IDCMP_MOUSEMOVE | INPUT_AMIGA_IDCMP_MOUSEBUTTONS;
@@ -354,6 +426,9 @@ static int16_t screen__amigaWait(
 				}
 				continue;
 			}
+			if (screen__message && ++timeouts == 50) {
+				return 0;
+			}
 			signals = 0;
 
 			if (!input_amigaEffectsOff() && input_amigaMusicOn()) {
@@ -375,6 +450,13 @@ static int16_t screen__amigaWait(
 int16_t screen_amigaSelect(
 	int screen
 ) {
+	if (screen == 32) {
+		screen__statusLeft = 88;
+		screen__statusWidth = 160;
+	}
+	if (screen == 4) {
+		screen__amigaStatus(0);
+	}
 	uint32_t		 hover = 0;
 	plat_ImageHandle pointer = screen__amigaPointer();
 	int16_t			 event = screen__amigaWait(screen, pointer, &hover, NULL);
@@ -417,6 +499,86 @@ static void screen__amigaButton(
 		left += (width - screen_amigaText(-1, 0, pText, 0)) / 2;
 		top += (height - 8) / 2;
 		screen_amigaText(left, top, pText, globals_textColor);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Display the Amiga bankroll and reserve its status area.
+ *
+ * \details	Port of ShowStatusTitle (Amiga 2:01b8) and the display
+ *			part of AddMoney (Amiga 2:015c).
+ *
+ ******************************************************************************/
+void screen_amigaBankroll(void) {
+	uint8_t		 ink = video_amigaStatusColors[0];
+	const char * pTitle =
+		amigads_text(amiga_readU32(SCREEN_DATA, SCREEN_BANKROLL));
+	char amount[16];
+
+	plat_fillRect(0, 190, 320, 10, video_amigaStatusColors[1]);
+	int left = (screen_amigaText(0, 191, pTitle ? pTitle : "", ink) + 7) & ~7;
+
+	snprintf(
+		amount, sizeof amount, "%lu", (unsigned long)exe_readU32(STATE_MONEY)
+	);
+	screen__statusLeft = left + screen_amigaText(left, 191, amount, ink);
+	screen__statusWidth = 320 - screen__statusLeft;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the vertical bounds and event of a screen 4 row.
+ *
+ * \param	row				Zero-based slot.
+ * \param	first			Top row.
+ * \param	end				Exclusive bottom.
+ * \param	event			Listing number or zero.
+ *
+ ******************************************************************************/
+void screen_amigaAdRow(
+	int row,
+	int first,
+	int end,
+	int event
+) {
+	if (row >= 0 && row < SCREEN_AD_ROWS) {
+		screen__rows[row][0] = first;
+		screen__rows[row][1] = end;
+		screen__rows[row][2] = event;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw screen 5 over the current listings.
+ *
+ * \param	pTitle			Name of the item.
+ * \param	pPrice			Purchase question.
+ * \param	car				Enable the preview button.
+ *
+ * \details	Frame and label cases of FUN_000502ca (Amiga 4:02ca).
+ *
+ ******************************************************************************/
+void screen_amigaBuy(
+	const char * pTitle,
+	const char * pPrice,
+	bool		 car
+) {
+	uint32_t base = amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + 5 * 4) & 0xffff;
+	screen__seeCar = car;
+	video_amigaUiColors(1);
+	plat_fillRect(34, 97, 252, 46, globals_fillColor);
+	plat_fillRect(35, 98, 250, 44, video_amigaUiColor3);
+	plat_fillRect(36, 99, 248, 42, globals_fillColor);
+	for (int item = car ? 1 : 2; item <= 3; item++) {
+		screen__amigaButton(base + item * SCREEN_RECORD);
+	}
+	video_amigaUiColors(5);
+	for (int line = 0; line < 2; line++) {
+		const char * pText = line ? pPrice : pTitle;
+		int			 left = (320 - screen_amigaText(-1, 0, pText, 0)) / 2;
+		screen_amigaText(left, 101 + 10 * line, pText, globals_textColor);
 	}
 }
 
@@ -508,4 +670,17 @@ int16_t screen_amigaInput(
 	plat_copyRect(1, 0, left, top, width, 8);
 	screen_amigaText(left, top, pText, globals_textColor);
 	return event < 0 ? event : 0;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wait up to 50 units for acknowledgment of a message.
+ *
+ * \details	WaitAnyKey in ShowMessage (Amiga 19:03ee).
+ *
+ ******************************************************************************/
+void screen_amigaMessageWait(void) {
+	screen__message = true;
+	screen_amigaSelect(6);
+	screen__message = false;
 }

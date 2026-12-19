@@ -54,8 +54,6 @@ typedef struct opening__sheets_tag {
 ;
 ;-----------------------------------------------------------------------------*/
 
-static plat_ImageHandle opening__maskedSheet(void);
-
 static void opening__drawPart(
 	const opening__Sheets * pSheets,
 	uint32_t				offset
@@ -77,40 +75,6 @@ static void opening__play(
 ;	F U N C T I O N   D E F I N I T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
-
-/** ****************************************************************************
- *
- * \brief	Create the masked version of the second animation's sprites.
- *
- * \return	Image handle, or zero on failure.
- *
- ******************************************************************************/
-static plat_ImageHandle opening__maskedSheet(void) {
-	int					 index = lib_indexFromAmigaId(1004);
-	const lib_Resource * pResource = lib_get(index);
-
-	if (!pResource) {
-		return 0;
-	}
-
-	uint8_t * pPixels = malloc((size_t)pResource->width * pResource->height);
-
-	plat_ImageHandle image = 0;
-
-	if (pPixels && lib_decodePixels(index, pPixels)) {
-		image = plat_imageCreate(
-			pResource->name,
-			pResource->width,
-			pResource->height,
-			pPixels,
-			true
-		);
-	}
-
-	free(pPixels);
-
-	return image;
-}
 
 /** ****************************************************************************
  *
@@ -248,7 +212,7 @@ void opening_amigaShow(void) {
 
 	sheets.alternate = screen_resourceImage(lib_indexFromAmigaId(1004));
 	sheets.primary = screen_resourceImage(lib_indexFromAmigaId(1003));
-	sheets.masked = opening__maskedSheet();
+	sheets.masked = screen_amigaMasked(lib_indexFromAmigaId(1004));
 	video_amigaFadePalette(4, 5, 5);
 	opening__play(&sheets, OPENING_TITLE);
 	video_amigaSetScreen(1);
