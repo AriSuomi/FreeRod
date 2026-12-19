@@ -688,10 +688,9 @@ static void street__setHotspots(
 	int16_t			left = (int16_t)(pBoxes[STREET_BOX_1] + carLeft);
 	int16_t			top = (int16_t)(pBoxes[STREET_BOX_1 + 1] + carTop);
 	int16_t			right = (int16_t)(pBoxes[STREET_BOX_1 + 2] + left - 1);
-	int16_t			bottom = (int16_t)(exe_readS16(
-										   (uint16_t)(street__element(0) + STREET_TOP)
-									   ) -
-									   1);
+
+	int16_t bottom =
+		(int16_t)(exe_readS16((uint16_t)(street__element(0) + STREET_TOP)) - 1);
 
 	exe_writeU16((uint16_t)(car + STREET_LEFT), (uint16_t)left);
 	exe_writeU16((uint16_t)(car + STREET_RIGHT), (uint16_t)right);
@@ -1020,7 +1019,8 @@ static void street__select(
 			pRecord[STATE_AD_WEAR] =
 				random_next(20) < chance ? (uint8_t)random_next(STREET_STICKERS)
 										 : 0;
-		} else if ((sticker > 0) && (races > 10) && (random_next(40) < chance)) {
+		} else if ((sticker > 0) && (races > 10) &&
+				   (random_next(40) < chance)) {
 			pRecord[STATE_AD_WEAR] = (uint8_t)random_next(STREET_STICKERS);
 		}
 

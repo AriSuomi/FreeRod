@@ -60,7 +60,7 @@
 #define ROADDRAW__RACING	  0x8aca /**< s16: 1 in a race, 0 in a cruise. */
 
 #define ROADDRAW__STRIP_SIZE  6		/**< Bytes of a strip record. */
-#define ROADDRAW__SHAPE_SIZE  6		/**< Bytes of a shape: count, far pointer. */
+#define ROADDRAW__SHAPE_SIZE  6		/**< Shape bytes: count, far pointer. */
 #define ROADDRAW__SPAN_SIZE	  4		/**< Bytes of a span. */
 #define ROADDRAW__LAST_SIZE	  6		/**< Largest size of objects and strips. */
 #define ROADDRAW__CROSS_LAST  7		/**< Largest size of FUN_3645_3b3a. */

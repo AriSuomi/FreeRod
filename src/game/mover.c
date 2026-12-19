@@ -311,10 +311,10 @@ bool mover_step(void) {
 	int16_t				crop = exe_readS16(MOVER_CROP);
 	const int16_t		screen[4] = { 0, 0, PLAT_WIDTH, PLAT_HEIGHT };
 	const int16_t		sprite[4] = {
-		pMover->left,
-		pMover->top,
-		pFrame->width,
-		(int16_t)(pFrame->height - crop),
+		  pMover->left,
+		  pMover->top,
+		  pFrame->width,
+		  (int16_t)(pFrame->height - crop),
 	};
 	int16_t drawn[4];
 	bool	visible = mover__intersect(sprite, screen, drawn);

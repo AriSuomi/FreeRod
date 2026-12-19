@@ -143,7 +143,7 @@
 #define DRIVE_CLOCK_MINUTE	 0x6912 /**< DS: real 18, the minute hand's tip. */
 #define DRIVE_CLOCK_HOURS	 12		/**< Hours of the dial. */
 #define DRIVE_CLOCK_SHIFT	 20		/**< Added to half the hour index. */
-#define DRIVE_CLOCK_PER_HOUR 30		/**< Degrees of an hour. */
+#define DRIVE_CLOCK_PER_HR	 30		/**< Degrees of an hour. */
 #define DRIVE_CLOCK_PER_MIN	 6		/**< Degrees of a minute. */
 #define DRIVE_CLOCK_UP		 90		/**< Degrees of 12 o'clock. */
 #define DRIVE_CLOCK_NEAR	 10		/**< Degrees from an axis: wide hand. */
@@ -1311,7 +1311,7 @@ static void drive__drawClock(
 
 	drive__drawHand(
 		surface,
-		(int16_t)-(DRIVE_CLOCK_PER_HOUR * hour + (minute >> 1) - DRIVE_CLOCK_UP),
+		(int16_t)-(DRIVE_CLOCK_PER_HR * hour + (minute >> 1) - DRIVE_CLOCK_UP),
 		DRIVE_CLOCK_HOUR_OFF,
 		DRIVE_CLOCK_HOUR
 	);
@@ -2231,7 +2231,8 @@ static void drive__autoDriver(
 			place > drive__raceEnd() - DRIVE_AUTO_STOP) {
 			pControls->gas = true;
 		}
-	} else if (gear < drive__playerWord(DRIVING_GEARS) && exe_readS16(DRIVE_AUTO_MAY) != 0) {
+	} else if (gear < drive__playerWord(DRIVING_GEARS) &&
+			   exe_readS16(DRIVE_AUTO_MAY) != 0) {
 		pControls->shift = true;
 		pControls->gas = true;
 		exe_writeU16(
@@ -2322,7 +2323,8 @@ static void drive__turnEngine(
 				drive_stopCar(DRIVE_BLOWN_ENGINE);
 			}
 		}
-	} else if (revs > DRIVE_IDLE_REVS || (drive__playerWord(DRIVING_GEAR) > 0 && fall < revs)) {
+	} else if (revs > DRIVE_IDLE_REVS ||
+			   (drive__playerWord(DRIVING_GEAR) > 0 && fall < revs)) {
 		revs -= fall;
 		drive__setPlayerWord(DRIVING_REVS, revs);
 	}

@@ -53,6 +53,7 @@ if not defined RUN_TIDY goto :cppcheck
 rem All files: run-clang-tidy (next to clang-tidy) runs one process per core.
 rem Single files, or no Python: one clang-tidy process for all of them.
 set "RUN_CLANG_TIDY="
+set "TIDY_FAILED="
 for /f "delims=" %%T in ('where clang-tidy 2^>nul') do (
     if not defined RUN_CLANG_TIDY if exist "%%~dpTrun-clang-tidy" (
         set "RUN_CLANG_TIDY=%%~dpTrun-clang-tidy"
@@ -62,10 +63,16 @@ echo Running clang-tidy...
 if not defined USER_FILES if defined PYTHON_EXE if defined RUN_CLANG_TIDY (
     "!PYTHON_EXE!" "!RUN_CLANG_TIDY!" -p "%DB_DIR%" -quiet ^
         -j %NUMBER_OF_PROCESSORS% > "%LOG_DIR%\clang-tidy.log" 2>&1
+    if errorlevel 1 set "TIDY_FAILED=1"
     goto :count_tidy
 )
 clang-tidy -p "%DB_DIR%" --quiet %FILES% > "%LOG_DIR%\clang-tidy.log" 2>&1
+if errorlevel 1 set "TIDY_FAILED=1"
 :count_tidy
+if defined TIDY_FAILED (
+    echo clang-tidy failed. See "%LOG_DIR%\clang-tidy.log".
+    set "RESULT=1"
+)
 rem Counted with "for /f": "find" may be the Unix one from Git on PATH.
 rem "^error: " catches failures without a source line (a missing file), which
 rem would otherwise show as 0 findings.
@@ -74,7 +81,7 @@ for /f "delims=" %%L in ('findstr /r /c:": warning: " /c:": error: " /c:"^error:
     echo %%L
     set /a TIDY_COUNT+=1
 )
-echo clang-tidy: !TIDY_COUNT! findings (%LOG_DIR%\clang-tidy.log)
+if not defined TIDY_FAILED echo clang-tidy: !TIDY_COUNT! findings (%LOG_DIR%\clang-tidy.log)
 if not "!TIDY_COUNT!"=="0" set "RESULT=1"
 
 :cppcheck
@@ -93,6 +100,7 @@ set "CPPCHECK_BUILD=build\cppcheck"
 if not exist "%CPPCHECK_BUILD%" mkdir "%CPPCHECK_BUILD%"
 
 echo Running cppcheck...
+set "CPPCHECK_FAILED="
 "%CPPCHECK_EXE%" --project="%DB_DIR%\compile_commands.json" ^
     %FILE_FILTER% ^
     --std=c11 --platform=win64 ^
@@ -103,12 +111,17 @@ echo Running cppcheck...
     --quiet --error-exitcode=0 ^
     "--template={file}:{line}: {severity} [{id}] {message}" ^
     > "%LOG_DIR%\cppcheck.log" 2>&1
+if errorlevel 1 (
+    echo cppcheck failed. See "%LOG_DIR%\cppcheck.log".
+    set "CPPCHECK_FAILED=1"
+    set "RESULT=1"
+)
 set "CPPCHECK_COUNT=0"
 for /f "delims=" %%L in ('findstr /r /c:"^.*:[0-9]*: [a-z]* \[" "%LOG_DIR%\cppcheck.log"') do (
     echo %%L
     set /a CPPCHECK_COUNT+=1
 )
-echo cppcheck: !CPPCHECK_COUNT! findings (%LOG_DIR%\cppcheck.log)
+if not defined CPPCHECK_FAILED echo cppcheck: !CPPCHECK_COUNT! findings (%LOG_DIR%\cppcheck.log)
 if not "!CPPCHECK_COUNT!"=="0" set "RESULT=1"
 
 :done
