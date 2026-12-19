@@ -256,7 +256,9 @@ static void main__runViewer(
 	long maxFrames
 );
 
-static void main__setViewerPalette(void);
+static int main__setViewerPalette(
+	int id
+);
 
 /*******************************************************************************
 ;
@@ -280,9 +282,9 @@ static main__Click main__clicks[MAIN_MAX_CLICKS];
 static main__JoystickMove main__moves[MAIN_MAX_MOVES];
 
 /**
- * Amiga mode: the palette the viewer shows, 0..AMIGA_PALETTE_COUNT - 1.
+ * Amiga viewer palette override, or -1 to follow the picture.
  */
-static int main__amigaPalette;
+static int main__amigaPalette = -1;
 
 /**
  * Amiga mode: the replacement folder, the amiga subfolder of --mod.
@@ -454,7 +456,7 @@ int main(
 		return 0;
 	}
 
-	main__setViewerPalette();
+	main__setViewerPalette(-1);
 
 	if (!lib_open()) {
 		plat_log(
@@ -513,7 +515,6 @@ int main(
 	plat_setCursor(0, 0, 0, 0, 0);
 	input_shutdown();
 	plat_selectPage(0);
-	main__setViewerPalette();
 
 	if (options.show < 0 || options.show >= lib_count()) {
 		options.show = 0;
@@ -610,6 +611,7 @@ static const char * main__resourceKindName(
 static void main__showResource(
 	int id
 ) {
+	int					 palette = main__setViewerPalette(id);
 	const lib_Resource * pResource = lib_get(id);
 	plat_ImageHandle	 image = screen_resourceImage(id);
 
@@ -635,7 +637,7 @@ static void main__showResource(
 			sizeof kind,
 			"%d planes  palette %d",
 			pResource->planeCount,
-			main__amigaPalette
+			palette
 		);
 	} else {
 		snprintf(kind, sizeof kind, "%s", main__resourceKindName(pResource));
@@ -1343,9 +1345,8 @@ static void main__runViewer(
 			bool paletteKey = amiga_active() && key >= '0' &&
 				key < '0' + AMIGA_PALETTE_COUNT;
 
-			if (paletteKey) {
-				main__amigaPalette = key - '0';
-				main__setViewerPalette();
+			if (paletteKey || (amiga_active() && key == 'a')) {
+				main__amigaPalette = paletteKey ? key - '0' : -1;
 				main__showResource(shown);
 			}
 
@@ -1366,16 +1367,58 @@ static void main__runViewer(
  *
  * \brief	Set the colors the viewer shows resources in.
  *
- * \details	PC: the game palette. Amiga mode: the Amiga palette chosen
- * 			with the keys 0..6 (0 at the start).
+ * \param	id				Resource index, or -1 before opening the libraries.
+ *
+ * \return	Palette number for the window title, zero on PC.
+ *
+ * \details	Amiga screen choices from ShowOpening (1:0072),
+ * 			AskManualQuestion (50:0000) and hunks 53 and 54.
+ * 			Unmapped pictures use palette zero. Keys 0..6 override
+ * 			the selection until A restores automatic selection.
  *
  ******************************************************************************/
-static void main__setViewerPalette(void) {
-	if (amiga_active()) {
-		amiga_setPalette(main__amigaPalette);
-	} else {
+static int main__setViewerPalette(
+	int id
+) {
+	if (!amiga_active()) {
 		video_setGamePalette();
+
+		return 0;
 	}
+
+	static const struct {
+		int picture; /**< Amiga picture number. */
+		int palette; /**< Palette used by its screen. */
+	} choices[] = {
+		{ 1000, 2 },
+		{ 1001, 6 },
+		{ 1003, 5 },
+		{ 1004, 5 },
+		{ 1005, 4 },
+		{ 125,  1 },
+		{ 126,  1 },
+		{ 338,  3 },
+		{ 339,  3 },
+	};
+
+	int palette = 0;
+
+	if (main__amigaPalette >= 0) {
+		palette = main__amigaPalette;
+	} else if (id >= 0) {
+		size_t count = sizeof choices / sizeof choices[0];
+
+		for (size_t index = 0; index < count; index++) {
+			if (id == lib_indexFromAmigaId(choices[index].picture)) {
+				palette = choices[index].palette;
+				break;
+			}
+		}
+	}
+
+	amiga_setPalette(palette);
+
+	return palette;
 }
 
 /** ****************************************************************************
