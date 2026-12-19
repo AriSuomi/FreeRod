@@ -248,6 +248,11 @@ plat_ImageHandle cars_tireImage(
 
 /* Amiga mode (cars_amiga.c) */
 
+void cars_amigaDraw(
+	int16_t model,
+	int		bottom
+);
+
 void cars_amigaReadParts(
 	int16_t		 model,
 	cars_Parts * pParts

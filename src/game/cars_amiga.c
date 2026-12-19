@@ -2,7 +2,7 @@
  *
  * \file	cars_amiga.c
  *
- * \brief	Amiga mode: the top speed of a car in integer arithmetic.
+ * \brief	Amiga mode: stock car display and integer top speed.
  *
  * \details	Where the PC computes with the 8087 (cars_measure), the
  * 			Amiga program works in whole percent with its own runtime's
@@ -22,6 +22,11 @@
 #include "game/cars.h"
 
 #include "game/amiga.h"
+#include "game/exe.h"
+#include "game/lib.h"
+#include "game/screen.h"
+#include "game/state.h"
+#include "platform/platform.h"
 
 /*******************************************************************************
 ;
@@ -29,6 +34,7 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#define CARS_AMIGA_WHEELS	  0x4318
 #define CARS_AMIGA_HUNK		  57	 /**< The data hunk (A4 - 0x8000). */
 #define CARS_AMIGA_STOCK_WEAR 0x3980 /**< A4-0x4680: model's engine wear. */
 #define CARS_AMIGA_CARBS	  0x459a /**< A4-0x3a66: carbs and manifold. */
@@ -210,4 +216,91 @@ static int16_t cars__amigaWord(
 	uint32_t offset
 ) {
 	return (int16_t)amiga_readU16(CARS_AMIGA_HUNK, offset);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw a stock car at rest in the garage or a classified preview.
+ *
+ * \param	model			Model number or -1 for the current car.
+ * \param	bottom			First row below the tires.
+ *
+ * \details	Stationary paths of DrawCar (Amiga 33:0778),
+ *			FUN_00221f10 (Amiga 33:1f10), FUN_00221cd6 (Amiga 33:1cd6)
+ *			and FUN_00222012 (Amiga 33:2012).
+ *
+ ******************************************************************************/
+void cars_amigaDraw(
+	int16_t model,
+	int		bottom
+) {
+	bool	 current = model < 0;
+	uint16_t car = exe_readU16(STATE_CAR);
+
+	if (current) {
+		model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
+	}
+	int				at = STATE_MODELS + model * STATE_MODEL_SIZE;
+	const uint8_t * pPos =
+		exe_data((uint16_t)(STATE_MODEL_OFFSETS + 12 * model));
+	cars_Parts parts;
+	cars_amigaReadParts(current ? -1 : model, &parts);
+	int wheel = amiga_readU16(
+		CARS_AMIGA_HUNK, CARS_AMIGA_WHEELS + 2 * parts.tires
+	);
+	int body =
+		lib_indexFromAmigaId(exe_readU16((uint16_t)(at + STATE_MODEL_BODY)));
+	const lib_Resource * pBody = lib_get(body);
+	const lib_Resource * pTire = lib_get(lib_indexFromAmigaId(wheel));
+
+	if (!pBody || !pTire) {
+		return;
+	}
+	int width = pBody->width;
+	int left = ((20 - (width + 12) / 16) / 2) * 16 + 2;
+	int top = bottom - pBody->height;
+
+	if (current) {
+		exe_writeU16(STATE_CAR_LEFT, (uint16_t)left);
+		exe_writeU16(STATE_CAR_TOP, (uint16_t)top);
+		exe_writeU16(STATE_CAR_HEIGHT, (uint16_t)pBody->height);
+	}
+	plat_fillRect(left + 16, bottom - 4, width - 32, 4, 53);
+	plat_ImageHandle shadow = screen_amigaMasked(lib_indexFromAmigaId(179));
+	plat_ImageHandle tires = screen_amigaMasked(lib_indexFromAmigaId(wheel));
+	for (int side = 0; side < 2; side++) {
+		plat_drawImagePart(
+			shadow,
+			side * 16,
+			0,
+			16,
+			4,
+			left + side * (width - 16),
+			bottom - 4,
+			NULL
+		);
+		plat_drawImagePart(
+			tires,
+			0,
+			0,
+			32,
+			pTire->height,
+			left + pPos[side],
+			bottom - pTire->height,
+			NULL
+		);
+	}
+	plat_imageDestroy(shadow);
+	plat_imageDestroy(tires);
+	plat_ImageHandle sprite = screen_amigaMasked(body);
+	plat_drawImage(sprite, left, top);
+	plat_imageDestroy(sprite);
+
+	if (parts.engine == 2 && model != 25) {
+		int patch = STATE_MODEL_PARTS + model * STATE_MODEL_SIZE;
+		int blower = exe_readS16((uint16_t)(patch + STATE_PARTS_BLOWER));
+		sprite = screen_amigaMasked(lib_indexFromAmigaId(blower));
+		plat_drawImage(sprite, left + pPos[5], top + pPos[6]);
+		plat_imageDestroy(sprite);
+	}
 }

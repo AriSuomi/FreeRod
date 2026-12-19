@@ -35,6 +35,7 @@
 ;-----------------------------------------------------------------------------*/
 
 #define HOTDATA_AMIGA_POS	 844
+#define HOTDATA_AMIGA_BOXES	 1156
 #define HOTDATA_AMIGA_INDEX	 2020
 #define HOTDATA_AMIGA_TEXT	 2132
 #define HOTDATA_AMIGA_SPACE	 2048
@@ -232,6 +233,11 @@ bool hotdata_amigaLoadModels(void) {
 		exe_data(STATE_MODEL_OFFSETS),
 		pFile + HOTDATA_AMIGA_POS,
 		HOTDATA_AMIGA_COUNT * 12
+	);
+	memcpy(
+		exe_data(STATE_MODEL_HOTSPOTS),
+		pFile + HOTDATA_AMIGA_BOXES,
+		HOTDATA_AMIGA_COUNT * 20
 	);
 	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
 		const uint8_t * pModel =

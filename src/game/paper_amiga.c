@@ -46,7 +46,6 @@
 #define PAPER_CARS		0x40a2
 #define PAPER_PARTS		0x40d2
 #define PAPER_RECORDS	0x3714
-#define PAPER_WHEELS	0x4318
 #define PAPER_QUESTION	0x20a2
 #define PAPER_SHORT		0x0bf8
 #define PAPER_BOUGHT	0x0c02
@@ -248,70 +247,12 @@ static int paper__draw(
  *
  * \param	pAd				Car listing.
  *
- * \details	Port of preview paths of FUN_00221f10 (Amiga 33:1f10),
- *			FUN_00221cd6 (Amiga 33:1cd6) and FUN_00222012 (Amiga 33:2012).
- *
  ******************************************************************************/
 static void paper__preview(
 	const paper__Ad * pAd
 ) {
-	int				model = pAd->index;
-	int				at = STATE_MODELS + model * STATE_MODEL_SIZE;
-	const uint8_t * pPos =
-		exe_data((uint16_t)(STATE_MODEL_OFFSETS + 12 * model));
-	int fitted = exe_readU16((uint16_t)(at + STATE_MODEL_FITTED));
-	int wheel =
-		amiga_readU16(PAPER_DATA, PAPER_WHEELS + 2 * ((fitted >> 4) & 3));
-	int body =
-		lib_indexFromAmigaId(exe_readU16((uint16_t)(at + STATE_MODEL_BODY)));
-	const lib_Resource * pBody = lib_get(body);
-	const lib_Resource * pTire = lib_get(lib_indexFromAmigaId(wheel));
-
-	if (!pBody || !pTire) {
-		return;
-	}
-	int width = pBody->width;
-	int left = ((20 - (width + 12) / 16) / 2) * 16 + 2;
-	int top = 134 - pBody->height;
-
 	plat_fillRect(0, 63, 320, 82, (uint8_t)video_amigaNearestColor(0x333));
-	plat_fillRect(left + 16, 130, width - 32, 4, 53);
-	plat_ImageHandle shadow = screen_amigaMasked(lib_indexFromAmigaId(179));
-	plat_ImageHandle tires = screen_amigaMasked(lib_indexFromAmigaId(wheel));
-	for (int side = 0; side < 2; side++) {
-		plat_drawImagePart(
-			shadow,
-			side * 16,
-			0,
-			16,
-			4,
-			left + side * (width - 16),
-			130,
-			NULL
-		);
-		plat_drawImagePart(
-			tires,
-			0,
-			0,
-			32,
-			pTire->height,
-			left + pPos[side],
-			134 - pTire->height,
-			NULL
-		);
-	}
-	plat_imageDestroy(shadow);
-	plat_imageDestroy(tires);
-	plat_ImageHandle sprite = screen_amigaMasked(body);
-	plat_drawImage(sprite, left, top);
-	plat_imageDestroy(sprite);
-	if (((fitted >> 8) & 7) == 2) {
-		int parts = STATE_MODEL_PARTS + model * STATE_MODEL_SIZE;
-		int blower = exe_readS16((uint16_t)(parts + STATE_PARTS_BLOWER));
-		sprite = screen_amigaMasked(lib_indexFromAmigaId(blower));
-		plat_drawImage(sprite, left + pPos[5], top + pPos[6]);
-		plat_imageDestroy(sprite);
-	}
+	cars_amigaDraw(pAd->index, 134);
 	video_amigaUiColors(9);
 	int title = (320 - screen_amigaText(-1, 0, pAd->pText, 0)) / 2;
 	screen_amigaText(title, 136, pAd->pText, globals_textColor);

@@ -902,7 +902,7 @@ void game_makeAd(
  *
  * \details	Start of MainLoop (Amiga 48:09ae). PC_1000_39c0 (Amiga
  * 			48:0000) clears the name and selects New Game. Stop at
- * 			LoadGame or the first garage visit.
+ * 			LoadGame or an unported garage action.
  *
  ******************************************************************************/
 int16_t game_amigaRun(void) {
@@ -910,7 +910,11 @@ int16_t game_amigaRun(void) {
 	int16_t result = game__amigaNewGame();
 
 	if (!result) {
-		paper_amigaShow();
+		do {
+			paper_amigaShow();
+		} while (garage_amigaShow() == 1 &&
+				 exe_readS16(STATE_CAR_COUNT) < GAME_MAX_CARS &&
+				 exe_readS16(STATE_PART_COUNT) < GAME_MANY_PARTS);
 	}
 	return result;
 }

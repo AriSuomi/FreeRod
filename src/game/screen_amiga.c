@@ -36,7 +36,7 @@
 
 #define SCREEN_SCREENS		 0x30cc
 #define SCREEN_RECORD		 20
-#define SCREEN_POINTER		 0x19f4
+#define SCREEN_POINTER		 0x19d0
 
 #define SCREEN_BANKROLL		 0x15e8
 #define SCREEN_AD_ROWS		 24
@@ -61,7 +61,9 @@ static void screen__amigaButton(
 	uint32_t offset
 );
 
-static plat_ImageHandle screen__amigaPointer(void);
+static plat_ImageHandle screen__amigaPointer(
+	int number
+);
 
 static void screen__amigaStatus(
 	uint32_t label
@@ -210,18 +212,28 @@ int screen_amigaText(
 
 /** ****************************************************************************
  *
- * \brief	Decode pointer two from its two interleaved sprite planes.
+ * \brief	Decode the two interleaved sprite planes.
+ *
+ * \param	number			Pointer record, one or two.
  *
  * \return	Pointer image, or zero on failure.
  *
  * \details	Shape part of AmigaSetPointer (Amiga 8:0b82).
  *
  ******************************************************************************/
-static plat_ImageHandle screen__amigaPointer(void) {
-	uint8_t	 pixels[12 * 16];
-	uint32_t address = amiga_readU32(SCREEN_DATA, SCREEN_POINTER);
+static plat_ImageHandle screen__amigaPointer(
+	int number
+) {
+	uint8_t	 pixels[16 * 16];
+	unsigned record = SCREEN_POINTER + 18 * (unsigned)number;
+	uint32_t address = amiga_readU32(SCREEN_DATA, record);
+	unsigned rows = amiga_readU16(SCREEN_DATA, record + 6);
 
-	for (unsigned row = 0; row < 12; row++) {
+	if (!rows || rows > 16) {
+		return 0;
+	}
+
+	for (unsigned row = 0; row < rows; row++) {
 		unsigned offset = (address & 0xffff) + 4 + row * 4;
 		int		 hunk = (int)(address >> 16) - 1;
 		unsigned low = amiga_readU16(hunk, offset);
@@ -235,7 +247,7 @@ static plat_ImageHandle screen__amigaPointer(void) {
 		}
 	}
 
-	return plat_imageCreate(NULL, 16, 12, pixels, true);
+	return plat_imageCreate(NULL, 16, (int)rows, pixels, true);
 }
 
 /** ****************************************************************************
@@ -286,6 +298,8 @@ static void screen__amigaStatus(
  * \details	Hotspot parts of OpenScreen (Amiga 4:05bc), FindHotspot
  * 			(Amiga 4:018c) and FUN_0005026e (Amiga 4:026e). The last
  * 			record has bit one set. Right and bottom are exclusive.
+ *			PC_1000_68b3 (Amiga 45:02da) and PC_1000_68e8 (Amiga
+ *			45:031c) disable or place garage events 9 through 13.
  *
  ******************************************************************************/
 static int16_t screen__amigaEvent(
@@ -321,22 +335,40 @@ static int16_t screen__amigaEvent(
 			}
 			continue;
 		}
-		if (pItem[1] & 1) {
+		int16_t	 action = (int16_t)amiga_readU16(hunk, offset + 8);
+		bool	 part = screen == 0 && action >= 9 && action <= 13;
+		uint16_t car = part ? exe_readU16(STATE_CAR) : 0;
+		if (part ? car != 0 : (pItem[1] & 1) != 0) {
 			if (key && !(pMessage->code & INPUT_AMIGA_KEY_UP) &&
 				(screen == 6 || pMessage->code == pItem[18] ||
 				 pMessage->code == pItem[19])) {
-				return (int16_t)amiga_readU16(hunk, offset + 8);
+				return action;
 			}
 
-			int left = pMessage->mouseLeft;
-			int top = pMessage->mouseTop;
+			int left = (int16_t)amiga_readU16(hunk, offset + 10);
+			int top = (int16_t)amiga_readU16(hunk, offset + 12);
+			int right = (int16_t)amiga_readU16(hunk, offset + 14);
+			int bottom = (int16_t)amiga_readU16(hunk, offset + 16);
 
-			if (left >= (int16_t)amiga_readU16(hunk, offset + 10) &&
-				top >= (int16_t)amiga_readU16(hunk, offset + 12) &&
-				left < (int16_t)amiga_readU16(hunk, offset + 14) &&
-				top < (int16_t)amiga_readU16(hunk, offset + 16)) {
+			if (part) {
+				static const int boxes[] = { 2, 3, 0, 4, 1 };
+
+				int model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
+				int at = STATE_MODEL_HOTSPOTS + model * 20;
+				int box = at + boxes[action - 9] * 4;
+
+				const uint8_t * pBox = exe_data((uint16_t)box);
+
+				left = exe_readS16(STATE_CAR_LEFT) + pBox[0];
+				top = exe_readS16(STATE_CAR_TOP) + pBox[1];
+				right = left + pBox[2];
+				bottom = top + pBox[3];
+			}
+
+			if (pMessage->mouseLeft >= left && pMessage->mouseLeft < right &&
+				pMessage->mouseTop >= top && pMessage->mouseTop < bottom) {
 				label = amiga_readU32(hunk, offset + 2);
-				event = (int16_t)amiga_readU16(hunk, offset + 8);
+				event = action;
 				if (!key) {
 					break;
 				}
@@ -414,7 +446,11 @@ static int16_t screen__amigaWait(
 		}
 
 		input_amigaPointer(&left, &top);
-		plat_setCursor(pointer, 0, 12, left - 2, top - 2);
+		if (screen == 0) {
+			plat_setCursor(pointer, 0, 16, left - 1, top - 1);
+		} else {
+			plat_setCursor(pointer, 0, 12, left - 2, top - 2);
+		}
 		input_amigaWaitSignal();
 		input_amigaNullEvent();
 
@@ -440,7 +476,7 @@ static int16_t screen__amigaWait(
 
 /** ****************************************************************************
  *
- * \brief	Select a hotspot with pointer two.
+ * \brief	Select a hotspot with the screen pointer.
  *
  * \param	screen			Descriptor table index.
  *
@@ -458,7 +494,7 @@ int16_t screen_amigaSelect(
 		screen__amigaStatus(0);
 	}
 	uint32_t		 hover = 0;
-	plat_ImageHandle pointer = screen__amigaPointer();
+	plat_ImageHandle pointer = screen__amigaPointer(screen == 0 ? 1 : 2);
 	int16_t			 event = screen__amigaWait(screen, pointer, &hover, NULL);
 
 	input_amigaModifyIdcmp(0);
@@ -626,7 +662,7 @@ int16_t screen_amigaInput(
 
 	video_amigaUiColors((int16_t)amiga_readU16(SCREEN_DATA, offset + 6));
 	uint32_t		 hover = 0;
-	plat_ImageHandle pointer = screen__amigaPointer();
+	plat_ImageHandle pointer = screen__amigaPointer(2);
 
 	plat_copyRect(0, 1, left, top, width, 8);
 	input_amigaSetTextInput(true);

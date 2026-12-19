@@ -85,6 +85,8 @@ void garage_listSpares(
 
 /* Amiga mode (garage_amiga.c) */
 
+int16_t garage_amigaShow(void);
+
 uint16_t garage_amigaPartPrice(
 	uint16_t part
 );

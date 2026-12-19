@@ -2,7 +2,7 @@
  *
  * \file	garage_amiga.c
  *
- * \brief	Amiga mode: the price of a spare part in integer arithmetic.
+ * \brief	Amiga mode: garage display and spare part pricing.
  *
  * \details	The Amiga partner of the 8087 code in garage.c
  * 			(docs/amiga.md, A3b).
@@ -18,7 +18,14 @@
 #include "game/garage.h"
 
 #include "game/amiga.h"
+#include "game/cars.h"
 #include "game/exe.h"
+#include "game/globals.h"
+#include "game/hotdata.h"
+#include "game/lib.h"
+#include "game/screen.h"
+#include "game/video.h"
+#include "platform/platform.h"
 #include "game/random.h"
 #include "game/state.h"
 
@@ -112,4 +119,42 @@ uint16_t garage_amigaPartPrice(
 	}
 
 	return (uint16_t)(amiga_div32(price, 5) * 5);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Enter the garage and wait for an action.
+ *
+ * \return	Selected garage event.
+ *
+ * \details	Entry and stationary car display of ShowGarage (Amiga 45:060c).
+ *			The name is the first line of the model's ad. Screen zero
+ *			centers it on the sign (FUN_000502ca, Amiga 4:02ca).
+ *
+ ******************************************************************************/
+int16_t garage_amigaShow(void) {
+	uint16_t car = exe_readU16(STATE_CAR);
+
+	globals_place = 1;
+	video_amigaFadeToBlack();
+	plat_clearPage();
+	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(366)), 0, 0);
+	if (car) {
+		video_amigaPaint = *exe_data((uint16_t)(car + STATE_CAR_PAINT));
+	}
+	screen_amigaBankroll();
+	video_amigaSetScreen(8);
+	if (car) {
+		int			 model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
+		int			 lines;
+		const char * pName = hotdata_amigaAd(model, &lines);
+
+		video_amigaSetCarPaint(video_amigaPaint);
+		cars_amigaDraw(-1, 152);
+		video_amigaUiColors(11);
+		int width = screen_amigaText(-1, 0, pName, 0);
+		screen_amigaText(73 + (193 - width) / 2, 45, pName, globals_textColor);
+	}
+	video_amigaSetPointer(1);
+	return screen_amigaSelect(0);
 }
