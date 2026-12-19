@@ -133,10 +133,6 @@ static void video__amigaLoadColors(
 	int				 count
 );
 
-static void video__amigaDelay(
-	int16_t ticks
-);
-
 static int16_t video__amigaColorDistance(
 	uint16_t  color,
 	int16_t	  red,
@@ -194,7 +190,7 @@ static void video__amigaLoadColors(
  * \details	The port counts vertical blanks, rounded up.
  *
  ******************************************************************************/
-static void video__amigaDelay(
+void video_amigaDelay(
 	int16_t ticks
 ) {
 	if (ticks <= 0) {
@@ -611,7 +607,7 @@ void video_amigaFadePalette(
 
 		screen_amigaWaitRetraces(1);
 		video__amigaLoadColors(colors, VIDEO_AMIGA_PALETTE_SIZE);
-		video__amigaDelay(delay);
+		video_amigaDelay(delay);
 	}
 }
 

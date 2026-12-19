@@ -22,7 +22,7 @@
  * 								(default: original, with --amiga
  * 								original/Amiga)
  * 			--amiga				Amiga mode: use the Amiga files
- * 								(docs/amiga.md); so far only the
+ * 								(docs/amiga.md), opening and
  * 								resource viewer
  * 			--saves DIR			folder for saved games (default: saves)
  * 			--mod DIR			folder with replacement PNGs, e.g.
@@ -43,7 +43,8 @@
  * 			--fixed-clock		simulate time, scripted input only
  * 			--state-dump FILE	save game state as text at --shot-at
  * 			--shot-at TICKS		save the picture and/or state when
- * 								the game reaches TICKS (72.8 per second)
+ * 								the game reaches TICKS (PC 72.8 Hz,
+ * 								Amiga vertical blanks)
  * 			--click-at TICKS X Y	click at column X, row Y at that time
  * 								(for automated runs; up to 16, in order)
  * 			--keys-at TICKS TEXT	type TEXT from that time on, one key per
@@ -365,11 +366,6 @@ int main(
 		options.pDataDir = options.amiga ? "original/Amiga" : "original";
 	}
 
-	if (options.amiga && !options.viewerOnly) {
-		plat_log("Amiga mode: only the resource viewer so far");
-		options.viewerOnly = true;
-	}
-
 	plat_setDataDir(options.pDataDir);
 	plat_setSaveDir(options.pSaveDir);
 	plat_setTestClock(options.fixedClock, options.seed);
@@ -505,7 +501,11 @@ int main(
 		dos_setServiceHook(main__testHook);
 	}
 
-	if (!options.viewerOnly) {
+	if (options.amiga && !options.viewerOnly) {
+		if (!options.skipOpening) {
+			opening_amigaShow();
+		}
+	} else if (!options.viewerOnly) {
 		game_skipOpening = options.skipOpening;
 		game_run();
 	}
@@ -1432,9 +1432,11 @@ static int main__setViewerPalette(
  *
  ******************************************************************************/
 static void main__testHook(void) {
+	uint32_t ticks = amiga_active() ? input_amigaFrames() : globals_ticks;
+
 	int	 click = main__options.clickNext;
 	bool clickDue = click < main__options.clickCount &&
-		globals_ticks >= (uint32_t)main__clicks[click].tick;
+		ticks >= (uint32_t)main__clicks[click].tick;
 
 	if (clickDue) {
 		main__options.clickNext++;
@@ -1448,7 +1450,7 @@ static void main__testHook(void) {
 
 	int	 move = main__options.moveNext;
 	bool moveDue = move < main__options.moveCount &&
-		globals_ticks >= (uint32_t)main__moves[move].tick;
+		ticks >= (uint32_t)main__moves[move].tick;
 
 	if (moveDue) {
 		main__options.moveNext++;
@@ -1460,14 +1462,14 @@ static void main__testHook(void) {
 	}
 
 	bool keyDue = main__options.pKeys && main__options.pKeys[0] != '\0' &&
-		globals_ticks >= (uint32_t)main__options.keysAt &&
+		ticks >= (uint32_t)main__options.keysAt &&
 		globals_lastKey == 0;
 
 	if (keyDue) {
 		char key = *main__options.pKeys++;
 
 		if (key == '~') {
-			main__options.keysAt = (long)globals_ticks + MAIN_KEY_PAUSE;
+			main__options.keysAt = (long)ticks + MAIN_KEY_PAUSE;
 		} else if (key == '<') {
 			dos_pressKey(PLAT_KEY_BACKSPACE);
 		} else if (key == '!') {
@@ -1479,7 +1481,7 @@ static void main__testHook(void) {
 
 	bool shotDue = main__options.shotAt >= 0 &&
 		(main__options.pScreenshot || main__options.pStateDump) &&
-		globals_ticks >= (uint32_t)main__options.shotAt;
+		ticks >= (uint32_t)main__options.shotAt;
 
 	if (shotDue) {
 		bool saved = true;

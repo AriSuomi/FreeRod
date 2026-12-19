@@ -114,6 +114,10 @@ void video_amigaPaintColors8And9(
 
 void video_amigaGreyColors8And9(void);
 
+void video_amigaDelay(
+	int16_t ticks
+);
+
 void video_amigaFadeToBlack(void);
 
 void video_amigaFadePalette(

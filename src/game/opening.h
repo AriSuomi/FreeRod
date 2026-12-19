@@ -41,4 +41,6 @@
 
 void opening_show(void);
 
+void opening_amigaShow(void);
+
 #endif // GAME_OPENING_H_INCLUDED
