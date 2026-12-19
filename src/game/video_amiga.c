@@ -688,7 +688,7 @@ void video_amigaShowPalette(
  * 			FadeIn(0); 0x4000: FadeIn(6). Then, when bits 0, 1 or 15 are
  * 			set, bit 0 fades to black and the display buffers are reset.
  * 			Left out until the Amiga screens (A6): ShowStatus(-1,
- * 			57:0x19ce, 0) at the start, the status line, and the display
+ * 			57:0x19ce, 0) at the start, status outside 0x20, and the display
  * 			buffer reset.
  *
  ******************************************************************************/
@@ -716,6 +716,7 @@ void video_amigaSetScreen(
 
 		case 0x20:
 			video_amigaSetStatusColors(2);
+			plat_fillRect(0, 190, PLAT_WIDTH, 10, video_amigaStatusColors[1]);
 			video_amigaFadeIn(2);
 			break;
 

@@ -43,4 +43,6 @@
 
 int16_t question_ask(void);
 
+int16_t question_amigaAsk(void);
+
 #endif // GAME_QUESTION_H_INCLUDED

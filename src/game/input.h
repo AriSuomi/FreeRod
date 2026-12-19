@@ -138,6 +138,11 @@ void input_amigaNullEvent(void);
 
 void input_amigaCenterPointer(void);
 
+void input_amigaTestClick(
+	int16_t left,
+	int16_t top
+);
+
 void input_amigaModifyIdcmp(
 	uint32_t flags
 );

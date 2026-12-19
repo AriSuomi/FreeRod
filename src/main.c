@@ -22,7 +22,7 @@
  * 								(default: original, with --amiga
  * 								original/Amiga)
  * 			--amiga				Amiga mode: use the Amiga files
- * 								(docs/amiga.md), opening and
+ * 								(docs/amiga.md), opening, question and
  * 								resource viewer
  * 			--saves DIR			folder for saved games (default: saves)
  * 			--mod DIR			folder with replacement PNGs, e.g.
@@ -110,6 +110,7 @@
 #include "game/input.h"
 #include "game/lib.h"
 #include "game/opening.h"
+#include "game/question.h"
 #include "game/random.h"
 #include "game/race.h"
 #include "game/save.h"
@@ -502,8 +503,19 @@ int main(
 	}
 
 	if (options.amiga && !options.viewerOnly) {
+		random_next(-1);
+
 		if (!options.skipOpening) {
 			opening_amigaShow();
+		}
+
+		video_amigaFadeToBlack();
+
+		/* Amiga main (1:032e) tests the result, then always continues. */
+		int16_t correct = question_amigaAsk();
+
+		if (options.fixedClock) {
+			plat_log("Amiga manual answer %s", correct ? "correct" : "wrong");
 		}
 	} else if (!options.viewerOnly) {
 		game_skipOpening = options.skipOpening;
@@ -1440,12 +1452,19 @@ static void main__testHook(void) {
 
 	if (clickDue) {
 		main__options.clickNext++;
-		globals_cursorX = (int16_t)main__clicks[click].column;
-		globals_cursorY = (int16_t)main__clicks[click].row;
-		globals_cursorMoved = 1;
-		globals_leftClickX = globals_cursorX;
-		globals_leftClickY = globals_cursorY;
-		globals_leftClick = 1;
+		if (amiga_active()) {
+			input_amigaTestClick(
+				(int16_t)main__clicks[click].column,
+				(int16_t)main__clicks[click].row
+			);
+		} else {
+			globals_cursorX = (int16_t)main__clicks[click].column;
+			globals_cursorY = (int16_t)main__clicks[click].row;
+			globals_cursorMoved = 1;
+			globals_leftClickX = globals_cursorX;
+			globals_leftClickY = globals_cursorY;
+			globals_leftClick = 1;
+		}
 	}
 
 	int	 move = main__options.moveNext;

@@ -1742,3 +1742,30 @@ static void input__amigaQueue(
 	pMessage->mouseTop = input__amigaPointerTop;
 	input__amigaCount++;
 }
+
+/** ****************************************************************************
+ *
+ * \brief	Send a scripted click through the Amiga input handler.
+ *
+ * \param	left			Screen column.
+ * \param	top				Screen row.
+ *
+ ******************************************************************************/
+void input_amigaTestClick(
+	int16_t left,
+	int16_t top
+) {
+	input__amigaSend(
+		INPUT_AMIGA_CLASS_POINTERPOS,
+		0,
+		(int16_t)(left * INPUT_AMIGA_UNITS),
+		(int16_t)(top * INPUT_AMIGA_UNITS)
+	);
+	input__amigaSend(INPUT_AMIGA_CLASS_RAWMOUSE, INPUT_AMIGA_LBUTTON, 0, 0);
+	input__amigaSend(
+		INPUT_AMIGA_CLASS_RAWMOUSE,
+		INPUT_AMIGA_LBUTTON | INPUT_AMIGA_KEY_UP,
+		0,
+		0
+	);
+}

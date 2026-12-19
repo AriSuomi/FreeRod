@@ -260,6 +260,13 @@ void screen_slideAt(
 
 /* Amiga mode (screen_amiga.c) */
 
+int screen_amigaText(
+	int			 left,
+	int			 top,
+	const char * pText,
+	uint8_t		 color
+);
+
 void screen_amigaWaitRetraces(
 	int16_t count
 );
