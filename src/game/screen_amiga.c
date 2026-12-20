@@ -90,7 +90,7 @@ static int16_t screen__amigaWait(
 static int	screen__statusLeft = 88;
 static int	screen__statusWidth = 160;
 static bool screen__seeCar;
-static bool screen__message;
+static int	screen__timeout;
 static int	screen__rows[SCREEN_AD_ROWS][3];
 
 /*******************************************************************************
@@ -462,7 +462,7 @@ static int16_t screen__amigaWait(
 				}
 				continue;
 			}
-			if (screen__message && ++timeouts == 50) {
+			if (screen__timeout && ++timeouts == screen__timeout) {
 				return 0;
 			}
 			signals = 0;
@@ -490,7 +490,7 @@ int16_t screen_amigaSelect(
 		screen__statusLeft = 88;
 		screen__statusWidth = 160;
 	}
-	if (screen == 4) {
+	if (screen == 4 || screen == 0) {
 		screen__amigaStatus(0);
 	}
 	uint32_t		 hover = 0;
@@ -710,13 +710,143 @@ int16_t screen_amigaInput(
 
 /** ****************************************************************************
  *
- * \brief	Wait up to 50 units for acknowledgment of a message.
+ * \brief	Wait for a key or click with a time limit.
+ *
+ * \param	units			Six vertical blanks per unit.
  *
  * \details	WaitAnyKey in ShowMessage (Amiga 19:03ee).
  *
  ******************************************************************************/
-void screen_amigaMessageWait(void) {
-	screen__message = true;
+void screen_amigaWaitKey(
+	int units
+) {
+	screen__timeout = units;
 	screen_amigaSelect(6);
-	screen__message = false;
+	screen__timeout = 0;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Show a message over the current screen.
+ *
+ * \param	number			Message index in hunk 57.
+ * \param	amount			Shortfall or excess part count.
+ *
+ * \details	Port of ShowBubble (Amiga 2:057c), ShowMessage (19:03ee)
+ *			and CloseBubble. Format variable fields in a local copy.
+ *
+ ******************************************************************************/
+void screen_amigaMessage(
+	int number,
+	int amount
+) {
+	int entry = 0x0bec + number * 10;
+	int bubble = amiga_readU16(SCREEN_DATA, entry);
+	int base = 0x002a + 18 * bubble;
+	int picture = amiga_readU16(SCREEN_DATA, base);
+	int lines = amiga_readU16(SCREEN_DATA, base + 2);
+	int left = amiga_readU16(SCREEN_DATA, base + 4);
+	int top = amiga_readU16(SCREEN_DATA, base + 6);
+	int width = amiga_readU16(SCREEN_DATA, base + 8);
+	int height = amiga_readU16(SCREEN_DATA, base + 10);
+
+	if (bubble > 2 || lines > 2) {
+		return;
+	}
+	plat_copyRect(0, 1, left, top, width, height);
+	plat_ImageHandle sprite = screen_amigaMasked(lib_indexFromAmigaId(picture));
+	plat_drawImage(sprite, left, top);
+	plat_imageDestroy(sprite);
+	video_amigaUiColors(12);
+	int origin = left + (int16_t)amiga_readU16(SCREEN_DATA, base + 12);
+	int row = top + amiga_readU16(SCREEN_DATA, base + 14);
+
+	for (int line = 0; line < lines; line++) {
+		uint32_t	 label = amiga_readU32(SCREEN_DATA, entry + 2 + line * 4);
+		const char * pText = amigads_text(label);
+		char		 buffer[96];
+
+		if (!pText) {
+			continue;
+		}
+		if (number == 1 || (number == 20 && line == 1)) {
+			size_t start = strcspn(pText, "0123456789");
+			size_t field = number == 1 ? 5 : 2;
+
+			if (strlen(pText + start) >= field) {
+				snprintf(
+					buffer,
+					sizeof buffer,
+					"%.*s%d%s",
+					(int)start,
+					pText,
+					amount,
+					pText + start + field
+				);
+				pText = buffer;
+			}
+		}
+		int column = origin + (width - screen_amigaText(-1, 0, pText, 0)) / 2;
+		screen_amigaText(column, row + 9 * line, pText, globals_textColor);
+	}
+	screen_amigaWaitKey(50);
+	plat_copyRect(1, 0, left, top, width, height);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw a titled panel with a separator.
+ *
+ * \param	left			Inside left edge.
+ * \param	top				Inside top edge.
+ * \param	width			Inside width.
+ * \param	height			Inside height.
+ * \param	label			Amiga address of the title.
+ *
+ * \details	Frame case of FUN_000502ca (Amiga 4:02ca).
+ *
+ ******************************************************************************/
+void screen_amigaPanel(
+	int		 left,
+	int		 top,
+	int		 width,
+	int		 height,
+	uint32_t label
+) {
+	const char * pText = amigads_text(label);
+
+	video_amigaUiColors(1);
+	plat_fillRect(left - 3, top - 3, width + 6, height + 6, globals_fillColor);
+	plat_fillRect(
+		left - 2, top - 2, width + 4, height + 4, video_amigaUiColor3
+	);
+	plat_fillRect(left - 1, top - 1, width + 2, height + 2, globals_fillColor);
+	if (pText) {
+		int column = left + (width - screen_amigaText(-1, 0, pText, 0)) / 2;
+
+		screen_amigaText(column, top, pText, globals_textColor);
+		plat_fillRect(left, top + 9, width, 1, video_amigaUiColor3);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Open the garage menu over the current car.
+ *
+ * \return	Selected menu event.
+ *
+ * \details	RunScreenSaved(1) from MainLoop (Amiga 48:09ae).
+ *
+ ******************************************************************************/
+int16_t screen_amigaQuit(void) {
+	uint32_t base = amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + 4) & 0xffff;
+
+	plat_copyRect(0, 1, 82, 77, 156, 76);
+	screen_amigaPanel(85, 80, 150, 70, amiga_readU32(SCREEN_DATA, base + 2));
+	for (int item = 1; item <= 5; item++) {
+		screen__amigaButton(base + item * SCREEN_RECORD);
+	}
+	int16_t event = screen_amigaSelect(1);
+	plat_copyRect(1, 0, 82, 77, 156, 76);
+	return event;
 }

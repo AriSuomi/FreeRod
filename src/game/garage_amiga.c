@@ -18,6 +18,10 @@
 #include "game/garage.h"
 
 #include "game/amiga.h"
+#include "game/amigads.h"
+#include "game/calendar.h"
+#include <stdio.h>
+#include <string.h>
 #include "game/cars.h"
 #include "game/exe.h"
 #include "game/globals.h"
@@ -123,16 +127,14 @@ uint16_t garage_amigaPartPrice(
 
 /** ****************************************************************************
  *
- * \brief	Enter the garage and wait for an action.
- *
- * \return	Selected garage event.
+ * \brief	Draw the garage before selecting an action.
  *
  * \details	Entry and stationary car display of ShowGarage (Amiga 45:060c).
  *			The name is the first line of the model's ad. Screen zero
  *			centers it on the sign (FUN_000502ca, Amiga 4:02ca).
  *
  ******************************************************************************/
-int16_t garage_amigaShow(void) {
+void garage_amigaShow(void) {
 	uint16_t car = exe_readU16(STATE_CAR);
 
 	globals_place = 1;
@@ -156,5 +158,148 @@ int16_t garage_amigaShow(void) {
 		screen_amigaText(73 + (193 - width) / 2, 45, pName, globals_textColor);
 	}
 	video_amigaSetPointer(1);
-	return screen_amigaSelect(0);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Display the wall calendar with the current day marked.
+ *
+ * \details	Port of ShowCalendar (Amiga 45:0172), garage case.
+ *
+ ******************************************************************************/
+void garage_amigaCalendar(void) {
+	int day = (int)(globals_gameTime / 3600);
+
+	if (day > 91) {
+		day = 91;
+	}
+
+	int16_t date;
+	int		month = calendar_date((int16_t)day, &date);
+	int		week = (day + 21) / 7 - amiga_readU16(57, 0x432a + month * 2);
+	int		left = amiga_readU16(57, 0x4320) + (day + 21) % 7 * 18;
+	int		top = amiga_readU16(57, 0x4322 + month * 2) + week * 7;
+	int		sheet = lib_indexFromAmigaId(month < 2 ? 321 : 320);
+
+	plat_ImageHandle mark = screen_amigaMasked(lib_indexFromAmigaId(280));
+
+	plat_copyRect(0, 1, 0, 0, 320, 200);
+	plat_drawImage(screen_resourceImage(sheet), 80, 4);
+	plat_drawImage(mark, 80 + left, 4 + top);
+	plat_imageDestroy(mark);
+	screen_amigaWaitKey(250);
+	plat_copyRect(1, 0, 0, 0, 320, 200);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Check the spare parts before opening the tire list.
+ *
+ * \return	True if a spare set is available.
+ *
+ * \details	Tire filter of ListSpareParts (Amiga 45:0fc0).
+ *
+ ******************************************************************************/
+bool garage_amigaHasTires(void) {
+	for (uint16_t part = exe_readU16(STATE_SPARE_PARTS); part;
+		 part = exe_readU16((uint16_t)(part + STATE_PART_NEXT))) {
+		int index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
+		if ((amiga_readU16(57, 0x371a + index * 14) & 7) == 4) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw a fitted part and its condition.
+ *
+ * \param	part			Part record.
+ * \param	slot			Row index before skipping empty slots.
+ * \param	top				Text baseline origin.
+ *
+ * \details	Port of FUN_00050852 (Amiga 4:0852) and
+ *			FormatWearPercent (Amiga 4:080a).
+ *
+ ******************************************************************************/
+static void garage__amigaPart(
+	uint16_t part,
+	int		 slot,
+	int		 top
+) {
+	int			 index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
+	int			 wear = exe_readS16((uint16_t)(part + STATE_PART_KIND));
+	const char * pName = amigads_text(amiga_readU32(57, 0x371c + index * 14));
+	int			 left = 40 + amiga_readU16(57, 0x43d8 + slot * 2);
+
+	if (pName) {
+		screen_amigaText(left, top, pName, globals_textColor);
+	}
+	if (wear != -128) {
+		const char * pText = amigads_text(0x3a107b);
+		const char * pWorn = amigads_text(0x3a1070);
+		char		 line[32];
+
+		if (wear / 100 && pWorn && strlen(pWorn) >= 3) {
+			snprintf(
+				line, sizeof line, "%c%-2d%s", *pWorn, wear / 100, pWorn + 3
+			);
+			pText = line;
+		}
+		if (pText) {
+			screen_amigaText(220, top, pText, globals_textColor);
+		}
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Show the fitted parts, fuel and top speed on the clipboard.
+ *
+ * \param	car				Current car record.
+ *
+ * \details	Port of ShowCarInfo (Amiga 45:1260).
+ *
+ ******************************************************************************/
+void garage_amigaInfo(
+	uint16_t car
+) {
+	static const int offsets[] = {
+		STATE_CAR_ENGINE,
+		STATE_CAR_INTAKE,
+		STATE_CAR_CARBS,
+		STATE_CAR_CARBS + 2,
+		STATE_CAR_CARBS + 4,
+		STATE_CAR_GEARBOX,
+		STATE_CAR_TIRES,
+	};
+	int			 top = 41;
+	int			 speed = cars_isComplete(car, 1) ? cars_amigaMaxSpeed(-1) : 0;
+	int			 gas = exe_readS16((uint16_t)(car + STATE_CAR_FUEL)) / 10;
+	const char * pFuel = amigads_text(amiga_readU32(57, 0x440c));
+	const char * pSpeed = amigads_text(amiga_readU32(57, 0x4424));
+	const char * pMph = amigads_text(0x3a4428);
+	const char * pGallons = amigads_text(0x3a4432);
+	char		 line[48];
+
+	plat_copyRect(0, 1, 37, 27, 246, 116);
+	screen_amigaPanel(40, 30, 240, 110, amiga_readU32(57, 0x43f0));
+	for (int slot = 0; slot < 7; slot++) {
+		uint16_t part = exe_readU16((uint16_t)(car + offsets[slot]));
+		if (part) {
+			garage__amigaPart(part, slot, top);
+			top += 10;
+		}
+	}
+	if (pFuel && pGallons && strlen(pGallons) >= 4) {
+		snprintf(line, sizeof line, "%.5s %2d%s", pFuel, gas, pGallons + 4);
+		screen_amigaText(40, top + 10, line, globals_textColor);
+	}
+	if (pSpeed && pMph && strlen(pMph) >= 4) {
+		snprintf(line, sizeof line, "%.9s %3d%s", pSpeed, speed, pMph + 4);
+		screen_amigaText(40, top + 30, line, globals_textColor);
+	}
+	screen_amigaSelect(6);
+	plat_copyRect(1, 0, 37, 27, 246, 116);
 }

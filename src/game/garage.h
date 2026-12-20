@@ -85,7 +85,15 @@ void garage_listSpares(
 
 /* Amiga mode (garage_amiga.c) */
 
-int16_t garage_amigaShow(void);
+void garage_amigaShow(void);
+
+void garage_amigaCalendar(void);
+
+void garage_amigaInfo(
+	uint16_t car
+);
+
+bool garage_amigaHasTires(void);
 
 uint16_t garage_amigaPartPrice(
 	uint16_t part

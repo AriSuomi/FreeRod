@@ -2527,7 +2527,9 @@ int16_t cars_isComplete(
 	uint16_t intake = cars__partEntry(car, STATE_CAR_INTAKE);
 	int8_t	 setup =
 		(int8_t)*exe_data((uint16_t)(intake + STATE_PARTS_SUBTYPE));
-	int16_t carbs = exe_readS16((uint16_t)(CARS_CARB_COUNTS + setup * 2));
+	int16_t carbs = amiga_active()
+		? (int16_t)amiga_readU16(57, CARS_AMIGA_CARBS + setup * 2)
+		: exe_readS16((uint16_t)(CARS_CARB_COUNTS + setup * 2));
 
 	for (int carb = 0; carb < carbs; carb++) {
 		if (exe_readU16((uint16_t)(car + STATE_CAR_CARBS + carb * 2)) == 0) {

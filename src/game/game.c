@@ -896,25 +896,198 @@ void game_makeAd(
 
 /** ****************************************************************************
  *
+ * \brief	Find the garage warning for the current inventory.
+ *
+ * \param	entry			True before waiting for a garage event.
+ * \return	Message number, or zero when there is room.
+ *
+ * \details	Port of WarnGarageFull (Amiga 48:0008) and the capacity
+ *			checks of ShowGarage (Amiga 45:060c).
+ *
+ ******************************************************************************/
+static int game__amigaFull(
+	bool entry
+) {
+	int parts = exe_readS16(STATE_PART_COUNT);
+
+	if (exe_readS16(STATE_CAR_COUNT) >= GAME_MAX_CARS) {
+		return entry ? 18 : 35;
+	}
+	if (parts < GAME_MANY_PARTS) {
+		return 0;
+	}
+	if (!entry) {
+		return 36;
+	}
+	return parts == GAME_MANY_PARTS ? 19 : 20;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Check whether the requested garage action is available.
+ *
+ * \param	choice			Garage event.
+ * \param	car				Current car record, or zero.
+ * \return	Message number or zero to proceed.
+ *
+ * \details	Message branches of MainLoop (Amiga 48:09ae),
+ *			SellSpareParts (48:0126), OwnedCars (48:0480),
+ *			ApplySticker (45:0d10) and ChangeTires (45:10dc).
+ *
+ ******************************************************************************/
+static int game__amigaWarning(
+	int		 choice,
+	uint16_t car
+) {
+	bool	 stored = exe_readU16(STATE_STORED_CARS) != 0;
+	uint32_t money = exe_readU32(STATE_MONEY);
+
+	switch (choice) {
+		case GAME_CHOICE_PAPER:
+			return game__amigaFull(false);
+
+		case GAME_CHOICE_STREET:
+		case GAME_CHOICE_TANK: {
+			int full = game__amigaFull(false);
+
+			if (full) {
+				return full;
+			}
+			if (!car) {
+				return stored ? 41 : 9;
+			}
+			if (!cars_isComplete(car, 1)) {
+				return 40;
+			}
+			int gas = exe_readS16((uint16_t)(car + STATE_CAR_FUEL));
+
+			if (choice == GAME_CHOICE_STREET) {
+				return gas <= GAME_LOW_GAS ? 37 : 0;
+			}
+			if (gas >= GAME_TANK_FULL) {
+				return 38;
+			}
+			return money ? 0 : 39;
+		}
+
+		case GAME_CHOICE_CARS:
+			return car || stored ? 0 : 9;
+
+		case GAME_CHOICE_SELL_PARTS:
+			return exe_readU16(STATE_SPARE_PARTS) ? 0 : 5;
+
+		case GAME_CHOICE_DRINK:
+			return 3;
+
+		case GAME_CHOICE_TIRES:
+			if (!car) {
+				return 9;
+			}
+			return garage_amigaHasTires() ? 0 : 31;
+
+		case GAME_CHOICE_STICKERS:
+			if (!car) {
+				return 9;
+			}
+			return money < 5 ? 22 : 0;
+
+		case GAME_CHOICE_CAR_INFO:
+		case GAME_CHOICE_PAINT:
+			return car ? 0 : 9;
+
+		default:
+			return 0;
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Enter the Amiga game after the manual question.
  *
  * \return	Zero for a new game or the pending menu action.
  *
- * \details	Start of MainLoop (Amiga 48:09ae). PC_1000_39c0 (Amiga
- * 			48:0000) clears the name and selects New Game. Stop at
- * 			LoadGame or an unported garage action.
+ * \details	Garage dispatch of MainLoop (Amiga 48:09ae). Resume
+ *			screen zero after overlays without repeating the fade.
+ *			Unported destination screens still end the preview.
  *
  ******************************************************************************/
 int16_t game_amigaRun(void) {
 	*exe_data(STATE_PLAYER_NAME) = 0;
 	int16_t result = game__amigaNewGame();
 
-	if (!result) {
-		do {
-			paper_amigaShow();
-		} while (garage_amigaShow() == 1 &&
-				 exe_readS16(STATE_CAR_COUNT) < GAME_MAX_CARS &&
-				 exe_readS16(STATE_PART_COUNT) < GAME_MANY_PARTS);
+	bool revisit = false;
+
+	while (!result) {
+		paper_amigaShow();
+		if (revisit) {
+			globals_gameTime += 300;
+		}
+		garage_amigaShow();
+		revisit = true;
+
+		for (;;) {
+			int		 choice;
+			uint16_t car = exe_readU16(STATE_CAR);
+			int		 warning = game__amigaFull(true);
+
+			if (warning) {
+				int excess = exe_readS16(STATE_PART_COUNT) - 130;
+				screen_amigaMessage(warning, excess);
+			}
+			if (!car && !exe_readU16(STATE_STORED_CARS) &&
+				!exe_readU16(STATE_SPARE_PARTS) &&
+				exe_readU32(STATE_MONEY) < 400) {
+				screen_amigaMessage(21, 0);
+				return 0;
+			}
+			choice = screen_amigaSelect(0);
+			warning = game__amigaWarning(choice, car);
+			if (warning) {
+				screen_amigaMessage(warning, 0);
+				continue;
+			}
+			if (choice == GAME_CHOICE_PAPER) {
+				break;
+			}
+			switch (choice) {
+				case GAME_CHOICE_CALENDAR:
+					garage_amigaCalendar();
+					break;
+
+				case GAME_CHOICE_CAR_INFO:
+					garage_amigaInfo(car);
+					break;
+
+				case GAME_CHOICE_MUSIC:
+					break;
+
+				case GAME_CHOICE_QUIT:
+					result = screen_amigaQuit();
+					if (result == GAME_QUIT_ESCAPE) {
+						result = 0;
+						break;
+					}
+					warning = game__amigaFull(false);
+					if (result == -23 && warning) {
+						screen_amigaMessage(warning, 0);
+						result = 0;
+						break;
+					}
+					if (result != -1) {
+						return result == GAME_QUIT_END ? 0 : result;
+					}
+					*exe_data(STATE_PLAYER_NAME) = 0;
+					result = game__amigaNewGame();
+					revisit = false;
+					break;
+
+				default:
+					return 0;
+			}
+			if (!revisit) {
+				break;
+			}
+		}
 	}
 	return result;
 }

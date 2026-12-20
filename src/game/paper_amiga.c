@@ -47,9 +47,6 @@
 #define PAPER_PARTS		0x40d2
 #define PAPER_RECORDS	0x3714
 #define PAPER_QUESTION	0x20a2
-#define PAPER_SHORT		0x0bf8
-#define PAPER_BOUGHT	0x0c02
-#define PAPER_BUBBLES	0x002a
 #define PAPER_LIMIT		(STATE_MODEL_COUNT + STATE_PARTS_COUNT + 3)
 
 /*******************************************************************************
@@ -261,59 +258,6 @@ static void paper__preview(
 
 /** ****************************************************************************
  *
- * \brief	Show an insufficient funds or purchase message.
- *
- * \param	shortfall		Shortage in dollars, zero for success.
- *
- * \details	Port of single-line ShowBubble (Amiga 2:057c) and
- *			ShowMessage (Amiga 19:03ee).
- *
- ******************************************************************************/
-static void paper__message(
-	int shortfall
-) {
-	int			 entry = shortfall ? PAPER_SHORT : PAPER_BOUGHT;
-	const char * pText = amigads_text(amiga_readU32(PAPER_DATA, entry));
-	int			 bubble = amiga_readU16(PAPER_DATA, entry - 2);
-	int			 base = PAPER_BUBBLES + 18 * bubble;
-	int			 left = amiga_readU16(PAPER_DATA, base + 4);
-	int			 top = amiga_readU16(PAPER_DATA, base + 6);
-	int			 width = amiga_readU16(PAPER_DATA, base + 8);
-	char		 line[80];
-
-	if (!pText) {
-		return;
-	}
-	const char * pDollar = strchr(pText, '$');
-	if (shortfall && pDollar && strlen(pDollar) >= 6) {
-		snprintf(
-			line,
-			sizeof line,
-			"%.*s%d%s",
-			(int)(pDollar - pText + 1),
-			pText,
-			shortfall,
-			pDollar + 6
-		);
-		pText = line;
-	}
-	int				 picture = amiga_readU16(PAPER_DATA, base);
-	plat_ImageHandle sprite = screen_amigaMasked(lib_indexFromAmigaId(picture));
-	plat_drawImage(sprite, left, top);
-	plat_imageDestroy(sprite);
-	video_amigaUiColors(12);
-	left += (width - screen_amigaText(-1, 0, pText, 0)) / 2;
-	screen_amigaText(
-		left,
-		top + amiga_readU16(PAPER_DATA, base + 14),
-		pText,
-		globals_textColor
-	);
-	screen_amigaMessageWait();
-}
-
-/** ****************************************************************************
- *
  * \brief	Offer the selected item and retain its preview paint.
  *
  * \param	pAd				Selected listing.
@@ -364,7 +308,7 @@ static bool paper__buy(
 	}
 	int money = (int)exe_readU32(STATE_MONEY);
 	if (money < pAd->price) {
-		paper__message(pAd->price - money);
+		screen_amigaMessage(1, pAd->price - money);
 		return false;
 	}
 	exe_writeU32(STATE_MONEY, (uint32_t)(money - pAd->price));
@@ -375,7 +319,7 @@ static bool paper__buy(
 			paint = random_next(13);
 		}
 		*exe_data((uint16_t)(car + STATE_CAR_PAINT)) = (uint8_t)paint;
-		paper__message(0);
+		screen_amigaMessage(2, 0);
 		globals_gameTime += 600;
 		return true;
 	}

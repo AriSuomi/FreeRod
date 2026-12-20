@@ -264,7 +264,24 @@ plat_ImageHandle screen_amigaMasked(
 	int index
 );
 
-void screen_amigaMessageWait(void);
+void screen_amigaWaitKey(
+	int units
+);
+
+void screen_amigaMessage(
+	int number,
+	int amount
+);
+
+void screen_amigaPanel(
+	int		 left,
+	int		 top,
+	int		 width,
+	int		 height,
+	uint32_t label
+);
+
+int16_t screen_amigaQuit(void);
 
 void screen_amigaBankroll(void);
 
