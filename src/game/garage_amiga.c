@@ -464,6 +464,188 @@ void garage_amigaTransmission(
 
 /** ****************************************************************************
  *
+ * \brief	Draw a masked engine part at its bottom anchor.
+ *
+ * \param	picture			Amiga resource number.
+ * \param	left			Screen column.
+ * \param	bottom			First row below the part.
+ *
+ * \details	Static placement from PC_1f38_3a58 (Amiga 00200870).
+ *
+ ******************************************************************************/
+static void garage__hoodPart(
+	int picture,
+	int left,
+	int bottom
+) {
+	int					 index = lib_indexFromAmigaId(picture);
+	const lib_Resource * pPart = lib_get(index);
+
+	if (pPart) {
+		plat_ImageHandle image = screen_amigaMasked(index);
+
+		plat_drawImage(image, left, bottom - pPart->height);
+		plat_imageDestroy(image);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the six possible bolts and the ignition wires.
+ *
+ * \param	car				Active car record.
+ * \param	pPictures		Engine, intake and three carburetors.
+ * \param	layout			Intake subtype.
+ *
+ * \details	Port of PC_1f38_35e4 (Amiga 0020061c), PC_1f38_3697 (002006ba)
+ *			and PC_1f38_3d1c (002009c8), static display only.
+ *
+ ******************************************************************************/
+static void garage__hoodBolts(
+	uint16_t	car,
+	const int * pPictures,
+	int			layout
+) {
+	int engine = (pPictures[0] - 290) * 4;
+
+	int wires = (int8_t)*exe_data((uint16_t)(car + STATE_CAR_UNKNOWN_1F));
+
+	plat_ImageHandle image = screen_amigaMasked(lib_indexFromAmigaId(295));
+
+	for (int bolt = 0; bolt < 6; bolt++) {
+		int offset = bolt < 3 ? STATE_CAR_WEAR + 2 + bolt
+							  : STATE_CAR_CARB_WEAR + (bolt - 3) * 2;
+		int level = *exe_data((uint16_t)(car + offset));
+		int left = 0;
+		int bottom = 0;
+
+		if (!level || level > 3) {
+			continue;
+		}
+		if (!bolt) {
+			left = amiga_readU16(57, 0x3bda + engine);
+			bottom = amiga_readU16(57, 0x3bdc + engine);
+		} else if (bolt < 3) {
+			if (!pPictures[1]) {
+				continue;
+			}
+			bool narrow = pPictures[1] == 333 || pPictures[1] == 334;
+
+			int right = narrow ? 131 : 153;
+
+			left = bolt == 1 ? 74 : right;
+			bottom = 75;
+		} else {
+			int carb = pPictures[bolt - 1] - 326;
+			int spot = amiga_readU16(57, 0x4486 + layout * 6 + (bolt - 3) * 2);
+
+			if (!spot || carb < 0 || carb > 2) {
+				continue;
+			}
+			if (!layout && !engine) {
+				spot = 4;
+			}
+			left = amiga_readU16(57, 0x3bfe + (spot - 4) * 4) +
+				amiga_readU16(57, 0x3c26 + carb * 4);
+			bottom = amiga_readU16(57, 0x3c00 + (spot - 4) * 4) +
+				(int16_t)amiga_readU16(57, 0x3c28 + carb * 4);
+		}
+		int height = amiga_readU16(57, 0x3c38 + level * 12);
+
+		plat_drawImagePart(
+			image, 0, 0, 8, height, left + 24, bottom - height, NULL
+		);
+	}
+	plat_imageDestroy(image);
+	if (wires) {
+		int				 left = amiga_readU16(57, 0x3be6 + engine);
+		int				 top = amiga_readU16(57, 0x3be8 + engine);
+		int				 picture = wires < 0 ? 293 : 294;
+		plat_ImageHandle wire =
+			screen_amigaMasked(lib_indexFromAmigaId(picture));
+
+		plat_drawImage(
+			wire, left - (wires < 0 ? 9 : 12), top - (wires < 0 ? 20 : 22)
+		);
+		plat_imageDestroy(wire);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Inspect the installed engine and return to the garage.
+ *
+ * \param	car				Active car record.
+ *
+ * \details	Opening of PC_1000_81ab (Amiga 0030081a), PC_1f38_3e35
+ *			(00200a8c) and PC_1f38_3f2d (00200b70). Draw directly onto
+ *			the panel until parts can move independently.
+ *
+ ******************************************************************************/
+void garage_amigaHood(
+	uint16_t car
+) {
+	int	 pictures[5] = { 0 };
+	int	 layout = 0;
+	bool small = false;
+
+	for (int slot = 0; slot < 5; slot++) {
+		uint16_t part =
+			exe_readU16((uint16_t)(car + STATE_CAR_ENGINE + slot * 2));
+		if (part) {
+			int index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
+			int flags = amiga_readU16(57, 0x3716 + index * 14);
+			int picture = amiga_readU16(57, 0x3718 + index * 14);
+
+			if (!slot) {
+				small = flags == 0;
+			} else if (slot == 1) {
+				layout = (flags >> 3) & 7;
+			}
+			pictures[slot] = small && picture == 332 ? 333 : picture;
+		}
+	}
+	plat_copyRect(0, 3, 0, 0, 320, 190);
+	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(289)), 24, 0);
+	if (pictures[0]) {
+		int engine = (pictures[0] - 290) * 4;
+
+		garage__hoodPart(
+			pictures[0],
+			24 + amiga_readU16(57, 0x3bce + engine),
+			amiga_readU16(57, 0x3bd0 + engine)
+		);
+		if (pictures[1]) {
+			int first = *amiga_data(57, 0x3c3c + layout, 1);
+
+			garage__hoodPart(pictures[1], 80, 76);
+			if (!layout && !engine) {
+				first = 4;
+			}
+			for (int slot = 2; slot < 5; slot++) {
+
+				if (pictures[slot]) {
+					int at = 0x3bfe + (first + slot - 6) * 4;
+
+					garage__hoodPart(
+						pictures[slot],
+						24 + amiga_readU16(57, at),
+						amiga_readU16(57, at + 2)
+					);
+				}
+			}
+		}
+		garage__hoodBolts(car, pictures, layout);
+	}
+	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(296)), 224, 0);
+	while (screen_amigaSelect(15) != -1) {
+		/* Parts and Tune are pending. */
+	}
+	plat_copyRect(3, 0, 0, 0, 320, 190);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Select and fit a spare set of tires.
  *
  * \param	car				Active car record, zero if absent.
