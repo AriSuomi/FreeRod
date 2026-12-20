@@ -931,8 +931,8 @@ static int game__amigaFull(
  * \return	Message number or zero to proceed.
  *
  * \details	Message branches of MainLoop (Amiga 48:09ae),
- *			SellSpareParts (48:0126), OwnedCars (48:0480),
- *			ApplySticker (45:0d10) and ChangeTires (45:10dc).
+ *			SellSpareParts (48:0126), OwnedCars (48:0480) and
+ *			ApplySticker (45:0d10).
  *
  ******************************************************************************/
 static int game__amigaWarning(
@@ -978,12 +978,6 @@ static int game__amigaWarning(
 
 		case GAME_CHOICE_DRINK:
 			return 3;
-
-		case GAME_CHOICE_TIRES:
-			if (!car) {
-				return 9;
-			}
-			return garage_amigaHasTires() ? 0 : 31;
 
 		case GAME_CHOICE_STICKERS:
 			if (!car) {
@@ -1053,6 +1047,10 @@ int16_t game_amigaRun(void) {
 				case GAME_CHOICE_SELL_PARTS:
 				case GAME_CHOICE_CARS:
 					garage_amigaList(choice == GAME_CHOICE_CARS);
+					break;
+
+				case GAME_CHOICE_TIRES:
+					garage_amigaTires(car);
 					break;
 
 				case GAME_CHOICE_CALENDAR:

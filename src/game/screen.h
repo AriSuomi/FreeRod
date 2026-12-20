@@ -42,6 +42,12 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+typedef enum {
+	SCREEN_AMIGA_SPARES,
+	SCREEN_AMIGA_TIRES,
+	SCREEN_AMIGA_CARS
+} screen_AmigaList;
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -337,7 +343,7 @@ int screen_amigaPrice(
 );
 
 int screen_amigaList(
-	bool			 cars,
+	screen_AmigaList mode,
 	const uint16_t * pItems,
 	int				 count,
 	int *			 pSelected,

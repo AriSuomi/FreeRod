@@ -93,7 +93,9 @@ void garage_amigaInfo(
 	uint16_t car
 );
 
-bool garage_amigaHasTires(void);
+void garage_amigaTires(
+	uint16_t car
+);
 
 uint16_t garage_amigaPartPrice(
 	uint16_t part

@@ -193,22 +193,56 @@ void garage_amigaCalendar(void) {
 
 /** ****************************************************************************
  *
- * \brief	Check the spare parts before opening the tire list.
+ * \brief	Select and fit a spare set of tires.
  *
- * \return	True if a spare set is available.
+ * \param	car				Active car record, zero if absent.
  *
- * \details	Tire filter of ListSpareParts (Amiga 45:0fc0).
+ * \details	Port of ChangeTires (Amiga 45:10dc) and the tire filter
+ *			of ListSpareParts (Amiga 45:0fc0).
  *
  ******************************************************************************/
-bool garage_amigaHasTires(void) {
-	for (uint16_t part = exe_readU16(STATE_SPARE_PARTS); part;
+void garage_amigaTires(
+	uint16_t car
+) {
+	uint16_t items[STATE_PART_MAX];
+	int		 count = 0;
+	int		 selected = 0;
+	char	 title[96];
+
+	if (!car) {
+		screen_amigaMessage(9, 0);
+		return;
+	}
+
+	for (uint16_t part = exe_readU16(STATE_SPARE_PARTS);
+		 part && count < STATE_PART_MAX;
 		 part = exe_readU16((uint16_t)(part + STATE_PART_NEXT))) {
 		int index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
-		if ((amiga_readU16(57, 0x371a + index * 14) & 7) == 4) {
-			return true;
+		int kind = amiga_readU16(57, 0x371a + index * 14) & 7;
+		if (kind == GARAGE_AMIGA_TIRES) {
+			items[count++] = part;
 		}
 	}
-	return false;
+	if (!count) {
+		screen_amigaMessage(31, 0);
+		return;
+	}
+
+	int action = screen_amigaList(
+		SCREEN_AMIGA_TIRES, items, count, &selected, title
+	);
+	if (action != -3) {
+		return;
+	}
+
+	cars_Parts before;
+	cars_amigaReadParts(-1, &before);
+	cars_fitPart(
+		cars_takeSparePart(items[selected]),
+		(uint16_t)(car + STATE_CAR_TIRES)
+	);
+	cars_amigaChangeTires(before.tires);
+	globals_gameTime += 600;
 }
 
 /** ****************************************************************************
@@ -421,7 +455,9 @@ void garage_amigaList(
 		if (selected >= count) {
 			selected = count - 1;
 		}
-		int action = screen_amigaList(cars, items, count, &selected, title);
+		screen_AmigaList mode =
+			cars ? SCREEN_AMIGA_CARS : SCREEN_AMIGA_SPARES;
+		int action = screen_amigaList(mode, items, count, &selected, title);
 		if (action == (cars ? -3 : -4)) {
 			return;
 		}

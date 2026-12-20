@@ -1032,7 +1032,7 @@ static void screen__amigaRow(
  *
  * \brief	Select a row and wait for an action on screen 7 or 9.
  *
- * \param	cars			Use the car list.
+ * \param	mode			Spare sales, tire changes or owned cars.
  * \param	pItems			Record offsets.
  * \param	count			Nonempty list size.
  * \param	pSelected		Current index.
@@ -1044,12 +1044,13 @@ static void screen__amigaRow(
  *
  ******************************************************************************/
 int screen_amigaList(
-	bool			 cars,
+	screen_AmigaList mode,
 	const uint16_t * pItems,
 	int				 count,
 	int *			 pSelected,
 	char *			 pTitle
 ) {
+	bool	 cars = mode == SCREEN_AMIGA_CARS;
 	int		 screen = cars ? 9 : 7;
 	uint32_t base = amiga_readU32(
 						SCREEN_DATA, SCREEN_SCREENS + screen * 4
@@ -1063,7 +1064,8 @@ int screen_amigaList(
 	screen_amigaPanel(1, 40, 30, 240, 89, amiga_readU32(SCREEN_DATA, base + 2));
 	screen_amigaPanel(1, 40, 126, 240, 34, 0);
 	for (uint32_t item = base + 13 * SCREEN_RECORD;; item += SCREEN_RECORD) {
-		bool sell = !cars && item == base + 13 * SCREEN_RECORD;
+		bool sell = mode == SCREEN_AMIGA_SPARES &&
+			item == base + 13 * SCREEN_RECORD;
 		screen__amigaButton(item, sell ? 0x3a1ad9 : 0);
 		if (amiga_readU16(SCREEN_DATA, item) & 2) {
 			break;

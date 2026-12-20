@@ -363,7 +363,7 @@ void cars_freePart(
  *
  * \param	part			DS offset of the part record.
  *
- * \return	Its price, or 100 for parts of kind 0 and subtype 0 (the
+ * \return	Its price, or on PC, 100 for kind 0 and subtype 0 (the
  * 			stock engine block).
  *
  * \details	Port of FUN_1000_3c5a.
@@ -375,7 +375,8 @@ uint16_t cars_partBasePrice(
 	int16_t	 index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
 	uint16_t entry = (uint16_t)(STATE_PARTS + index * 8);
 
-	if (*exe_data((uint16_t)(entry + STATE_PARTS_KIND)) == 0 &&
+	if (!amiga_active() &&
+		*exe_data((uint16_t)(entry + STATE_PARTS_KIND)) == 0 &&
 		*exe_data((uint16_t)(entry + STATE_PARTS_SUBTYPE)) == 0) {
 		return 100;
 	}
@@ -2875,7 +2876,7 @@ static fpu_Real cars__speedTerm(
  *
  * \return	part, no longer in the list (its link is left as it was).
  *
- * \details	Port of FUN_1000_77b7.
+ * \details	Port of FUN_1000_77b7 and TakeSparePart (Amiga 45:108e).
  *
  ******************************************************************************/
 uint16_t cars_takeSparePart(
@@ -2907,7 +2908,8 @@ uint16_t cars_takeSparePart(
  * \param	part			DS offset of the part record (not in a list).
  * \param	slotAt			DS offset of the slot word in the car record.
  *
- * \details	Port of FUN_1000_7741. A part in the slot goes to the spare
+ * \details	Port of FUN_1000_7741 and FitPart (Amiga 45:1052).
+ *			A part in the slot goes to the spare
  * 			parts. The car's price (+0) loses the base price
  * 			(cars_partBasePrice) of the old part and gains the new one's.
  *

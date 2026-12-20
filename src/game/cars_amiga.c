@@ -26,6 +26,7 @@
 #include "game/lib.h"
 #include "game/screen.h"
 #include "game/state.h"
+#include "game/video.h"
 #include "platform/platform.h"
 
 /*******************************************************************************
@@ -50,6 +51,19 @@
 ;	T Y P E S
 ;
 ;-----------------------------------------------------------------------------*/
+
+typedef struct cars__sprite_tag {
+	plat_ImageHandle body;		 /**< Painted body. */
+	plat_ImageHandle blower;	 /**< Optional engine detail. */
+	plat_ImageHandle shadow;	 /**< Ends of the ground shadow. */
+	plat_ImageHandle wheel[3];	 /**< Old, empty hub and replacement. */
+	plat_ImageHandle jack;		 /**< Jack strip. */
+	int				 left;		 /**< Body origin. */
+	int				 width;		 /**< Body width. */
+	int				 height;	 /**< Body height. */
+	int				 tireHeight; /**< Wheel strip height. */
+	const uint8_t *	 pPos;		 /**< Model offsets. */
+} cars__Sprite;
 
 /*******************************************************************************
 ;
@@ -220,19 +234,21 @@ static int16_t cars__amigaWord(
 
 /** ****************************************************************************
  *
- * \brief	Draw a stock car at rest in the garage or a classified preview.
+ * \brief	Prepare the car layers for display or a tire change.
  *
+ * \param	pCar			Sprite handles and geometry.
  * \param	model			Model number or -1 for the current car.
  * \param	bottom			First row below the tires.
  *
- * \details	Stationary paths of DrawCar (Amiga 33:0778),
- *			FUN_00221f10 (Amiga 33:1f10), FUN_00221cd6 (Amiga 33:1cd6)
- *			and FUN_00222012 (Amiga 33:2012).
+ * \return	True when the car and wheel resources exist.
+ *
+ * \details	Port of the stationary setup of DrawCar (Amiga 33:0778).
  *
  ******************************************************************************/
-void cars_amigaDraw(
-	int16_t model,
-	int		bottom
+static bool cars__amigaPrepare(
+	cars__Sprite * pCar,
+	int16_t		   model,
+	int			   bottom
 ) {
 	bool	 current = model < 0;
 	uint16_t car = exe_readU16(STATE_CAR);
@@ -254,7 +270,7 @@ void cars_amigaDraw(
 	const lib_Resource * pTire = lib_get(lib_indexFromAmigaId(wheel));
 
 	if (!pBody || !pTire) {
-		return;
+		return false;
 	}
 	int width = pBody->width;
 	int left = ((20 - (width + 12) / 16) / 2) * 16 + 2;
@@ -265,12 +281,70 @@ void cars_amigaDraw(
 		exe_writeU16(STATE_CAR_TOP, (uint16_t)top);
 		exe_writeU16(STATE_CAR_HEIGHT, (uint16_t)pBody->height);
 	}
+
+	pCar->left = left;
+	pCar->width = width;
+	pCar->height = pBody->height;
+	pCar->tireHeight = pTire->height;
+	pCar->pPos = pPos;
+	pCar->body = screen_amigaMasked(body);
+	pCar->shadow = screen_amigaMasked(lib_indexFromAmigaId(179));
+	pCar->wheel[2] = screen_amigaMasked(lib_indexFromAmigaId(wheel));
+	if (parts.engine == 2 && model != 25) {
+		int patch = STATE_MODEL_PARTS + model * STATE_MODEL_SIZE;
+		int blower = exe_readS16((uint16_t)(patch + STATE_PARTS_BLOWER));
+		pCar->blower = screen_amigaMasked(lib_indexFromAmigaId(blower));
+	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Release the temporary car layers.
+ *
+ * \param	pCar			Car sprites.
+ *
+ ******************************************************************************/
+static void cars__amigaFree(
+	const cars__Sprite * pCar
+) {
+	plat_imageDestroy(pCar->body);
+	plat_imageDestroy(pCar->shadow);
+	plat_imageDestroy(pCar->blower);
+	plat_imageDestroy(pCar->jack);
+	for (int index = 0; index < 3; index++) {
+		plat_imageDestroy(pCar->wheel[index]);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the shadow, wheels, body and optional blower.
+ *
+ * \param	pCar			Car sprites.
+ * \param	bottom			First row below the shadow.
+ * \param	lift			Height above the floor.
+ * \param	pSets			Wheel strip index at each axle.
+ *
+ * \details	Port of FUN_00221f10, FUN_00221cd6 and FUN_00222012
+ *			(Amiga 33:1f10, 1cd6, 2012).
+ *
+ ******************************************************************************/
+static void cars__amigaLayers(
+	const cars__Sprite * pCar,
+	int					 bottom,
+	int					 lift,
+	const int *			 pSets
+) {
+	int left = pCar->left;
+	int top = bottom - pCar->height - lift;
+	int width = pCar->width;
+
 	plat_fillRect(left + 16, bottom - 4, width - 32, 4, 53);
-	plat_ImageHandle shadow = screen_amigaMasked(lib_indexFromAmigaId(179));
-	plat_ImageHandle tires = screen_amigaMasked(lib_indexFromAmigaId(wheel));
 	for (int side = 0; side < 2; side++) {
 		plat_drawImagePart(
-			shadow,
+			pCar->shadow,
 			side * 16,
 			0,
 			16,
@@ -280,27 +354,204 @@ void cars_amigaDraw(
 			NULL
 		);
 		plat_drawImagePart(
-			tires,
+			pCar->wheel[pSets[side]],
 			0,
 			0,
 			32,
-			pTire->height,
-			left + pPos[side],
-			bottom - pTire->height,
+			pCar->tireHeight,
+			left + pCar->pPos[side],
+			bottom - lift - pCar->tireHeight,
 			NULL
 		);
 	}
-	plat_imageDestroy(shadow);
-	plat_imageDestroy(tires);
-	plat_ImageHandle sprite = screen_amigaMasked(body);
-	plat_drawImage(sprite, left, top);
-	plat_imageDestroy(sprite);
-
-	if (parts.engine == 2 && model != 25) {
-		int patch = STATE_MODEL_PARTS + model * STATE_MODEL_SIZE;
-		int blower = exe_readS16((uint16_t)(patch + STATE_PARTS_BLOWER));
-		sprite = screen_amigaMasked(lib_indexFromAmigaId(blower));
-		plat_drawImage(sprite, left + pPos[5], top + pPos[6]);
-		plat_imageDestroy(sprite);
+	plat_drawImage(pCar->body, left, top);
+	if (pCar->blower) {
+		plat_drawImage(
+			pCar->blower, left + pCar->pPos[5], top + pCar->pPos[6]
+		);
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw a stock car at rest in the garage or a classified preview.
+ *
+ * \param	model			Model number or -1 for the current car.
+ * \param	bottom			First row below the tires.
+ *
+ * \details	Stationary paths of DrawCar (Amiga 33:0778),
+ *			FUN_00221f10 (Amiga 33:1f10), FUN_00221cd6 (Amiga 33:1cd6)
+ *			and FUN_00222012 (Amiga 33:2012).
+ *
+ ******************************************************************************/
+void cars_amigaDraw(
+	int16_t model,
+	int		bottom
+) {
+	cars__Sprite car = { 0 };
+	const int	 sets[] = { 2, 2 };
+
+	if (cars__amigaPrepare(&car, model, bottom)) {
+		cars__amigaLayers(&car, bottom, 0, sets);
+		cars__amigaFree(&car);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Lift or lower the car on the jack.
+ *
+ * \param	pCar			Car sprites.
+ * \param	pSets			Fitted wheel strips.
+ * \param	raising			True for the upward movement.
+ *
+ * \details	Port of TireChangeAnimation (Amiga 33:0d84), mover modes
+ *			9 and 10 of ScrollCarFrame (Amiga 0:01e8).
+ *
+ ******************************************************************************/
+static void cars__amigaLift(
+	const cars__Sprite * pCar,
+	const int *			 pSets,
+	bool				 raising
+) {
+	for (int step = 0; step <= 41; step++) {
+		int position = raising ? step : 41 - step;
+		int lift = position > 34 ? position - 34 : 0;
+		int top = lift ? 123 : 157 - position;
+		int frame = lift ? 0 : 32;
+
+		if (lift == 7) {
+			frame = 64;
+		}
+
+		plat_copyRect(1, 0, 0, 73, 320, 117);
+		cars__amigaLayers(pCar, 152, lift, pSets);
+		plat_drawImagePart(pCar->jack, frame, 0, 32, 29, 138, top, NULL);
+		screen_amigaWaitRetraces(1);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Roll one tire out or bring its replacement in.
+ *
+ * \param	pCar			Car sprites.
+ * \param	pSets			Wheel strips at each axle.
+ * \param	side			Index in the model's wheel offsets.
+ * \param	incoming		True to install the new wheel.
+ *
+ * \details	Port of TireChangeAnimation (Amiga 33:0d84), mover modes
+ *			11 through 14 of ScrollCarFrame (Amiga 0:01e8).
+ *
+ ******************************************************************************/
+static void cars__amigaRoll(
+	const cars__Sprite * pCar,
+	int *				 pSets,
+	int					 side,
+	bool				 incoming
+) {
+	int axle = pCar->left + pCar->pPos[side];
+	int steps = 9 + (axle + 33) / 2;
+	int height = pCar->tireHeight;
+
+	pSets[side] = 1;
+	for (int step = 0; step <= steps; step++) {
+		int distance = incoming ? steps - step : step;
+		int roll = distance > 9 ? distance - 9 : 0;
+		int left = axle - roll * 2;
+		int bottom = 145 + (roll ? 9 : distance);
+		int frame = (4 - (roll / 2) % 4) % 4;
+
+		plat_copyRect(1, 0, 0, 73, 320, 117);
+		cars__amigaLayers(pCar, 152, 7, pSets);
+		plat_drawImagePart(pCar->jack, 64, 0, 32, 29, 138, 123, NULL);
+		if (roll) {
+			plat_drawImagePart(
+				pCar->shadow, 0, 0, 32, 4, left, bottom - 4, NULL
+			);
+		}
+		plat_drawImagePart(
+			pCar->wheel[incoming ? 2 : 0],
+			frame * 32,
+			0,
+			32,
+			height,
+			left,
+			bottom - height,
+			NULL
+		);
+		screen_amigaWaitRetraces(1);
+	}
+	if (incoming) {
+		pSets[side] = 2;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Jack up the car, remove both tires and fit the replacements.
+ *
+ * \param	oldTires		Previous subtype.
+ *
+ * \details	Port of TireChangeAnimation (Amiga 33:0d84). Use page one
+ *			for the bare garage and masked layers for the blitter.
+ *
+ ******************************************************************************/
+void cars_amigaChangeTires(
+	int oldTires
+) {
+	cars__Sprite car = { 0 };
+	int			 sets[] = { 0, 0 };
+
+	if (!cars__amigaPrepare(&car, -1, 152)) {
+		return;
+	}
+	int wheel = cars__amigaWord(CARS_AMIGA_WHEELS + oldTires * 2);
+	car.wheel[0] = screen_amigaMasked(lib_indexFromAmigaId(wheel));
+	car.wheel[1] = screen_amigaMasked(lib_indexFromAmigaId(288));
+	car.jack = screen_amigaMasked(lib_indexFromAmigaId(367));
+	video_amigaSetPointer(0);
+	plat_drawImagePart(
+		screen_resourceImage(lib_indexFromAmigaId(366)),
+		0,
+		73,
+		320,
+		117,
+		0,
+		73,
+		NULL
+	);
+	/* The fourth jack cell covers its parked position. */
+	plat_drawImagePart(
+		screen_resourceImage(lib_indexFromAmigaId(367)),
+		96,
+		0,
+		32,
+		29,
+		138,
+		157,
+		NULL
+	);
+	plat_copyRect(0, 1, 0, 73, 320, 117);
+	cars__amigaLift(&car, sets, true);
+	for (int pass = 0; pass < 2; pass++) {
+		for (int side = 0; side < 2; side++) {
+			cars__amigaRoll(&car, sets, side, pass != 0);
+		}
+	}
+	cars__amigaLift(&car, sets, false);
+	plat_copyRect(1, 0, 0, 73, 320, 117);
+	plat_drawImagePart(
+		screen_resourceImage(lib_indexFromAmigaId(366)),
+		138,
+		157,
+		32,
+		29,
+		138,
+		157,
+		NULL
+	);
+	cars__amigaLayers(&car, 152, 0, sets);
+	cars__amigaFree(&car);
+	video_amigaSetPointer(1);
 }

@@ -128,7 +128,7 @@
 
 #define MAIN_EXIT_CODE	5  /**< ExitGame ends the program with exit(5). */
 #define MAIN_KEY_PAUSE	40 /**< Ticks "~" waits in --keys-at. */
-#define MAIN_MAX_CLICKS 16 /**< Test clicks at most. */
+#define MAIN_MAX_CLICKS 32 /**< Test clicks at most. */
 #define MAIN_MAX_MOVES	16 /**< Test joystick moves at most. */
 
 /*******************************************************************************
@@ -930,7 +930,10 @@ static bool main__parseOptions(
 			race_testSpeed = (int16_t)atoi(pArgv[++index]);
 		} else if (strcmp(pOption, "--click-at") == 0) {
 			if (index + 2 >= argc || pOptions->clickCount == MAIN_MAX_CLICKS) {
-				plat_log("--click-at needs TICKS X Y (at most 16)");
+				plat_log(
+					"--click-at needs TICKS X Y (at most %d)",
+					MAIN_MAX_CLICKS
+				);
 				return false;
 			}
 
