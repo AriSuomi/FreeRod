@@ -193,6 +193,277 @@ void garage_amigaCalendar(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Collect spares in inventory order.
+ *
+ * \param	kind			Part kind.
+ * \param	pItems			Space for STATE_PART_MAX offsets.
+ *
+ * \return	Number of matching parts.
+ *
+ * \details	Port of ListSpareParts (Amiga 45:0fc0), kind filter.
+ *
+ ******************************************************************************/
+static int garage__spares(
+	int		   kind,
+	uint16_t * pItems
+) {
+	int count = 0;
+
+	for (uint16_t part = exe_readU16(STATE_SPARE_PARTS);
+		 part && count < STATE_PART_MAX;
+		 part = exe_readU16((uint16_t)(part + STATE_PART_NEXT))) {
+		int index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
+		if ((amiga_readU16(57, 0x371a + index * 14) & 7) == kind) {
+			pItems[count++] = part;
+		}
+	}
+	return count;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Move a masked sprite within the transmission panel.
+ *
+ * \param	image			Masked picture.
+ * \param	width			Sprite width.
+ * \param	height			Sprite height.
+ * \param	left			Screen column.
+ * \param	top				Initial row.
+ * \param	end				Final row.
+ *
+ * \details	Port of SlideSprite (Amiga 00200000).
+ *
+ ******************************************************************************/
+static void garage__slide(
+	plat_ImageHandle image,
+	int				 width,
+	int				 height,
+	int				 left,
+	int				 top,
+	int				 end
+) {
+	plat_copyRect(0, 1, left, 14, width, 134);
+	for (;;) {
+		int skip = top < 14 ? 14 - top : 0;
+		int rows = top + height > 148 ? 148 - top : height;
+
+		plat_copyRect(1, 0, left, 14, width, 134);
+		if (rows > skip) {
+			plat_drawImagePart(
+				image, 0, skip, width, rows - skip, left, top + skip, NULL
+			);
+		}
+		screen_amigaWaitRetraces(1);
+		if (top == end) {
+			break;
+		}
+		if (end - top == 1 || top - end == 1) {
+			top = end;
+		} else {
+			top += end > top ? 2 : -2;
+		}
+	}
+	plat_copyRect(1, 0, left, 14, width, 134);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the transmission or a failed fitting attempt.
+ *
+ * \param	picture			Amiga picture number.
+ * \param	slide			Animate installation.
+ * \param	wrong			Incompatible part.
+ *
+ * \details	Port of DrawTransmission (Amiga 00200356).
+ *
+ ******************************************************************************/
+static void garage__gearbox(
+	int	 picture,
+	bool slide,
+	bool wrong
+) {
+	int					 index = lib_indexFromAmigaId(picture);
+	const lib_Resource * pGear = lib_get(index);
+	plat_ImageHandle	 image = screen_amigaMasked(index);
+	int					 left = (wrong ? 183 : 207) - pGear->width;
+	int					 top = 130 - pGear->height;
+
+	if (slide) {
+		garage__slide(
+			image, pGear->width, pGear->height, left - 8, 148, top
+		);
+	}
+	plat_drawImage(image, left, top);
+	plat_imageDestroy(image);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw or drop one bolt over the bare transmission.
+ *
+ * \param	bolt			Upper or lower bolt.
+ * \param	level			Exposed length index.
+ * \param	move			Animate insertion or removal.
+ *
+ * \details	Port of DrawBolt and DropBolt (Amiga 00200192, 0020029e).
+ *
+ ******************************************************************************/
+static void garage__bolt(
+	int	 bolt,
+	int	 level,
+	bool move
+) {
+	int				 top = amiga_readU16(57, 0x3bbe + bolt * 2) + 10;
+	int				 width = amiga_readU16(57, 0x3bc6 + level * 2);
+	plat_ImageHandle image = screen_amigaMasked(lib_indexFromAmigaId(287));
+
+	if (move) {
+		garage__slide(image, 16, 7, 191, level ? 7 : top, level ? top : 148);
+	}
+	if (level) {
+		int left = 191 + amiga_readU16(57, 0x3bc6) - width;
+		plat_drawImagePart(image, 0, 0, width, 7, left, top, NULL);
+	}
+	plat_imageDestroy(image);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Select a replacement and try it against the engine.
+ *
+ * \param	slot			Transmission slot.
+ * \param	model			Car model.
+ *
+ * \return	Installed picture number or zero on cancellation.
+ *
+ * \details	Part of ChangeTransmission (Amiga 00300024).
+ *
+ ******************************************************************************/
+static int garage__fitGearbox(
+	uint16_t slot,
+	int		 model
+) {
+	uint16_t items[STATE_PART_MAX];
+	int		 count = garage__spares(GARAGE_AMIGA_GEARBOX, items);
+	char	 title[96];
+
+	if (!count) {
+		screen_amigaMessage(24, 0);
+		return 0;
+	}
+	for (;;) {
+		int selected = 0;
+		int action = screen_amigaList(
+			SCREEN_AMIGA_FIT, items, count, &selected, title
+		);
+		if (action != -3) {
+			return 0;
+		}
+		if (exe_readU16(slot)) {
+			screen_amigaMessage(23, 0);
+			return 0;
+		}
+
+		uint16_t part = items[selected];
+		int		 index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
+		int		 picture = amiga_readU16(57, 0x3718 + index * 14);
+		int		 flags = amiga_readU16(57, 0x371a + index * 14);
+
+		if (flags & hotdata_amigaMakeMask(model)) {
+			cars_fitPart(cars_takeSparePart(part), slot);
+			garage__gearbox(picture, true, false);
+			globals_gameTime += 900;
+			return picture;
+		}
+		garage__gearbox(picture, true, true);
+		screen_amigaMessage(25, 0);
+		plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(282)), 32, 10);
+		globals_gameTime += 1200;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Run the transmission panel and its two bolt controls.
+ *
+ * \param	car				Active car offset.
+ *
+ * \details	Port of ChangeTransmission (Amiga 00300024), ShowTransmission
+ *			(002004ac) and ClearTransmissionPanel (0020047c).
+ *
+ ******************************************************************************/
+void garage_amigaTransmission(
+	uint16_t car
+) {
+	uint16_t		 slot = (uint16_t)(car + STATE_CAR_GEARBOX);
+	uint16_t		 part = exe_readU16(slot);
+	int				 model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
+	uint8_t *		 pLevel = exe_data((uint16_t)(car + STATE_CAR_WEAR));
+	bool			 loosen[2] = { pLevel[0] > 1, pLevel[1] > 1 };
+	plat_ImageHandle panel = screen_resourceImage(lib_indexFromAmigaId(282));
+	int				 picture = 0;
+
+	plat_copyRect(0, 3, 0, 0, 320, 190);
+	plat_drawImage(panel, 32, 10);
+	if (part) {
+		int index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
+		picture = amiga_readU16(57, 0x3718 + index * 14);
+		garage__gearbox(picture, false, false);
+		for (int bolt = 0; bolt < 2; bolt++) {
+			garage__bolt(bolt, pLevel[bolt], false);
+		}
+	}
+
+	for (;;) {
+		int action = screen_amigaSelect(13);
+		if (action == -1) {
+			break;
+		}
+		if (action == -2) {
+			int fit = garage__fitGearbox(slot, model);
+			if (fit) {
+				picture = fit;
+				for (int bolt = 1; bolt >= 0; bolt--) {
+					loosen[bolt] = false;
+					pLevel[bolt] = 1;
+					garage__bolt(bolt, 1, true);
+				}
+			}
+			continue;
+		}
+		if (!picture || action < 1 || action > 2) {
+			continue;
+		}
+
+		int bolt = action - 1;
+		if (loosen[bolt]) {
+			if (--pLevel[bolt] < 2) {
+				pLevel[bolt] = 0;
+				loosen[bolt] = false;
+			}
+		} else if (pLevel[bolt] == 3) {
+			loosen[bolt] = true;
+			continue;
+		} else {
+			pLevel[bolt]++;
+		}
+
+		plat_drawImage(panel, 32, 10);
+		garage__gearbox(picture, false, false);
+		garage__bolt(1 - bolt, pLevel[1 - bolt], false);
+		garage__bolt(bolt, pLevel[bolt], pLevel[bolt] < 2);
+		if (!pLevel[0] && !pLevel[1]) {
+			plat_drawImage(panel, 32, 10);
+			globals_gameTime += 900;
+			picture = 0;
+			cars_removePart(slot);
+		}
+	}
+	plat_copyRect(3, 0, 0, 0, 320, 190);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Select and fit a spare set of tires.
  *
  * \param	car				Active car record, zero if absent.
@@ -214,22 +485,14 @@ void garage_amigaTires(
 		return;
 	}
 
-	for (uint16_t part = exe_readU16(STATE_SPARE_PARTS);
-		 part && count < STATE_PART_MAX;
-		 part = exe_readU16((uint16_t)(part + STATE_PART_NEXT))) {
-		int index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
-		int kind = amiga_readU16(57, 0x371a + index * 14) & 7;
-		if (kind == GARAGE_AMIGA_TIRES) {
-			items[count++] = part;
-		}
-	}
+	count = garage__spares(GARAGE_AMIGA_TIRES, items);
 	if (!count) {
 		screen_amigaMessage(31, 0);
 		return;
 	}
 
 	int action = screen_amigaList(
-		SCREEN_AMIGA_TIRES, items, count, &selected, title
+		SCREEN_AMIGA_FIT, items, count, &selected, title
 	);
 	if (action != -3) {
 		return;

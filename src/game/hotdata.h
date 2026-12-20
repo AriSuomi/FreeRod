@@ -17,6 +17,7 @@
 ;-----------------------------------------------------------------------------*/
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /*******************************************************************************
 ;
@@ -45,6 +46,10 @@
 bool hotdata_load(void);
 
 bool hotdata_amigaLoadModels(void);
+
+uint16_t hotdata_amigaMakeMask(
+	int model
+);
 
 const char * hotdata_amigaAd(
 	int	  model,

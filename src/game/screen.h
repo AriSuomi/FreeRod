@@ -44,7 +44,7 @@
 
 typedef enum {
 	SCREEN_AMIGA_SPARES,
-	SCREEN_AMIGA_TIRES,
+	SCREEN_AMIGA_FIT,
 	SCREEN_AMIGA_CARS
 } screen_AmigaList;
 

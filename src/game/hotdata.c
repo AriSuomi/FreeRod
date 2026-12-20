@@ -73,6 +73,7 @@
 ;
 ;-----------------------------------------------------------------------------*/
 static char		hotdata__text[HOTDATA_AMIGA_SPACE];
+static uint16_t hotdata__makes[HOTDATA_AMIGA_COUNT];
 static uint16_t hotdata__starts[HOTDATA_AMIGA_COUNT];
 static uint8_t	hotdata__lines[HOTDATA_AMIGA_COUNT];
 
@@ -247,6 +248,7 @@ bool hotdata_amigaLoadModels(void) {
 
 		pTarget[STATE_MODEL_CLASS] = pModel[2];
 		unsigned bits = (pModel[4] << 8) | pModel[5];
+		hotdata__makes[index] = (uint16_t)(bits & 0xf000);
 		unsigned fitted = ((bits >> 13) << 1) | ((bits & 0xc00) >> 6) |
 			((bits & 0x300) >> 2) | ((bits & 7) << 8) | ((bits & 0xf8) << 8);
 		uint16_t at = (uint16_t)(STATE_MODELS + offset);
@@ -319,4 +321,21 @@ const char * hotdata_amigaAd(
 ) {
 	*pLines = hotdata__lines[model];
 	return hotdata__text + hotdata__starts[model];
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Read the original make mask before repacking the fitted parts.
+ *
+ * \param	model			Car model.
+ *
+ * \return	Bits 12 through 15 for compatibility tests.
+ *
+ * \details	LoadHotData (Amiga 1:01f4), model word at 57:5538.
+ *
+ ******************************************************************************/
+uint16_t hotdata_amigaMakeMask(
+	int model
+) {
+	return hotdata__makes[model];
 }

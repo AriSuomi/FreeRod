@@ -93,6 +93,10 @@ void garage_amigaInfo(
 	uint16_t car
 );
 
+void garage_amigaTransmission(
+	uint16_t car
+);
+
 void garage_amigaTires(
 	uint16_t car
 );

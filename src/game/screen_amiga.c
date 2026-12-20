@@ -339,8 +339,15 @@ static int16_t screen__amigaEvent(
 		}
 		int16_t	 action = (int16_t)amiga_readU16(hunk, offset + 8);
 		bool	 part = screen == 0 && action >= 9 && action <= 13;
-		uint16_t car = part ? exe_readU16(STATE_CAR) : 0;
-		if (part ? car != 0 : (pItem[1] & 1) != 0) {
+		bool	 bolt = screen == 13 && action > 0;
+		uint16_t car = part || bolt ? exe_readU16(STATE_CAR) : 0;
+		bool	 enabled = (pItem[1] & 1) != 0;
+		if (part) {
+			enabled = car != 0;
+		} else if (bolt) {
+			enabled = car && exe_readU16((uint16_t)(car + STATE_CAR_GEARBOX));
+		}
+		if (enabled) {
 			if (key && !(pMessage->code & INPUT_AMIGA_KEY_UP) &&
 				(screen == 6 || pMessage->code == pItem[18] ||
 				 pMessage->code == pItem[19])) {
@@ -1032,7 +1039,7 @@ static void screen__amigaRow(
  *
  * \brief	Select a row and wait for an action on screen 7 or 9.
  *
- * \param	mode			Spare sales, tire changes or owned cars.
+ * \param	mode			Spare sales, part changes or owned cars.
  * \param	pItems			Record offsets.
  * \param	count			Nonempty list size.
  * \param	pSelected		Current index.
