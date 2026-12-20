@@ -16,6 +16,7 @@
 #include "game/screen.h"
 
 #include "game/amiga.h"
+#include "game/hotdata.h"
 #include "game/input.h"
 #include "game/globals.h"
 #include "game/video.h"
@@ -58,7 +59,8 @@
 ;-----------------------------------------------------------------------------*/
 
 static void screen__amigaButton(
-	uint32_t offset
+	uint32_t offset,
+	uint32_t overrideLabel
 );
 
 static plat_ImageHandle screen__amigaPointer(
@@ -385,6 +387,18 @@ static int16_t screen__amigaEvent(
 		return event;
 	}
 
+	if (screen == 7 || screen == 9) {
+		uint32_t row = event > 0 ? (uint32_t)event : 0;
+		if (*pHover != row) {
+			*pHover = row;
+			return 1004;
+		}
+		return 0;
+	}
+	if (screen == 8 || screen == 10 || screen == 11) {
+		return 0;
+	}
+
 	if (label != *pHover) {
 		screen__amigaStatus(label);
 		*pHover = label;
@@ -508,22 +522,22 @@ int16_t screen_amigaSelect(
  * \brief	Draw a framed button with its centered label.
  *
  * \param	offset			Descriptor in hunk 57.
+ * \param	overrideLabel	Alternate text address or zero.
  *
  * \details	Button case of FUN_000502ca (Amiga 4:02ca) and
  * 			DrawFrame (Amiga 7:015c).
  *
  ******************************************************************************/
 static void screen__amigaButton(
-	uint32_t offset
+	uint32_t offset,
+	uint32_t overrideLabel
 ) {
 	uint32_t	 label = amiga_readU32(SCREEN_DATA, offset + 2);
-	const char * pText = (const char *)amiga_data(
-		(int)(label >> 16) - 1, label & 0xffff, 16
-	);
-	int left = amiga_readU16(SCREEN_DATA, offset + 10) + 1;
-	int top = amiga_readU16(SCREEN_DATA, offset + 12) + 1;
-	int width = amiga_readU16(SCREEN_DATA, offset + 14) - left - 1;
-	int height = amiga_readU16(SCREEN_DATA, offset + 16) - top - 1;
+	const char * pText = amigads_text(overrideLabel ? overrideLabel : label);
+	int			 left = amiga_readU16(SCREEN_DATA, offset + 10) + 1;
+	int			 top = amiga_readU16(SCREEN_DATA, offset + 12) + 1;
+	int			 width = amiga_readU16(SCREEN_DATA, offset + 14) - left - 1;
+	int			 height = amiga_readU16(SCREEN_DATA, offset + 16) - top - 1;
 
 	video_amigaUiColors((int16_t)amiga_readU16(SCREEN_DATA, offset + 6));
 	plat_fillRect(left - 3, top - 3, width + 6, height + 6, globals_fillColor);
@@ -531,7 +545,7 @@ static void screen__amigaButton(
 		left - 2, top - 2, width + 4, height + 4, video_amigaUiColor3
 	);
 	plat_fillRect(left - 1, top - 1, width + 2, height + 2, globals_fillColor);
-	if (pText && memchr(pText, 0, 16)) {
+	if (pText) {
 		left += (width - screen_amigaText(-1, 0, pText, 0)) / 2;
 		top += (height - 8) / 2;
 		screen_amigaText(left, top, pText, globals_textColor);
@@ -608,7 +622,7 @@ void screen_amigaBuy(
 	plat_fillRect(35, 98, 250, 44, video_amigaUiColor3);
 	plat_fillRect(36, 99, 248, 42, globals_fillColor);
 	for (int item = car ? 1 : 2; item <= 3; item++) {
-		screen__amigaButton(base + item * SCREEN_RECORD);
+		screen__amigaButton(base + item * SCREEN_RECORD, 0);
 	}
 	video_amigaUiColors(5);
 	for (int line = 0; line < 2; line++) {
@@ -642,18 +656,21 @@ int16_t screen_amigaInput(
 ) {
 	uint32_t field = amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + screen * 4);
 	uint32_t offset = field & 0xffff;
-	int		 left = amiga_readU16(SCREEN_DATA, offset + 10);
-	int		 top = amiga_readU16(SCREEN_DATA, offset + 12);
-	int		 width = limit * 6 + 1;
-	int		 length = (int)strlen(pText);
-	bool	 caret = true;
-	int16_t	 event;
+	if (screen == 10) {
+		offset += 5 * SCREEN_RECORD;
+	}
+	int		left = amiga_readU16(SCREEN_DATA, offset + 10);
+	int		top = amiga_readU16(SCREEN_DATA, offset + 12);
+	int		width = limit * 6 + 1;
+	int		length = (int)strlen(pText);
+	bool	caret = true;
+	int16_t event;
 
-	for (uint32_t item = offset;; item += SCREEN_RECORD) {
+	for (uint32_t item = field & 0xffff;; item += SCREEN_RECORD) {
 		uint16_t flags = amiga_readU16(SCREEN_DATA, item);
 
 		if ((flags & 0xffd8) == 0x10) {
-			screen__amigaButton(item);
+			screen__amigaButton(item, 0);
 		}
 		if (!flags || (flags & 2)) {
 			break;
@@ -691,7 +708,8 @@ int16_t screen_amigaInput(
 			}
 			caret = true;
 		} else if (key >= ' ' && key <= 'Z') {
-			if (length < limit) {
+			if (length < limit &&
+				(screen != 10 || (key >= '0' && key <= '9'))) {
 				pText[length++] = (char)key;
 				pText[length] = 0;
 			}
@@ -730,15 +748,19 @@ void screen_amigaWaitKey(
  * \brief	Show a message over the current screen.
  *
  * \param	number			Message index in hunk 57.
- * \param	amount			Shortfall or excess part count.
+ * \param	amount			Number to insert.
+ * \param	pTitle			Selected item for offers, otherwise NULL.
+ *
+ * \return Button action or zero for a timed message.
  *
  * \details	Port of ShowBubble (Amiga 2:057c), ShowMessage (19:03ee)
  *			and CloseBubble. Format variable fields in a local copy.
  *
  ******************************************************************************/
-void screen_amigaMessage(
-	int number,
-	int amount
+static int screen__amigaBubble(
+	const char * pTitle,
+	int			 number,
+	int			 amount
 ) {
 	int entry = 0x0bec + number * 10;
 	int bubble = amiga_readU16(SCREEN_DATA, entry);
@@ -751,7 +773,7 @@ void screen_amigaMessage(
 	int height = amiga_readU16(SCREEN_DATA, base + 10);
 
 	if (bubble > 2 || lines > 2) {
-		return;
+		return 0;
 	}
 	plat_copyRect(0, 1, left, top, width, height);
 	plat_ImageHandle sprite = screen_amigaMasked(lib_indexFromAmigaId(picture));
@@ -769,9 +791,13 @@ void screen_amigaMessage(
 		if (!pText) {
 			continue;
 		}
-		if (number == 1 || (number == 20 && line == 1)) {
+		if (number == 1 || number == 6 || number == 14 ||
+			(number == 20 && line == 1)) {
 			size_t start = strcspn(pText, "0123456789");
-			size_t field = number == 1 ? 5 : 2;
+			size_t field = number == 1 ? 5 : 4;
+			if (number == 20) {
+				field = 2;
+			}
 
 			if (strlen(pText + start) >= field) {
 				snprintf(
@@ -789,8 +815,31 @@ void screen_amigaMessage(
 		int column = origin + (width - screen_amigaText(-1, 0, pText, 0)) / 2;
 		screen_amigaText(column, row + 9 * line, pText, globals_textColor);
 	}
-	screen_amigaWaitKey(50);
+	int action = 0;
+	if (pTitle) {
+		int		 screen = number == 14 ? 11 : 8;
+		uint32_t buttons = amiga_readU32(
+							   SCREEN_DATA, SCREEN_SCREENS + screen * 4
+						   ) &
+			0xffff;
+
+		plat_copyRect(0, 3, 36, 132, 248, 48);
+		if (screen == 8) {
+			screen_amigaPanel(12, 40, 136, 240, 40, 0);
+			video_amigaUiColors(12);
+			int pos = 43 + (240 - screen_amigaText(-1, 0, pTitle, 0)) / 2;
+			screen_amigaText(pos, 141, pTitle, globals_textColor);
+			buttons += SCREEN_RECORD;
+		}
+		screen__amigaButton(buttons, 0);
+		screen__amigaButton(buttons + SCREEN_RECORD, 0);
+		action = screen_amigaSelect(screen);
+		plat_copyRect(3, 0, 36, 132, 248, 48);
+	} else {
+		screen_amigaWaitKey(50);
+	}
 	plat_copyRect(1, 0, left, top, width, height);
+	return action;
 }
 
 /** ****************************************************************************
@@ -798,6 +847,7 @@ void screen_amigaMessage(
  * \brief	Draw a titled panel with a separator.
  *
  * \param	left			Inside left edge.
+ * \param	colors			UI palette entry.
  * \param	top				Inside top edge.
  * \param	width			Inside width.
  * \param	height			Inside height.
@@ -807,6 +857,7 @@ void screen_amigaMessage(
  *
  ******************************************************************************/
 void screen_amigaPanel(
+	int16_t	 colors,
 	int		 left,
 	int		 top,
 	int		 width,
@@ -815,7 +866,7 @@ void screen_amigaPanel(
 ) {
 	const char * pText = amigads_text(label);
 
-	video_amigaUiColors(1);
+	video_amigaUiColors(colors);
 	plat_fillRect(left - 3, top - 3, width + 6, height + 6, globals_fillColor);
 	plat_fillRect(
 		left - 2, top - 2, width + 4, height + 4, video_amigaUiColor3
@@ -842,11 +893,248 @@ int16_t screen_amigaQuit(void) {
 	uint32_t base = amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + 4) & 0xffff;
 
 	plat_copyRect(0, 1, 82, 77, 156, 76);
-	screen_amigaPanel(85, 80, 150, 70, amiga_readU32(SCREEN_DATA, base + 2));
+	screen_amigaPanel(1, 85, 80, 150, 70, amiga_readU32(SCREEN_DATA, base + 2));
 	for (int item = 1; item <= 5; item++) {
-		screen__amigaButton(base + item * SCREEN_RECORD);
+		screen__amigaButton(base + item * SCREEN_RECORD, 0);
 	}
 	int16_t event = screen_amigaSelect(1);
 	plat_copyRect(1, 0, 82, 77, 156, 76);
 	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Display a timed message.
+ *
+ * \param	number			Message index.
+ * \param	amount			Number to insert.
+ *
+ * \details	ShowMessage (Amiga 19:03ee).
+ *
+ ******************************************************************************/
+void screen_amigaMessage(
+	int number,
+	int amount
+) {
+	screen__amigaBubble(NULL, number, amount);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wait for the buyer or seller to accept.
+ *
+ * \param	pTitle			Selected item.
+ * \param	number			Bubble index.
+ * \param	amount			Price.
+ *
+ * \return	True on acceptance.
+ *
+ * \details	SellSpareParts and AskCounterOffer (Amiga 48:0126, 036a).
+ *
+ ******************************************************************************/
+bool screen_amigaOffer(
+	const char * pTitle,
+	int			 number,
+	int			 amount
+) {
+	return screen__amigaBubble(pTitle, number, amount) == -20;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Read a five-digit asking price.
+ *
+ * \param	pTitle			Car name.
+ * \param	pDigits			Retained input buffer.
+ *
+ * \return	Unsigned word or -1 on cancel.
+ *
+ * \details	PC_1f38_5da7 (Amiga 28:03e8) on screen 10.
+ *
+ ******************************************************************************/
+int screen_amigaPrice(
+	const char * pTitle,
+	char *		 pDigits
+) {
+	uint32_t base = amiga_readU32(
+						SCREEN_DATA, SCREEN_SCREENS + 40
+					) &
+		0xffff;
+	const char * pPrompt = amigads_text(amiga_readU32(
+		SCREEN_DATA, base + 4 * SCREEN_RECORD + 2
+	));
+	screen_amigaPanel(12, 40, 136, 240, 40, 0);
+	video_amigaUiColors(12);
+	int pos = 40 + (240 - screen_amigaText(-1, 0, pTitle, 0)) / 2;
+	screen_amigaText(pos, 139, pTitle, globals_textColor);
+	if (pPrompt) {
+		screen_amigaText(60, 148, pPrompt, globals_textColor);
+	}
+	if (screen_amigaInput(10, pDigits, 5) == -22) {
+		return -1;
+	}
+	int price = 0;
+	for (; *pDigits; pDigits++) {
+		price = price * 10 + (*pDigits - '0');
+	}
+	return (uint16_t)price;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw a row or assemble the selected item caption.
+ *
+ * \param	cars			Use car records.
+ * \param	item			Record offset.
+ * \param	top				Row position.
+ * \param	ink				Text color.
+ * \param	pTitle			Caption buffer or NULL.
+ *
+ * \details	FUN_00050852 and FormatWearPercent (Amiga 4:0852, 080a).
+ *
+ ******************************************************************************/
+static void screen__amigaRow(
+	bool	 cars,
+	uint16_t item,
+	int		 top,
+	uint8_t	 ink,
+	char *	 pTitle
+) {
+	const char * pName;
+	const char * pCondition = NULL;
+	char		 worn[32];
+	if (cars) {
+		int lines;
+		int model = exe_readS16((uint16_t)(item + STATE_CAR_MODEL));
+		pName = hotdata_amigaAd(model, &lines);
+	} else {
+		int index = exe_readS16((uint16_t)(item + STATE_PART_VALUE));
+		int wear = exe_readS16((uint16_t)(item + STATE_PART_KIND));
+		pName = amigads_text(amiga_readU32(57, 0x371c + 14 * index));
+		pCondition = screen_amigaWear(wear, worn);
+	}
+	if (!pName) {
+		pName = "";
+	}
+	if (pTitle) {
+		const char * pGap = pCondition ? "   " : "";
+		const char * pWear = pCondition ? pCondition : "";
+		snprintf(pTitle, 96, "%s%s%s", pName, pGap, pWear);
+	} else {
+		screen_amigaText(40, top, pName, ink);
+		if (pCondition) {
+			screen_amigaText(219, top, pCondition, ink);
+		}
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Select a row and wait for an action on screen 7 or 9.
+ *
+ * \param	cars			Use the car list.
+ * \param	pItems			Record offsets.
+ * \param	count			Nonempty list size.
+ * \param	pSelected		Current index.
+ * \param	pTitle			Selected text buffer.
+ *
+ * \return	Action button event.
+ *
+ * \details	RunList and RunListSaved (Amiga 4:08c4, 0fdc).
+ *
+ ******************************************************************************/
+int screen_amigaList(
+	bool			 cars,
+	const uint16_t * pItems,
+	int				 count,
+	int *			 pSelected,
+	char *			 pTitle
+) {
+	int		 screen = cars ? 9 : 7;
+	uint32_t base = amiga_readU32(
+						SCREEN_DATA, SCREEN_SCREENS + screen * 4
+					) &
+		0xffff;
+	int first = count > 10 ? count - 10 : 0;
+	if (first > *pSelected) {
+		first = *pSelected;
+	}
+	plat_copyRect(0, 2, 32, 24, 272, 144);
+	screen_amigaPanel(1, 40, 30, 240, 89, amiga_readU32(SCREEN_DATA, base + 2));
+	screen_amigaPanel(1, 40, 126, 240, 34, 0);
+	for (uint32_t item = base + 13 * SCREEN_RECORD;; item += SCREEN_RECORD) {
+		bool sell = !cars && item == base + 13 * SCREEN_RECORD;
+		screen__amigaButton(item, sell ? 0x3a1ad9 : 0);
+		if (amiga_readU16(SCREEN_DATA, item) & 2) {
+			break;
+		}
+	}
+	plat_ImageHandle pointer = screen__amigaPointer(2);
+	uint32_t		 hover = 0;
+	int				 event;
+	for (;;) {
+		video_amigaUiColors(1);
+		plat_fillRect(40, 40, 239, 80, globals_fillColor);
+		for (int row = 0; row < 10 && first + row < count; row++) {
+			uint8_t ink = hover == (unsigned)(row + 1)
+				? video_amigaUiColor3
+				: globals_textColor;
+			screen__amigaRow(
+				cars, pItems[first + row], 40 + row * 8, ink, NULL
+			);
+		}
+		screen__amigaRow(cars, pItems[*pSelected], 0, 0, pTitle);
+		plat_fillRect(40, 127, 239, 8, globals_fillColor);
+		int pos = 40 + (239 - screen_amigaText(-1, 0, pTitle, 0)) / 2;
+		screen_amigaText(pos, 127, pTitle, globals_textColor);
+		event = screen__amigaWait(screen, pointer, &hover, NULL);
+		if (event > 0) {
+			if (event <= 10 && first + event <= count) {
+				*pSelected = first + event - 1;
+			}
+		} else if (event >= -10 && event <= -7) {
+			static const int steps[] = { -1, -10, 10, 1 };
+			first += steps[-event - 7];
+			if (first < 0) {
+				first = 0;
+			} else if (first >= count) {
+				first = count - 1;
+			}
+		} else {
+			break;
+		}
+	}
+	input_amigaModifyIdcmp(0);
+	plat_setCursor(0, 0, 0, 0, 0);
+	plat_imageDestroy(pointer);
+	plat_copyRect(2, 0, 32, 24, 272, 144);
+	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Format the condition for lists and the garage clipboard.
+ *
+ * \param	wear			Hundredths of a percent or -128.
+ * \param	pLine			Scratch space for 32 characters.
+ *
+ * \return	Condition text or NULL for a part without wear.
+ *
+ * \details	FormatWearPercent (Amiga 4:080a).
+ *
+ ******************************************************************************/
+const char * screen_amigaWear(
+	int	   wear,
+	char * pLine
+) {
+	if (wear == -128) {
+		return NULL;
+	}
+	const char * pWorn = amigads_text(0x3a1070);
+
+	if (wear / 100 && pWorn && strlen(pWorn) >= 3) {
+		snprintf(pLine, 32, "%c%-2d%s", *pWorn, wear / 100, pWorn + 3);
+		return pLine;
+	}
+	return amigads_text(0x3a107b);
 }

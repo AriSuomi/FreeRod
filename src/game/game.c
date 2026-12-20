@@ -1050,6 +1050,11 @@ int16_t game_amigaRun(void) {
 				break;
 			}
 			switch (choice) {
+				case GAME_CHOICE_SELL_PARTS:
+				case GAME_CHOICE_CARS:
+					garage_amigaList(choice == GAME_CHOICE_CARS);
+					break;
+
 				case GAME_CHOICE_CALENDAR:
 					garage_amigaCalendar();
 					break;

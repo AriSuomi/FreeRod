@@ -274,6 +274,7 @@ void screen_amigaMessage(
 );
 
 void screen_amigaPanel(
+	int16_t	 colors,
 	int		 left,
 	int		 top,
 	int		 width,
@@ -317,6 +318,30 @@ int screen_amigaText(
 
 void screen_amigaWaitRetraces(
 	int16_t count
+);
+
+const char * screen_amigaWear(
+	int	   wear,
+	char * pLine
+);
+
+bool screen_amigaOffer(
+	const char * pTitle,
+	int			 number,
+	int			 amount
+);
+
+int screen_amigaPrice(
+	const char * pTitle,
+	char *		 pDigits
+);
+
+int screen_amigaList(
+	bool			 cars,
+	const uint16_t * pItems,
+	int				 count,
+	int *			 pSelected,
+	char *			 pTitle
 );
 
 #endif // GAME_SCREEN_H_INCLUDED

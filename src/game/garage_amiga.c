@@ -2,7 +2,7 @@
  *
  * \file	garage_amiga.c
  *
- * \brief	Amiga mode: garage display and spare part pricing.
+ * \brief	Amiga mode: garage display, inventory and sales.
  *
  * \details	The Amiga partner of the 8087 code in garage.c
  * 			(docs/amiga.md, A3b).
@@ -236,20 +236,10 @@ static void garage__amigaPart(
 	if (pName) {
 		screen_amigaText(left, top, pName, globals_textColor);
 	}
-	if (wear != -128) {
-		const char * pText = amigads_text(0x3a107b);
-		const char * pWorn = amigads_text(0x3a1070);
-		char		 line[32];
-
-		if (wear / 100 && pWorn && strlen(pWorn) >= 3) {
-			snprintf(
-				line, sizeof line, "%c%-2d%s", *pWorn, wear / 100, pWorn + 3
-			);
-			pText = line;
-		}
-		if (pText) {
-			screen_amigaText(220, top, pText, globals_textColor);
-		}
+	char		 line[32];
+	const char * pCondition = screen_amigaWear(wear, line);
+	if (pCondition) {
+		screen_amigaText(220, top, pCondition, globals_textColor);
 	}
 }
 
@@ -284,7 +274,7 @@ void garage_amigaInfo(
 	char		 line[48];
 
 	plat_copyRect(0, 1, 37, 27, 246, 116);
-	screen_amigaPanel(40, 30, 240, 110, amiga_readU32(57, 0x43f0));
+	screen_amigaPanel(1, 40, 30, 240, 110, amiga_readU32(57, 0x43f0));
 	for (int slot = 0; slot < 7; slot++) {
 		uint16_t part = exe_readU16((uint16_t)(car + offsets[slot]));
 		if (part) {
@@ -302,4 +292,190 @@ void garage_amigaInfo(
 	}
 	screen_amigaSelect(6);
 	plat_copyRect(1, 0, 37, 27, 246, 116);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Reject zero asking prices.
+ *
+ * \param	pName			Car title.
+ * \param	pDigits			Retained asking price.
+ *
+ * \return	Price or -1 on cancel.
+ *
+ * \details	Input loops of OwnedCars (Amiga 48:0480).
+ *
+ ******************************************************************************/
+static int garage__ask(
+	const char * pName,
+	char *		 pDigits
+) {
+	int price;
+	do {
+		price = screen_amigaPrice(pName, pDigits);
+	} while (!price);
+	return price;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Negotiate a car sale in two rounds.
+ *
+ * \param	car				Car record.
+ * \param	pName			Car title.
+ *
+ * \return	Agreed price or zero.
+ *
+ * \details	OwnedCars and AskCounterOffer (Amiga 48:0480, 036a).
+ *
+ ******************************************************************************/
+static int garage__amigaHaggle(
+	uint16_t	 car,
+	const char * pName
+) {
+	char	 digits[6] = { 0 };
+	uint16_t price = exe_readU16((uint16_t)(car + STATE_CAR_PRICE));
+	int		 limit = (int16_t)price * (75 + random_next(20)) / 100;
+	int		 offer = limit;
+	int		 asked = garage__ask(pName, digits);
+
+	if (asked < 0) {
+		return 0;
+	}
+	if (asked > (int16_t)price * 115 / 100) {
+		screen_amigaMessage(10, 0);
+		return 0;
+	}
+	if (asked > price) {
+		screen_amigaMessage(11, 0);
+		asked = garage__ask(pName, digits);
+		if (asked < 0) {
+			return 0;
+		}
+		if (asked > price) {
+			screen_amigaMessage(12, 0);
+			return 0;
+		}
+	}
+	for (int round = 0; round < 2 && asked > offer; round++) {
+		offer = limit * ((round ? 91 : 85) + random_next(5)) / 100;
+		if (offer < asked) {
+			if (offer % 5) {
+				offer -= offer % 5;
+				if (!offer) {
+					offer = 5;
+				}
+			}
+			if (screen_amigaOffer(pName, 14, offer)) {
+				asked = offer;
+			}
+		}
+		if (asked > offer) {
+			asked = garage__ask(pName, digits);
+			if (asked < 0) {
+				return 0;
+			}
+		}
+	}
+	if (offer < (uint16_t)(asked * 9) / 10) {
+		screen_amigaMessage(13, 0);
+		return 0;
+	}
+	screen_amigaMessage((uint16_t)(asked * 2) < price ? 15 : 16, 0);
+	return asked;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Manage spare parts or owned cars, active car first.
+ *
+ * \param	cars			True for screen 9, false for screen 7.
+ *
+ * \details	SellSpareParts and OwnedCars (Amiga 48:0126, 0480).
+ *
+ ******************************************************************************/
+void garage_amigaList(
+	bool cars
+) {
+	uint16_t items[STATE_PART_MAX];
+	int		 selected = 0;
+	uint16_t head = cars ? STATE_STORED_CARS : STATE_SPARE_PARTS;
+	int		 link = cars ? STATE_CAR_NEXT : STATE_PART_NEXT;
+
+	for (;;) {
+		uint16_t active = cars ? exe_readU16(STATE_CAR) : 0;
+		int		 count = 0;
+		char	 title[96];
+
+		if (active) {
+			items[count++] = active;
+		}
+		for (uint16_t item = exe_readU16(head); item && count < STATE_PART_MAX;
+			 item = exe_readU16((uint16_t)(item + link))) {
+			items[count++] = item;
+		}
+		if (!count) {
+			screen_amigaMessage(cars ? 8 : 4, 0);
+			return;
+		}
+		if (selected >= count) {
+			selected = count - 1;
+		}
+		int action = screen_amigaList(cars, items, count, &selected, title);
+		if (action == (cars ? -3 : -4)) {
+			return;
+		}
+
+		uint16_t item = items[selected];
+		uint16_t previous = head;
+		if (selected > (active ? 1 : 0)) {
+			previous = (uint16_t)(items[selected - 1] + link);
+		}
+		uint16_t next = exe_readU16((uint16_t)(item + link));
+		if (cars && action == -1) {
+			if (item == active) {
+				screen_amigaMessage(17, 0);
+				return;
+			}
+			exe_writeU16(previous, next);
+			if (active) {
+				exe_writeU16((uint16_t)(active + link), exe_readU16(head));
+				exe_writeU16(head, active);
+			}
+			exe_writeU16((uint16_t)(item + link), 0);
+			exe_writeU16(STATE_CAR, item);
+			garage_amigaShow();
+			return;
+		}
+
+		int price;
+		if (cars) {
+			plat_copyRect(0, 2, 36, 132, 248, 48);
+			price = garage__amigaHaggle(item, title);
+			plat_copyRect(2, 0, 36, 132, 248, 48);
+			if (!price) {
+				continue;
+			}
+		} else {
+			price = garage_amigaPartPrice(item);
+			if (!screen_amigaOffer(title, price ? 6 : 7, price)) {
+				continue;
+			}
+		}
+		globals_gameTime += cars ? 1200 : 600;
+		exe_writeU32(STATE_MONEY, exe_readU32(STATE_MONEY) + (uint32_t)price);
+		if (item == active) {
+			exe_writeU16(STATE_CAR, 0);
+			cars_destroyCar(item, 0);
+			garage_amigaShow();
+		} else {
+			exe_writeU16(previous, next);
+			if (cars) {
+				cars_destroyCar(item, 0);
+			} else {
+				cars_freePart(item);
+			}
+			screen_amigaBankroll();
+		}
+	}
 }
