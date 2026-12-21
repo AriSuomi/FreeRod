@@ -225,14 +225,14 @@ static int garage__spares(
 
 /** ****************************************************************************
  *
- * \brief	Keep the game draws of the sound that a moving bolt starts.
+ * \brief	Keep the game draws of the sound that a bolt or jack starts.
  *
  * \details	FUN_001900da(1) (Amiga 24:00da) calls FUN_001107bc (Amiga
  *			16:07bc), which draws Random(50) twice for the sample
  *			periods. A9 replaces this with the sound.
  *
  ******************************************************************************/
-static void garage__boltSound(void) {
+void garage_amigaBoltSound(void) {
 	random_next(50);
 	random_next(50);
 }
@@ -485,7 +485,7 @@ void garage_amigaTransmission(
 				for (int bolt = 1; bolt >= 0; bolt--) {
 					loosen[bolt] = false;
 					pLevel[bolt] = 1;
-					garage__boltSound();
+					garage_amigaBoltSound();
 					garage__bolt(bolt, 1, true);
 					random_amigaRuntime();
 				}
@@ -510,7 +510,7 @@ void garage_amigaTransmission(
 		}
 
 		if (pLevel[bolt] < 2) {
-			garage__boltSound();
+			garage_amigaBoltSound();
 		}
 		plat_drawImage(panel, 32, 10);
 		garage__gearbox(picture, false, false);
@@ -1038,7 +1038,7 @@ static void garage__hoodFit(
 		for (int number = bolts - 1; number >= 0; number--) {
 			uint8_t * pLevel = garage__hoodLevel(car, bolt + number);
 
-			garage__boltSound();
+			garage_amigaBoltSound();
 			*pLevel = 1;
 			if (bolt + number >= 3) {
 				pLevel[1] = 1;
@@ -1241,7 +1241,7 @@ void garage_amigaHood(
 				pLevel[1] = *pLevel;
 			}
 			if (*pLevel < 2) {
-				garage__boltSound();
+				garage_amigaBoltSound();
 			}
 			/* PC_1f38_77e1 or BoltSound (Amiga 24:0180, 01ec). */
 			random_amigaRuntime();

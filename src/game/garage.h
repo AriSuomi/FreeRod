@@ -101,6 +101,8 @@ void garage_amigaHood(
 	uint16_t car
 );
 
+void garage_amigaBoltSound(void);
+
 void garage_amigaTires(
 	uint16_t car
 );

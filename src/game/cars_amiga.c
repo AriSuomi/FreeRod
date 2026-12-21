@@ -23,7 +23,9 @@
 
 #include "game/amiga.h"
 #include "game/exe.h"
+#include "game/garage.h"
 #include "game/lib.h"
+#include "game/random.h"
 #include "game/screen.h"
 #include "game/state.h"
 #include "game/video.h"
@@ -420,6 +422,11 @@ static void cars__amigaLift(
 		int top = lift ? 123 : 157 - position;
 		int frame = lift ? 0 : 32;
 
+		/* The jack travels before mode 9 and after mode 10. */
+		if (position == (raising ? 0 : 34)) {
+			garage_amigaBoltSound();
+		}
+
 		if (lift == 7) {
 			frame = 64;
 		}
@@ -539,6 +546,8 @@ void cars_amigaChangeTires(
 			cars__amigaRoll(&car, sets, side, pass != 0);
 		}
 	}
+	/* FUN_0019019e (Amiga 24:019e) picks the warble period. */
+	random_amigaRuntime();
 	cars__amigaLift(&car, sets, false);
 	plat_copyRect(1, 0, 0, 73, 320, 117);
 	plat_drawImagePart(
