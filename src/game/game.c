@@ -1057,6 +1057,10 @@ int16_t game_amigaRun(void) {
 					garage_amigaHood(car);
 					break;
 
+				case GAME_CHOICE_PAINT:
+					garage_amigaPaint(car);
+					break;
+
 				case GAME_CHOICE_TIRES:
 					garage_amigaTires(car);
 					break;

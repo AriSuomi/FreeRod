@@ -1001,6 +1001,30 @@ int16_t screen_amigaQuit(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Draw the buttons of a screen without a panel.
+ *
+ * \param	screen			Descriptor table index.
+ *
+ * \details	Drawing part of OpenScreen (Amiga 4:05bc) for screens whose
+ *			records are all buttons, up to the one with flag bit 1.
+ *
+ ******************************************************************************/
+void screen_amigaButtons(
+	int screen
+) {
+	uint32_t item = amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + screen * 4) &
+		0xffff;
+
+	for (;; item += SCREEN_RECORD) {
+		screen__amigaButton(item, 0);
+		if (amiga_readU16(SCREEN_DATA, item) & 2) {
+			break;
+		}
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Display a timed message.
  *
  * \param	number			Message index.

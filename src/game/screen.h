@@ -290,6 +290,10 @@ void screen_amigaPanel(
 
 int16_t screen_amigaQuit(void);
 
+void screen_amigaButtons(
+	int screen
+);
+
 void screen_amigaBankroll(void);
 
 void screen_amigaHoodBox(

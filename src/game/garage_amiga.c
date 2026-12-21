@@ -49,6 +49,17 @@
 
 #define GARAGE_AMIGA_BAY_RIGHT 214 /**< Right edge of the 00200a8c surface. */
 
+/* PaintCar (Amiga 45:0992). */
+#define GARAGE_AMIGA_PAINT_SCREEN 14  /**< Paint buttons. */
+#define GARAGE_AMIGA_PAINT_LEFT	  148 /**< GetScreenBounds of screen 14. */
+#define GARAGE_AMIGA_PAINT_TOP	  126
+#define GARAGE_AMIGA_PAINT_WIDTH  164
+#define GARAGE_AMIGA_PAINT_HEIGHT 36
+#define GARAGE_AMIGA_PAINT_COLORS 0x42fc /**< Color 31 of each paint. */
+#define GARAGE_AMIGA_PAINT_LAST	  12	 /**< Highest paint offered. */
+#define GARAGE_AMIGA_PAINT_ENTRY  31	 /**< Register showing the choice. */
+#define GARAGE_AMIGA_PAINT_COST	  20	 /**< Dollars. */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -1306,6 +1317,109 @@ void garage_amigaTires(
 	);
 	cars_amigaChangeTires(before.tires);
 	globals_gameTime += 600;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Show a paint in register 31.
+ *
+ * \param	paint			Paint 0..12.
+ *
+ ******************************************************************************/
+static void garage__paintSample(
+	int16_t paint
+) {
+	video_amigaSetColor(
+		GARAGE_AMIGA_PAINT_ENTRY,
+		amiga_readU16(57, (uint32_t)(GARAGE_AMIGA_PAINT_COLORS + paint * 2))
+	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Choose and buy a new paint job.
+ *
+ * \param	car				Active car record, zero if absent.
+ *
+ * \details	Port of PaintCar (Amiga 45:0992). Register 31 previews
+ *			one of 13 paints. Any event other than the color and
+ *			Go ahead buttons cancels, as does Go ahead with less than
+ *			$20 after message 26. The sound of 45:1542 (00110ddc) has
+ *			fixed periods and no draws; A9 adds it. Restoring the door
+ *			rect (57:3d10) changes nothing until stickers are drawn.
+ *
+ ******************************************************************************/
+void garage_amigaPaint(
+	uint16_t car
+) {
+	if (!car) {
+		screen_amigaMessage(9, 0);
+		return;
+	}
+
+	uint8_t * pPaint = exe_data((uint16_t)(car + STATE_CAR_PAINT));
+	int16_t	  paint = (int8_t)*pPaint;
+	int16_t	  event;
+
+	plat_copyRect(
+		0,
+		2,
+		GARAGE_AMIGA_PAINT_LEFT,
+		GARAGE_AMIGA_PAINT_TOP,
+		GARAGE_AMIGA_PAINT_WIDTH,
+		GARAGE_AMIGA_PAINT_HEIGHT
+	);
+	screen_amigaButtons(GARAGE_AMIGA_PAINT_SCREEN);
+
+	for (;;) {
+		garage__paintSample(paint);
+		do {
+			event = screen_amigaSelect(GARAGE_AMIGA_PAINT_SCREEN);
+		} while (event == 0);
+
+		if (event == 1) {
+			paint = paint < 1 ? GARAGE_AMIGA_PAINT_LAST : paint - 1;
+		} else if (event == 2) {
+			paint = paint < GARAGE_AMIGA_PAINT_LAST ? paint + 1 : 0;
+		} else {
+			break;
+		}
+	}
+
+	if (event == 3) {
+		if (exe_readU32(STATE_MONEY) >= GARAGE_AMIGA_PAINT_COST) {
+			video_amigaDelay(18);
+			plat_copyRect(
+				2,
+				0,
+				GARAGE_AMIGA_PAINT_LEFT,
+				GARAGE_AMIGA_PAINT_TOP,
+				GARAGE_AMIGA_PAINT_WIDTH,
+				GARAGE_AMIGA_PAINT_HEIGHT
+			);
+			*exe_data((uint16_t)(car + STATE_CAR_FLAGS)) &= 0xe0;
+			*pPaint = (uint8_t)paint;
+			video_amigaSetCarPaint(paint);
+			globals_gameTime += 1200;
+			exe_writeU32(
+				STATE_MONEY,
+				exe_readU32(STATE_MONEY) - GARAGE_AMIGA_PAINT_COST
+			);
+			screen_amigaBankroll();
+			return;
+		}
+		screen_amigaMessage(26, 0);
+	}
+
+	garage__paintSample((int8_t)*pPaint);
+	plat_copyRect(
+		2,
+		0,
+		GARAGE_AMIGA_PAINT_LEFT,
+		GARAGE_AMIGA_PAINT_TOP,
+		GARAGE_AMIGA_PAINT_WIDTH,
+		GARAGE_AMIGA_PAINT_HEIGHT
+	);
 }
 
 /** ****************************************************************************
