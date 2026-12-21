@@ -65,6 +65,18 @@
 #define GARAGE_AMIGA_PAINT_ENTRY  31	 /**< Register showing the choice. */
 #define GARAGE_AMIGA_PAINT_COST	  20	 /**< Dollars. */
 
+/* ApplySticker (Amiga 45:0d10). */
+#define GARAGE_AMIGA_STICKER_SCREEN 12	/**< Sticker sheet hotspots. */
+#define GARAGE_AMIGA_STICKER_SHEET	281 /**< Picture 0x119. */
+#define GARAGE_AMIGA_STICKER_LEFT	24	/**< Saved and sheet rectangle. */
+#define GARAGE_AMIGA_STICKER_TOP	11
+#define GARAGE_AMIGA_STICKER_WIDTH	264
+#define GARAGE_AMIGA_STICKER_HEIGHT 69
+#define GARAGE_AMIGA_STICKER_EVENT	(-30) /**< Minus the sticker number. */
+#define GARAGE_AMIGA_STICKER_COST	5	  /**< Dollars. */
+#define GARAGE_AMIGA_STICKER_TIME	300	  /**< Clock units. */
+#define GARAGE_AMIGA_STICKER_MASK	0xe0  /**< Body bits kept with it. */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -242,6 +254,77 @@ void garage_amigaModifyBody(
 	garage__removeSound();
 	globals_gameTime += roof ? 4800 : 1200;
 	exe_writeU32(STATE_MONEY, money - price);
+	screen_amigaBankroll();
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Choose a sticker and wipe it onto the car door.
+ *
+ * \param	car				Active car record, zero if absent.
+ *
+ * \details	Port of ApplySticker (Amiga 45:0d10). Sheet 281 covers the
+ *			saved rectangle while screen 12 waits in 3000-unit polls.
+ *			Events -31..-38 (jump table 45:0ddc) select stickers 1..8
+ *			and replace the old one in the low five bits of the PC
+ *			field +0x25 (the Amiga upper nibble of +0x2e). Skip it
+ *			(-22) and other events change nothing. The wipe adds 300
+ *			clock units (the PC 0x222) and costs $5.
+ *
+ ******************************************************************************/
+void garage_amigaSticker(
+	uint16_t car
+) {
+	int16_t event;
+
+	if (!car) {
+		screen_amigaMessage(9, 0);
+		return;
+	}
+	if (exe_readU32(STATE_MONEY) < GARAGE_AMIGA_STICKER_COST) {
+		screen_amigaMessage(22, 0);
+		return;
+	}
+
+	plat_copyRect(
+		0,
+		2,
+		GARAGE_AMIGA_STICKER_LEFT,
+		GARAGE_AMIGA_STICKER_TOP,
+		GARAGE_AMIGA_STICKER_WIDTH,
+		GARAGE_AMIGA_STICKER_HEIGHT
+	);
+	plat_drawImage(
+		screen_resourceImage(lib_indexFromAmigaId(GARAGE_AMIGA_STICKER_SHEET)),
+		GARAGE_AMIGA_STICKER_LEFT,
+		GARAGE_AMIGA_STICKER_TOP
+	);
+	do {
+		event = screen_amigaPoll(GARAGE_AMIGA_STICKER_SCREEN, 3000);
+	} while (!event);
+	screen_amigaPollEnd();
+	plat_copyRect(
+		2,
+		0,
+		GARAGE_AMIGA_STICKER_LEFT,
+		GARAGE_AMIGA_STICKER_TOP,
+		GARAGE_AMIGA_STICKER_WIDTH,
+		GARAGE_AMIGA_STICKER_HEIGHT
+	);
+
+	int16_t sticker = (int16_t)(GARAGE_AMIGA_STICKER_EVENT - event);
+	if (sticker < 1 || sticker > HOTDATA_AMIGA_STICKER_COUNT) {
+		return;
+	}
+
+	uint8_t * pFlags = exe_data((uint16_t)(car + STATE_CAR_FLAGS));
+
+	*pFlags = (uint8_t)((*pFlags & GARAGE_AMIGA_STICKER_MASK) | sticker);
+	cars_amigaWipeSticker(sticker);
+	globals_gameTime += GARAGE_AMIGA_STICKER_TIME;
+	exe_writeU32(
+		STATE_MONEY, exe_readU32(STATE_MONEY) - GARAGE_AMIGA_STICKER_COST
+	);
 	screen_amigaBankroll();
 }
 
@@ -1416,8 +1499,8 @@ static void garage__paintSample(
  *			one of 13 paints. Any event other than the color and
  *			Go ahead buttons cancels, as does Go ahead with less than
  *			$20 after message 26. The sound of 45:1542 (00110ddc) has
- *			fixed periods and no draws; A9 adds it. Restoring the door
- *			rect (57:3d10) changes nothing until stickers are drawn.
+ *			fixed periods and no draws; A9 adds it. Restoring the clean
+ *			door (57:3d10) takes the sticker off the screen.
  *
  ******************************************************************************/
 void garage_amigaPaint(
@@ -1468,6 +1551,7 @@ void garage_amigaPaint(
 				GARAGE_AMIGA_PAINT_WIDTH,
 				GARAGE_AMIGA_PAINT_HEIGHT
 			);
+			cars_amigaCleanDoor();
 			*exe_data((uint16_t)(car + STATE_CAR_FLAGS)) &= 0xe0;
 			*pPaint = (uint8_t)paint;
 			video_amigaSetCarPaint(paint);

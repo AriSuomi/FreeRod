@@ -108,6 +108,10 @@ void garage_amigaModifyBody(
 	uint16_t mod
 );
 
+void garage_amigaSticker(
+	uint16_t car
+);
+
 void garage_amigaPaint(
 	uint16_t car
 );

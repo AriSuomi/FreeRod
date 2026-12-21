@@ -41,6 +41,8 @@
 
 #define SCREEN_BANKROLL		 0x15e8
 #define SCREEN_AD_ROWS		 24
+#define SCREEN_STICKERS		 12	   /**< Sticker sheet hotspots. */
+#define SCREEN_STICKER_EVENT (-30) /**< Minus the sticker number. */
 #define SCREEN_DATA			 57
 #define SCREEN_FONT_BITMAP	 0x1138
 #define SCREEN_FONT_LOCATION 0x12d8
@@ -260,9 +262,13 @@ static plat_ImageHandle screen__amigaPointer(
  *
  * \brief	Center the current hotspot label on the status line.
  *
- * \param	label			Relocated text address, or zero to clear.
+ * \param	label			Relocated text address, a sticker number
+ *							(1..8), or zero to clear.
  *
  * \details	Port of the centered case of ShowStatus (Amiga 2:0088).
+ *			Sticker names live outside the hunks, so the elements of
+ *			screen 12 that AmigaStickerElements (45:0cd6) points at
+ *			them pass the sticker number instead of an address.
  *
  ******************************************************************************/
 static void screen__amigaStatus(
@@ -277,9 +283,11 @@ static void screen__amigaStatus(
 	);
 
 	if (label) {
-		const char * pName = (const char *)amiga_data(
-			(int)(label >> 16) - 1, label & 0xffff, 32
-		);
+		const char * pName = label <= HOTDATA_AMIGA_STICKER_COUNT
+			? hotdata_amigaStickerName((int)label)
+			: (const char *)amiga_data(
+				  (int)(label >> 16) - 1, label & 0xffff, 32
+			  );
 
 		if (pName && memchr(pName, 0, 32)) {
 			int width = screen_amigaText(-1, 0, pName, 0);
@@ -420,6 +428,11 @@ static int16_t screen__amigaEvent(
 			if (pMessage->mouseLeft >= left && pMessage->mouseLeft < right &&
 				pMessage->mouseTop >= top && pMessage->mouseTop < bottom) {
 				label = amiga_readU32(hunk, offset + 2);
+				int sticker = SCREEN_STICKER_EVENT - action;
+				if (screen == SCREEN_STICKERS && sticker >= 1 &&
+					sticker <= HOTDATA_AMIGA_STICKER_COUNT) {
+					label = (uint32_t)sticker;
+				}
 				event = action;
 				if (!key) {
 					break;

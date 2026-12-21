@@ -36,6 +36,8 @@
 
 #define HOTDATA_AMIGA_POS	 844
 #define HOTDATA_AMIGA_BOXES	 1156
+#define HOTDATA_AMIGA_DECALS 1892 /**< Block 9: 8 x 16 bytes (57:54b4). */
+#define HOTDATA_AMIGA_LABELS 48	  /**< First sticker text index. */
 #define HOTDATA_AMIGA_INDEX	 2020
 #define HOTDATA_AMIGA_TEXT	 2132
 #define HOTDATA_AMIGA_SPACE	 2048
@@ -76,6 +78,8 @@ static char		hotdata__text[HOTDATA_AMIGA_SPACE];
 static uint16_t hotdata__makes[HOTDATA_AMIGA_COUNT];
 static uint16_t hotdata__starts[HOTDATA_AMIGA_COUNT];
 static uint8_t	hotdata__lines[HOTDATA_AMIGA_COUNT];
+static int16_t	hotdata__stickers[HOTDATA_AMIGA_STICKER_COUNT][6];
+static uint16_t hotdata__stickerNames[HOTDATA_AMIGA_STICKER_COUNT];
 
 /*******************************************************************************
 ;
@@ -204,9 +208,11 @@ void hotdata_loadHallOfFame(void) {
  * \return	True if all three classes can supply seven distinct cars.
  *
  * \details	Part of LoadHotData (Amiga 1:01f4). Blocks two and three
- * 			start at 57:5534 and 57:56a0. Keep the low three kind bits
- * 			where game_makeAd reads them. Repack the fitted parts for
- *			cars_create and resolve the ad offsets in block eleven.
+ * 			start at 57:5534 and 57:56a0. Block nine holds the sticker
+ * 			rectangles of 57:54b4, block ten their names. Keep the low
+ * 			three kind bits where game_makeAd reads them. Repack the
+ * 			fitted parts for cars_create and resolve the ad offsets in
+ * 			block eleven.
  *
  ******************************************************************************/
 bool hotdata_amigaLoadModels(void) {
@@ -240,6 +246,22 @@ bool hotdata_amigaLoadModels(void) {
 		pFile + HOTDATA_AMIGA_BOXES,
 		HOTDATA_AMIGA_COUNT * 20
 	);
+	for (int sticker = 0; sticker < HOTDATA_AMIGA_STICKER_COUNT; sticker++) {
+		const uint8_t * pRecord = pFile + HOTDATA_AMIGA_DECALS + sticker * 16;
+		const uint8_t * pName = pFile + HOTDATA_AMIGA_INDEX +
+			2 * (HOTDATA_AMIGA_LABELS + sticker);
+		unsigned name = (pName[0] << 8) | pName[1];
+
+		if (name >= size - HOTDATA_AMIGA_TEXT) {
+			plat_freeFile(pFile);
+			return false;
+		}
+		hotdata__stickerNames[sticker] = (uint16_t)name;
+		for (int field = 0; field < 6; field++) {
+			hotdata__stickers[sticker][field] =
+				(int16_t)((pRecord[field * 2] << 8) | pRecord[field * 2 + 1]);
+		}
+	}
 	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
 		const uint8_t * pModel =
 			pFile + HOTDATA_AMIGA_MODELS + index * HOTDATA_AMIGA_SIZE;
@@ -338,4 +360,40 @@ uint16_t hotdata_amigaMakeMask(
 	int model
 ) {
 	return hotdata__makes[model];
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Get the sheet and door rectangle of an Amiga sticker.
+ *
+ * \param	sticker			Sticker number, 1..8.
+ *
+ * \return	Six words: sheet x and y, width, height, door x and y.
+ *
+ * \details	Record at 57:54a4 + 16 * sticker (block nine of SR_data).
+ *
+ ******************************************************************************/
+const int16_t * hotdata_amigaSticker(
+	int sticker
+) {
+	return hotdata__stickers[sticker - 1];
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Get the status line name of an Amiga sticker.
+ *
+ * \param	sticker			Sticker number, 1..8.
+ *
+ * \return	Text such as 'Hot Lips', including the quotes.
+ *
+ * \details	LoadHotData (Amiga 1:01f4) stores the address at
+ *			57:54b0 + 16 * sticker; AmigaStickerElements (45:0cd6)
+ *			makes it the label of event -30 - sticker on screen 12.
+ *
+ ******************************************************************************/
+const char * hotdata_amigaStickerName(
+	int sticker
+) {
+	return hotdata__text + hotdata__stickerNames[sticker - 1];
 }

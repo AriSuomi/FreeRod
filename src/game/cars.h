@@ -252,6 +252,12 @@ void cars_amigaChangeTires(
 	int oldTires
 );
 
+void cars_amigaCleanDoor(void);
+
+void cars_amigaWipeSticker(
+	int16_t sticker
+);
+
 void cars_amigaDraw(
 	int16_t model,
 	int		bottom

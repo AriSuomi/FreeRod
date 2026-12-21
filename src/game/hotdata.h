@@ -25,6 +25,8 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#define HOTDATA_AMIGA_STICKER_COUNT 8 /**< Door stickers, numbered 1..8. */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -54,6 +56,14 @@ uint16_t hotdata_amigaMakeMask(
 const char * hotdata_amigaAd(
 	int	  model,
 	int * pLines
+);
+
+const int16_t * hotdata_amigaSticker(
+	int sticker
+);
+
+const char * hotdata_amigaStickerName(
+	int sticker
 );
 
 void hotdata_loadHallOfFame(void);

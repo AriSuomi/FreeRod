@@ -27,6 +27,7 @@
 #include "game/amiga.h"
 #include "game/exe.h"
 #include "game/garage.h"
+#include "game/hotdata.h"
 #include "game/lib.h"
 #include "game/random.h"
 #include "game/screen.h"
@@ -40,16 +41,22 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define CARS_AMIGA_WHEELS	  0x4318
-#define CARS_AMIGA_HUNK		  57	 /**< The data hunk (A4 - 0x8000). */
-#define CARS_AMIGA_STOCK_WEAR 0x3980 /**< A4-0x4680: model's engine wear. */
-#define CARS_AMIGA_CARBS	  0x459a /**< A4-0x3a66: carbs and manifold. */
-#define CARS_AMIGA_ENGINE	  0x45b8 /**< A4-0x3a48: by engine. */
-#define CARS_AMIGA_GEARBOX	  0x45be /**< A4-0x3a42: by transmission. */
-#define CARS_AMIGA_WEIGHT	  0x45da /**< A4-0x3a26: by weight class. */
-#define CARS_AMIGA_ROW		  10	 /**< Bytes of a row of the carbs. */
-#define CARS_AMIGA_WORN_OUT	  10000	 /**< Engine wear that leaves nothing. */
-#define CARS_AMIGA_TOP_SPEED  130	 /**< The fastest a car goes (mph). */
+#define CARS_AMIGA_WHEELS		0x4318
+#define CARS_AMIGA_HUNK			57	   /**< The data hunk (A4 - 0x8000). */
+#define CARS_AMIGA_STOCK_WEAR	0x3980 /**< A4-0x4680: model's engine wear. */
+#define CARS_AMIGA_CARBS		0x459a /**< A4-0x3a66: carbs and manifold. */
+#define CARS_AMIGA_ENGINE		0x45b8 /**< A4-0x3a48: by engine. */
+#define CARS_AMIGA_GEARBOX		0x45be /**< A4-0x3a42: by transmission. */
+#define CARS_AMIGA_WEIGHT		0x45da /**< A4-0x3a26: by weight class. */
+#define CARS_AMIGA_ROW			10	   /**< Bytes of a row of the carbs. */
+#define CARS_AMIGA_WORN_OUT		10000  /**< Engine wear that leaves nothing. */
+#define CARS_AMIGA_TOP_SPEED	130	   /**< The fastest a car goes (mph). */
+#define CARS_AMIGA_SHEET		281	   /**< Sticker sheet picture (0x119). */
+#define CARS_AMIGA_HAND			315	   /**< Wiping hand picture (0x13b). */
+#define CARS_AMIGA_DOOR_WIDTH	64	   /**< Door surface 57:3d10. */
+#define CARS_AMIGA_DOOR_HEIGHT	25
+#define CARS_AMIGA_WIPE_STEP	8	 /**< Columns per wipe step. */
+#define CARS_AMIGA_STICKER_BITS 0x1f /**< Sticker in the high byte of +0x24. */
 
 /*******************************************************************************
 ;
@@ -285,6 +292,68 @@ static void cars__amigaPatch(
 
 /** ****************************************************************************
  *
+ * \brief	Put a sticker into decoded pixels, keeping them under color 0.
+ *
+ * \param	pPixels			Decoded body or door.
+ * \param	width			Pixels per row.
+ * \param	height			Rows.
+ * \param	sticker			Sticker number, 1..8.
+ * \param	left			Door column in the pixels.
+ * \param	top				Door row in the pixels.
+ *
+ * \details	The PC_1f38_af50 (Amiga 4:0416) masked blit of the sticker
+ *			cases of FUN_00221cd6 (Amiga 33:1cd6) and ApplySticker
+ *			(Amiga 45:0d10). The record at 57:54a4 + 16 * sticker
+ *			gives the sheet rectangle of picture 281 and the place on
+ *			the door.
+ *
+ ******************************************************************************/
+static void cars__amigaSticker(
+	uint8_t * pPixels,
+	int		  width,
+	int		  height,
+	int		  sticker,
+	int		  left,
+	int		  top
+) {
+	int					 index = lib_indexFromAmigaId(CARS_AMIGA_SHEET);
+	const lib_Resource * pSheet = lib_get(index);
+	const int16_t *		 pRect = hotdata_amigaSticker(sticker);
+
+	if (!pSheet) {
+		return;
+	}
+	uint8_t * pData = malloc((size_t)pSheet->width * pSheet->height);
+	if (pData && lib_decodePixels(index, pData)) {
+		left += pRect[4];
+		top += pRect[5];
+		for (int row = 0; row < pRect[3]; row++) {
+			int fromRow = pRect[1] + row;
+
+			if (fromRow < 0 || fromRow >= pSheet->height || top + row < 0 ||
+				top + row >= height) {
+				continue;
+			}
+			for (int column = 0; column < pRect[2]; column++) {
+				int from = pRect[0] + column;
+				int to = left + column;
+
+				if (from < 0 || from >= pSheet->width || to < 0 ||
+					to >= width) {
+					continue;
+				}
+				uint8_t pixel = pData[fromRow * pSheet->width + from];
+				if (pixel) {
+					pPixels[(top + row) * width + to] = pixel;
+				}
+			}
+		}
+	}
+	free(pData);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Build the modified body before masking color zero.
  *
  * \param	index			Body resource.
@@ -293,7 +362,9 @@ static void cars__amigaPatch(
  *
  * \return	Temporary masked image.
  *
- * \details	Body layers of FUN_00221cd6 (Amiga 33:1cd6).
+ * \details	Body layers of FUN_00221cd6 (Amiga 33:1cd6): the sticker
+ *			(Amiga byte +0x2e, bits 4..7), then the rear, front and
+ *			roof patches.
  *
  ******************************************************************************/
 static plat_ImageHandle cars__amigaBody(
@@ -305,13 +376,28 @@ static plat_ImageHandle cars__amigaBody(
 
 	int				 at = STATE_MODEL_PARTS + pParts->model * STATE_MODEL_SIZE;
 	uint16_t		 mods = pParts->mods;
+	int				 sticker = (mods >> 8) & CARS_AMIGA_STICKER_BITS;
 	plat_ImageHandle image = 0;
 
-	if (!(mods & (CARS_MOD_REAR | CARS_MOD_FRONT | CARS_MOD_ROOF))) {
+	if (sticker > HOTDATA_AMIGA_STICKER_COUNT) {
+		sticker = 0;
+	}
+	if (!sticker &&
+		!(mods & (CARS_MOD_REAR | CARS_MOD_FRONT | CARS_MOD_ROOF))) {
 		return screen_amigaMasked(index);
 	}
 	uint8_t * pPixels = malloc((size_t)pBody->width * pBody->height);
 	if (pPixels && lib_decodePixels(index, pPixels)) {
+		if (sticker) {
+			cars__amigaSticker(
+				pPixels,
+				pBody->width,
+				pBody->height,
+				sticker,
+				pPos[10],
+				pPos[11]
+			);
+		}
 		if (mods & CARS_MOD_REAR) {
 			cars__amigaPatch(pPixels, pBody, at + STATE_PARTS_REAR, 0, pPos[7]);
 		}
@@ -661,4 +747,157 @@ void cars_amigaChangeTires(
 	cars__amigaLayers(&car, 152, 0, sets);
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Build the door of the current car with an optional sticker.
+ *
+ * \param	sticker			Sticker number (1..8), or 0 for the clean door.
+ * \param	pLeft			Receives the screen column of the door.
+ * \param	pTop			Receives the screen row of the door.
+ *
+ * \return	Opaque 64 x 25 image, or zero.
+ *
+ * \details	PC_1f38_8866 (Amiga 33:0000) copies the door 57:3d10 from
+ *			the plain body at the model offsets +10 and +11 as the car
+ *			drives into the garage, and DrawCar (33:0778) adds the car
+ *			origin to 57:1574 and 57:1576. The port draws the parked
+ *			car and takes the door from the decoded body instead.
+ *			Columns past the body stay color 0.
+ *
+ ******************************************************************************/
+static plat_ImageHandle cars__amigaDoor(
+	int16_t sticker,
+	int *	pLeft,
+	int *	pTop
+) {
+	uint16_t car = exe_readU16(STATE_CAR);
+	int		 model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
+	int		 at = STATE_MODELS + model * STATE_MODEL_SIZE;
+	int		 index =
+		lib_indexFromAmigaId(exe_readU16((uint16_t)(at + STATE_MODEL_BODY)));
+	const uint8_t * pPos =
+		exe_data((uint16_t)(STATE_MODEL_OFFSETS + 12 * model));
+	const lib_Resource * pBody = lib_get(index);
+	plat_ImageHandle	 image = 0;
+
+	*pLeft = exe_readS16(STATE_CAR_LEFT) + pPos[10];
+	*pTop = exe_readS16(STATE_CAR_TOP) + pPos[11];
+	if (!pBody) {
+		return 0;
+	}
+	uint8_t * pPixels = malloc((size_t)pBody->width * pBody->height);
+	uint8_t * pDoor = calloc(CARS_AMIGA_DOOR_WIDTH, CARS_AMIGA_DOOR_HEIGHT);
+	if (pPixels && pDoor && lib_decodePixels(index, pPixels)) {
+		for (int row = 0; row < CARS_AMIGA_DOOR_HEIGHT; row++) {
+			int width = pBody->width - pPos[10];
+
+			if (pPos[11] + row >= pBody->height || width <= 0) {
+				break;
+			}
+			if (width > CARS_AMIGA_DOOR_WIDTH) {
+				width = CARS_AMIGA_DOOR_WIDTH;
+			}
+			memcpy(
+				pDoor + row * CARS_AMIGA_DOOR_WIDTH,
+				pPixels + (pPos[11] + row) * pBody->width + pPos[10],
+				(size_t)width
+			);
+		}
+		if (sticker > 0 && sticker <= HOTDATA_AMIGA_STICKER_COUNT) {
+			cars__amigaSticker(
+				pDoor,
+				CARS_AMIGA_DOOR_WIDTH,
+				CARS_AMIGA_DOOR_HEIGHT,
+				sticker,
+				0,
+				0
+			);
+		}
+		image = plat_imageCreate(
+			NULL, CARS_AMIGA_DOOR_WIDTH, CARS_AMIGA_DOOR_HEIGHT, pDoor, false
+		);
+	}
+	free(pDoor);
+	free(pPixels);
+
+	return image;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Put back the clean door of the current car.
+ *
+ * \details	RestoreRectToDisplay of 57:3d10 at 57:1574 in PaintCar
+ *			(Amiga 45:0992), which takes the sticker off the screen.
+ *
+ ******************************************************************************/
+void cars_amigaCleanDoor(void) {
+	int				 left;
+	int				 top;
+	plat_ImageHandle door = cars__amigaDoor(0, &left, &top);
+
+	if (door) {
+		plat_drawImage(door, left, top);
+		plat_imageDestroy(door);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wipe a sticker onto the door of the current car.
+ *
+ * \param	sticker			Sticker number, 1..8.
+ *
+ * \details	Sticker case of ApplySticker (Amiga 45:0e02..0fac). The
+ *			door with the sticker is uncovered 8 columns at a time with
+ *			the first 8 columns of hand 315 over the newest ones,
+ *			showing each step after WaitRetraces(2). The last step has
+ *			no hand. StickerSound (Amiga 00190098) and its stop are
+ *			fixed sounds without random draws (A9).
+ *
+ ******************************************************************************/
+void cars_amigaWipeSticker(
+	int16_t sticker
+) {
+	int				 left;
+	int				 top;
+	plat_ImageHandle door = cars__amigaDoor(sticker, &left, &top);
+	plat_ImageHandle hand =
+		screen_amigaMasked(lib_indexFromAmigaId(CARS_AMIGA_HAND));
+
+	if (!door) {
+		plat_imageDestroy(hand);
+		return;
+	}
+	for (int column = 0; column < CARS_AMIGA_DOOR_WIDTH;
+		 column += CARS_AMIGA_WIPE_STEP) {
+		screen_amigaWaitRetraces(2);
+		plat_drawImagePart(
+			door,
+			0,
+			0,
+			column + CARS_AMIGA_WIPE_STEP,
+			CARS_AMIGA_DOOR_HEIGHT,
+			left,
+			top,
+			NULL
+		);
+		if (hand && column < CARS_AMIGA_DOOR_WIDTH - CARS_AMIGA_WIPE_STEP) {
+			plat_drawImagePart(
+				hand,
+				0,
+				0,
+				CARS_AMIGA_WIPE_STEP,
+				CARS_AMIGA_DOOR_HEIGHT,
+				left + column,
+				top,
+				NULL
+			);
+		}
+	}
+	plat_drawImage(door, left, top);
+	plat_imageDestroy(door);
+	plat_imageDestroy(hand);
 }
