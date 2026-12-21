@@ -26,6 +26,7 @@
 #include "game/exe.h"
 #include "game/globals.h"
 #include "game/hotdata.h"
+#include "game/input.h"
 #include "game/lib.h"
 #include "game/screen.h"
 #include "game/video.h"
@@ -39,12 +40,14 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define GARAGE_AMIGA_WORN_OUT 10000 /**< Wear that leaves nothing. */
-#define GARAGE_AMIGA_ENGINE	  0		/**< Kinds of parts. */
-#define GARAGE_AMIGA_GEARBOX  1
-#define GARAGE_AMIGA_CARB	  2
-#define GARAGE_AMIGA_INTAKE	  3
-#define GARAGE_AMIGA_TIRES	  4
+#define GARAGE_AMIGA_WORN_OUT  10000 /**< Wear that leaves nothing. */
+#define GARAGE_AMIGA_ENGINE	   0	 /**< Kinds of parts. */
+#define GARAGE_AMIGA_GEARBOX   1
+#define GARAGE_AMIGA_CARB	   2
+#define GARAGE_AMIGA_INTAKE	   3
+#define GARAGE_AMIGA_TIRES	   4
+
+#define GARAGE_AMIGA_BAY_RIGHT 214 /**< Right edge of the 00200a8c surface. */
 
 /*******************************************************************************
 ;
@@ -222,6 +225,53 @@ static int garage__spares(
 
 /** ****************************************************************************
  *
+ * \brief	Keep the game draws of the sound that a moving bolt starts.
+ *
+ * \details	FUN_001900da(1) (Amiga 24:00da) calls FUN_001107bc (Amiga
+ *			16:07bc), which draws Random(50) twice for the sample
+ *			periods. A9 replaces this with the sound.
+ *
+ ******************************************************************************/
+static void garage__boltSound(void) {
+	random_next(50);
+	random_next(50);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Keep the game draws of the sound of a sliding part.
+ *
+ * \details	PC_1f38_76da(1) (Amiga 24:00c2) calls FUN_0011064c (Amiga
+ *			16:064c): Random(100) and Random(200), and two more while
+ *			no music plays (57:6552 clear). A9 replaces this with the
+ *			sound.
+ *
+ ******************************************************************************/
+static void garage__trackSound(void) {
+	random_next(100);
+	random_next(200);
+	if (!input_amigaMusicOn()) {
+		random_next(100);
+		random_next(200);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Keep the game draws of the sound of a removed part.
+ *
+ * \details	FUN_001900a4 (Amiga 24:00a4) calls FUN_00110d30 (Amiga
+ *			16:0d30), which draws Random(100) twice. A9 replaces this
+ *			with the sound.
+ *
+ ******************************************************************************/
+static void garage__removeSound(void) {
+	random_next(100);
+	random_next(100);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Move a masked sprite within the panel.
  *
  * \param	image			Masked picture.
@@ -377,7 +427,10 @@ static int garage__fitGearbox(
 
 		if (flags & hotdata_amigaMakeMask(model)) {
 			cars_fitPart(cars_takeSparePart(part), slot);
+			garage__trackSound();
 			garage__gearbox(picture, true, false);
+			/* PC_1f38_7817 (Amiga 24:01bc) uses the runtime generator. */
+			random_amigaRuntime();
 			globals_gameTime += 900;
 			return picture;
 		}
@@ -432,7 +485,9 @@ void garage_amigaTransmission(
 				for (int bolt = 1; bolt >= 0; bolt--) {
 					loosen[bolt] = false;
 					pLevel[bolt] = 1;
+					garage__boltSound();
 					garage__bolt(bolt, 1, true);
+					random_amigaRuntime();
 				}
 			}
 			continue;
@@ -454,15 +509,21 @@ void garage_amigaTransmission(
 			pLevel[bolt]++;
 		}
 
+		if (pLevel[bolt] < 2) {
+			garage__boltSound();
+		}
 		plat_drawImage(panel, 32, 10);
 		garage__gearbox(picture, false, false);
 		garage__bolt(1 - bolt, pLevel[1 - bolt], false);
 		garage__bolt(bolt, pLevel[bolt], pLevel[bolt] < 2);
+		/* PC_1f38_77e1 or BoltSound (Amiga 24:0180, 01ec). */
+		random_amigaRuntime();
 		if (!pLevel[0] && !pLevel[1]) {
 			plat_drawImage(panel, 32, 10);
 			globals_gameTime += 900;
 			picture = 0;
 			cars_removePart(slot);
+			garage__removeSound();
 		}
 	}
 	plat_copyRect(3, 0, 0, 0, 320, 190);
@@ -707,15 +768,387 @@ static void garage__hoodRemove(
 		garage__hoodBay(pPictures, layout);
 		garage__hoodBolts(car, pPictures, layout, -1);
 		pCar[STATE_CAR_UNKNOWN_20] = (uint8_t)(random_next(13) - 8);
-
-		/* Preserve the two sound draws in FUN_00110d30 until A9. */
-		random_next(100);
-		random_next(100);
+		garage__removeSound();
 		if (!slot) {
 			return;
 		}
 		slot = slot == 1 ? 0 : 1;
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Find the bottom anchor of a part's spot in the bay.
+ *
+ * \param	spot			0 engine, 1 intake, 4..13 carburetors.
+ * \param	engine			Engine picture.
+ * \param	pLeft			Bay column of the part.
+ * \param	pBottom			Screen row below the part.
+ *
+ * \details	Port of PC_1f38_3589 (Amiga 002005c4) and the position
+ *			part of PC_1f38_351c (00200556).
+ *
+ ******************************************************************************/
+static void garage__hoodSpot(
+	int	  spot,
+	int	  engine,
+	int * pLeft,
+	int * pBottom
+) {
+	int at = 0x3bfe + (spot - 4) * 4;
+
+	if (spot == 0) {
+		at = 0x3bce + (engine - 290) * 4;
+	} else if (spot == 1) {
+		*pLeft = 56;
+		*pBottom = 76;
+		return;
+	}
+	*pLeft = amiga_readU16(57, at);
+	*pBottom = amiga_readU16(57, at + 2);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Slide a part into the bay or show it raised.
+ *
+ * \param	picture			Amiga resource number.
+ * \param	left			Bay column from garage__hoodSpot.
+ * \param	bottom			Screen row below the fitted part.
+ * \param	raised			Part that does not fit, 20 rows higher.
+ *
+ * \details	Port of PC_1f38_3a58 (Amiga 00200870). A fitted part also
+ *			goes into the clean bay on page 2. 57:3bbc stays set, so
+ *			the part always slides in from above row 4.
+ *
+ ******************************************************************************/
+static void garage__hoodSlide(
+	int	 picture,
+	int	 left,
+	int	 bottom,
+	bool raised
+) {
+	int					 index = lib_indexFromAmigaId(picture);
+	const lib_Resource * pPart = lib_get(index);
+
+	if (!pPart) {
+		return;
+	}
+
+	plat_ImageHandle image = screen_amigaMasked(index);
+	int				 top = bottom - pPart->height;
+
+	if (raised) {
+		top -= 20;
+	} else {
+		plat_selectPage(2);
+		plat_drawImage(image, left + 24, top);
+		plat_selectPage(0);
+	}
+	garage__slide(
+		image,
+		pPart->width,
+		pPart->height,
+		left + 24,
+		4 - pPart->height,
+		top,
+		4,
+		185
+	);
+	plat_imageDestroy(image);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Fit the next engine part from the spares.
+ *
+ * \param	car				Active car record.
+ * \param	pPictures		Engine, intake and three carburetors.
+ * \param	pLayout			Intake subtype.
+ * \param	pSmall			Engine 290 shows intake 332 as 333.
+ * \param	pLoosen			Bolt directions.
+ *
+ * \details	Action -2 of PC_1000_81ab (Amiga 0030081a). The fitted
+ *			count picks the kind (57:447a) and the bolts (57:446e).
+ *			The intake sets the capacity (57:4464 + 2). Rejected
+ *			parts still cost time and return to the list.
+ *			Carburetors fit every make, so the stale subtype that a
+ *			rejected make would leave in the original is unreachable.
+ *
+ ******************************************************************************/
+static void garage__hoodFit(
+	uint16_t car,
+	int *	 pPictures,
+	int *	 pLayout,
+	bool *	 pSmall,
+	bool *	 pLoosen
+) {
+	uint8_t * pCar = exe_data(car);
+	uint16_t  items[STATE_PART_MAX];
+	char	  title[96];
+	int		  count = 0;
+	int		  capacity = 5;
+
+	for (int slot = 0; slot < 5; slot++) {
+		count += pPictures[slot] != 0;
+	}
+
+	int kind = amiga_readU16(57, 0x447a + count * 2);
+	int total = garage__spares(kind, items);
+
+	if (!total) {
+		if (kind == GARAGE_AMIGA_ENGINE) {
+			screen_amigaMessage(28, 0);
+		} else if (kind == GARAGE_AMIGA_INTAKE) {
+			screen_amigaMessage(29, 0);
+		} else if (kind == GARAGE_AMIGA_CARB) {
+			screen_amigaMessage(30, 0);
+		}
+		return;
+	}
+	if (pPictures[1]) {
+		capacity = amiga_readU16(57, 0x4464 + *pLayout * 2) + 2;
+	}
+
+	for (;;) {
+		int selected = 0;
+		int action = screen_amigaList(
+			SCREEN_AMIGA_FIT, items, total, &selected, title
+		);
+
+		/* The list saved the screen on page 2: rebuild the bay. */
+		garage__hoodBay(pPictures, *pLayout);
+		garage__hoodBolts(car, pPictures, *pLayout, -1);
+		if (action != -3) {
+			return;
+		}
+		if (capacity <= count) {
+			screen_amigaMessage(23, 0);
+			return;
+		}
+
+		uint16_t part = items[selected];
+		int		 index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
+		int		 flags = amiga_readU16(57, 0x3716 + index * 14);
+		int		 picture = amiga_readU16(57, 0x3718 + index * 14);
+		int		 model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
+
+		bool fits = (amiga_readU16(57, 0x371a + index * 14) &
+					 hotdata_amigaMakeMask(model)) != 0;
+
+		int slot = count;
+		int bolt = 0;
+		int spot = 0;
+		int layout = (flags >> 3) & 7;
+
+		if (count == 0) {
+			pCar[STATE_CAR_UNKNOWN_1F] = 0xff;
+			globals_gameTime += fits ? 900 : 1200;
+		} else if (count == 1) {
+			uint16_t engine = exe_readU16((uint16_t)(car + STATE_CAR_ENGINE));
+			int		 type = amiga_readU16(
+				 57,
+				 0x3716 +
+					 exe_readS16((uint16_t)(engine + STATE_PART_VALUE)) * 14
+			 );
+
+			if (fits) {
+				fits = *amiga_data(57, 0x398e + layout + type * 5, 1) != 0;
+			}
+			spot = 1;
+			bolt = 1;
+			capacity = amiga_readU16(57, 0x4464 + layout * 2) + 2;
+			globals_gameTime += fits ? 450 : 600;
+		} else {
+			int carb = (flags & 0xc0) >> 6;
+
+			if (fits) {
+				fits = *amiga_data(57, 0x399d + carb + *pLayout * 3, 1) != 0;
+			}
+			globals_gameTime += fits ? 225 : 300;
+			bolt = 3;
+			slot = 2;
+			spot = amiga_readU16(57, 0x4486 + *pLayout * 6);
+			if (!*pLayout) {
+				spot = pPictures[0] == 290 ? 4 : 5;
+			}
+
+			bool first = exe_readU16((uint16_t)(car + STATE_CAR_CARBS)) != 0;
+			bool second =
+				exe_readU16((uint16_t)(car + STATE_CAR_CARBS + 2)) != 0;
+
+			if (spot == 7 && first) {
+				spot = second ? 9 : 8;
+				bolt = second ? 5 : 4;
+				slot = second ? 4 : 3;
+			} else if ((spot == 10 || spot == 12) && first) {
+				spot++;
+				bolt = 4;
+				slot = 3;
+			}
+		}
+		if (*pSmall && picture == 332) {
+			picture = 333;
+		}
+
+		int engine = slot ? pPictures[0] : picture;
+		int left = 0;
+		int bottom = 0;
+
+		garage__hoodSpot(spot, engine, &left, &bottom);
+		if (!fits) {
+			garage__trackSound();
+			garage__hoodSlide(picture, left, bottom, true);
+			/* PC_1f38_7817 (Amiga 24:01bc) uses the runtime generator. */
+			random_amigaRuntime();
+			screen_amigaMessage(25, 0);
+			garage__trackSound();
+
+			/* PC_1f38_3c19 (Amiga 00200934) restores rows 4..bottom-20. */
+			plat_copyRect(
+				2,
+				0,
+				left + 24,
+				4,
+				GARAGE_AMIGA_BAY_RIGHT - (left + 24),
+				bottom - 23
+			);
+			if (!slot) {
+				pCar[STATE_CAR_UNKNOWN_1F] = 0;
+			}
+			continue;
+		}
+
+		cars_fitPart(
+			cars_takeSparePart(part),
+			(uint16_t)(car + STATE_CAR_ENGINE + slot * 2)
+		);
+		pPictures[slot] = picture;
+		garage__trackSound();
+		garage__hoodSlide(picture, left, bottom, false);
+		random_amigaRuntime();
+		if (slot == 0) {
+			*pSmall = picture == 290;
+		} else if (slot == 1) {
+			*pLayout = layout;
+		}
+
+		int bolts = amiga_readU16(57, 0x446e + count * 2);
+
+		for (int number = bolts - 1; number >= 0; number--) {
+			uint8_t * pLevel = garage__hoodLevel(car, bolt + number);
+
+			garage__boltSound();
+			*pLevel = 1;
+			if (bolt + number >= 3) {
+				pLevel[1] = 1;
+			}
+			plat_copyRect(2, 0, 24, 4, 200, 181);
+			garage__hoodBolts(car, pPictures, *pLayout, bolt + number);
+			/* PC_1f38_77e1 (Amiga 24:0180) uses the runtime generator. */
+			random_amigaRuntime();
+			pLoosen[bolt + number] = false;
+		}
+		pCar[STATE_CAR_UNKNOWN_20] = (uint8_t)(random_next(13) - 8);
+		return;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw one frame of the running engine on the gauge screen.
+ *
+ * \param	pFrames			Six frame sheets from 57:4508.
+ * \param	frame			Frame number 0..7.
+ *
+ * \details	Port of FUN_003003dc (Amiga 003003dc). Each record at
+ *			57:44c0 and 57:44e4 holds width, height, source column and
+ *			row, and target column and row. The first three sheets
+ *			hold 2 by 2 frames, the last three 4 by 2.
+ *
+ ******************************************************************************/
+static void garage__gaugeFrame(
+	const plat_ImageHandle * pFrames,
+	int						 frame
+) {
+	for (int sheet = 0; sheet < 6; sheet++) {
+		int at = sheet < 3 ? 0x44c0 + sheet * 12 : 0x44e4 + (sheet - 3) * 12;
+		int width = amiga_readU16(57, at);
+		int height = amiga_readU16(57, at + 2);
+		int column = (frame & 1) ? width : 0;
+		int row = (frame & 2) ? height : 0;
+
+		if (sheet >= 3) {
+			column = (frame & 3) * width;
+			row = (frame & 4) ? height : 0;
+		}
+		plat_drawImagePart(
+			pFrames[sheet],
+			column,
+			row,
+			width,
+			height,
+			amiga_readU16(57, at + 8),
+			amiga_readU16(57, at + 10),
+			NULL
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tune the engine with the timing gauge.
+ *
+ * \param	car				Active car record.
+ *
+ * \details	Port of PC_1000_7fb1 (Amiga 00300550) and FUN_003004c2,
+ *			FUN_00300508. Screen 31 advances (-10, up to 4) or retards
+ *			(-7, down to -8) the signed byte at PC car +20. The needle
+ *			(371) moves two columns per step. The engine runs faster
+ *			with the setting: 4 - setting vertical blanks per frame.
+ *			Leaving costs 600 seconds on top of WaitEvent's clock.
+ *			The engine sound and the music stop wait for A9. Drawing
+ *			goes straight to the display, not through the two
+ *			swapped pages of FUN_00040776 and FUN_000407f0.
+ *
+ ******************************************************************************/
+static void garage__tune(
+	uint16_t car
+) {
+	int8_t * pTuned = (int8_t *)exe_data(
+		(uint16_t)(car + STATE_CAR_UNKNOWN_20)
+	);
+	plat_ImageHandle frames[6];
+	plat_ImageHandle needle = screen_resourceImage(lib_indexFromAmigaId(371));
+	int16_t			 event = 0;
+	int				 frame = 0;
+
+	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(325)), 224, 0);
+	plat_fillRect(28, 4, 192, 181, 0);
+	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(318)), 34, 31);
+	for (int sheet = 0; sheet < 6; sheet++) {
+		int picture = amiga_readU16(57, 0x4508 + sheet * 2);
+
+		frames[sheet] = screen_resourceImage(lib_indexFromAmigaId(picture));
+	}
+	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(370)), 98, 9);
+
+	do {
+		garage__gaugeFrame(frames, frame);
+		frame = (frame + 1) & 7;
+		plat_fillRect(108, 22, 40, 10, 0);
+		plat_drawImage(needle, *pTuned * 2 + 124, 22);
+		input_amigaWaitFrame();
+		screen_amigaWaitRetraces((int16_t)(4 - *pTuned));
+		event = screen_amigaPoll(31, 1);
+		if (event == -10 && ++*pTuned > 4) {
+			*pTuned = 4;
+		} else if (event == -7 && --*pTuned < -8) {
+			*pTuned = -8;
+		}
+	} while (event != -1);
+	screen_amigaPollEnd();
+	globals_gameTime += 600;
 }
 
 /** ****************************************************************************
@@ -766,6 +1199,20 @@ void garage_amigaHood(
 		if (action == -1) {
 			break;
 		}
+		if (action == -3) {
+			if (!cars_isComplete(car, 0)) {
+				screen_amigaMessage(27, 0);
+			} else {
+				garage__tune(car);
+				garage__hoodBay(pictures, layout);
+				garage__hoodBolts(car, pictures, layout, -1);
+			}
+			continue;
+		}
+		if (action == -2) {
+			garage__hoodFit(car, pictures, &layout, &small, loosen);
+			continue;
+		}
 		if (action == -13) {
 			uint8_t * pWires = exe_data((uint16_t)(car + STATE_CAR_UNKNOWN_1F));
 
@@ -793,10 +1240,11 @@ void garage_amigaHood(
 			if (bolt >= 3) {
 				pLevel[1] = *pLevel;
 			}
-			/* BoltSound (001901ec) uses the runtime generator. */
-			if (*pLevel != 1) {
-				random_amigaRuntime();
+			if (*pLevel < 2) {
+				garage__boltSound();
 			}
+			/* PC_1f38_77e1 or BoltSound (Amiga 24:0180, 01ec). */
+			random_amigaRuntime();
 			moving = bolt;
 			if (!*pLevel) {
 				released = bolt < 3 ? (bolt != 0) : bolt - 1;

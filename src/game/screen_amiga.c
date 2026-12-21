@@ -96,6 +96,9 @@ static int	screen__timeout;
 static int	screen__hood[7][4];
 static int	screen__rows[SCREEN_AD_ROWS][3];
 
+static plat_ImageHandle screen__pollPointer; /**< Pointer kept by polls. */
+static uint32_t			screen__pollHover;	 /**< Status label of polls. */
+
 /*******************************************************************************
 ;
 ;	F U N C T I O N   D E F I N I T I O N S
@@ -562,6 +565,53 @@ int16_t screen_amigaSelect(
 	plat_setCursor(0, 0, 0, 0, 0);
 	plat_imageDestroy(pointer);
 	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wait a limited time for a hotspot and keep the messages on.
+ *
+ * \param	screen			Descriptor table index.
+ * \param	units			Six signals per unit.
+ *
+ * \return	Selected event, or zero when the time is up.
+ *
+ * \details	WaitEvent(units) while 57:3a8e is clear (Amiga 19:01c6):
+ *			the window keeps its message classes between calls, so
+ *			clicks during the caller's drawing are not lost.
+ *			screen_amigaPollEnd closes the window messages.
+ *
+ ******************************************************************************/
+int16_t screen_amigaPoll(
+	int screen,
+	int units
+) {
+	if (!screen__pollPointer) {
+		screen__pollPointer = screen__amigaPointer(2);
+		screen__pollHover = 0;
+	}
+	screen__timeout = units;
+
+	int16_t event = screen__amigaWait(
+		screen, screen__pollPointer, &screen__pollHover, NULL
+	);
+
+	screen__timeout = 0;
+	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	End the polls of screen_amigaPoll.
+ *
+ * \details	FUN_0014018c (Amiga 19:018c) after 57:3a8e is set again.
+ *
+ ******************************************************************************/
+void screen_amigaPollEnd(void) {
+	input_amigaModifyIdcmp(0);
+	plat_setCursor(0, 0, 0, 0, 0);
+	plat_imageDestroy(screen__pollPointer);
+	screen__pollPointer = 0;
 }
 
 /** ****************************************************************************

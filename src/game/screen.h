@@ -317,6 +317,13 @@ int16_t screen_amigaSelect(
 	int screen
 );
 
+int16_t screen_amigaPoll(
+	int screen,
+	int units
+);
+
+void screen_amigaPollEnd(void);
+
 int16_t screen_amigaInput(
 	int	   screen,
 	char * pText,
