@@ -292,6 +292,14 @@ int16_t screen_amigaQuit(void);
 
 void screen_amigaBankroll(void);
 
+void screen_amigaHoodBox(
+	int slot,
+	int left,
+	int top,
+	int width,
+	int height
+);
+
 void screen_amigaAdRow(
 	int row,
 	int first,

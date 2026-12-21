@@ -222,7 +222,7 @@ static int garage__spares(
 
 /** ****************************************************************************
  *
- * \brief	Move a masked sprite within the transmission panel.
+ * \brief	Move a masked sprite within the panel.
  *
  * \param	image			Masked picture.
  * \param	width			Sprite width.
@@ -230,6 +230,8 @@ static int garage__spares(
  * \param	left			Screen column.
  * \param	top				Initial row.
  * \param	end				Final row.
+ * \param	first			Top clipping row.
+ * \param	limit			Bottom clipping boundary.
  *
  * \details	Port of SlideSprite (Amiga 00200000).
  *
@@ -240,14 +242,16 @@ static void garage__slide(
 	int				 height,
 	int				 left,
 	int				 top,
-	int				 end
+	int				 end,
+	int				 first,
+	int				 limit
 ) {
-	plat_copyRect(0, 1, left, 14, width, 134);
+	plat_copyRect(0, 1, left, first, width, limit - first);
 	for (;;) {
-		int skip = top < 14 ? 14 - top : 0;
-		int rows = top + height > 148 ? 148 - top : height;
+		int skip = top < first ? first - top : 0;
+		int rows = top + height > limit ? limit - top : height;
 
-		plat_copyRect(1, 0, left, 14, width, 134);
+		plat_copyRect(1, 0, left, first, width, limit - first);
 		if (rows > skip) {
 			plat_drawImagePart(
 				image, 0, skip, width, rows - skip, left, top + skip, NULL
@@ -263,7 +267,7 @@ static void garage__slide(
 			top += end > top ? 2 : -2;
 		}
 	}
-	plat_copyRect(1, 0, left, 14, width, 134);
+	plat_copyRect(1, 0, left, first, width, limit - first);
 }
 
 /** ****************************************************************************
@@ -290,7 +294,7 @@ static void garage__gearbox(
 
 	if (slide) {
 		garage__slide(
-			image, pGear->width, pGear->height, left - 8, 148, top
+			image, pGear->width, pGear->height, left - 8, 148, top, 14, 148
 		);
 	}
 	plat_drawImage(image, left, top);
@@ -318,7 +322,9 @@ static void garage__bolt(
 	plat_ImageHandle image = screen_amigaMasked(lib_indexFromAmigaId(287));
 
 	if (move) {
-		garage__slide(image, 16, 7, 191, level ? 7 : top, level ? top : 148);
+		garage__slide(
+			image, 16, 7, 191, level ? 7 : top, level ? top : 148, 14, 148
+		);
 	}
 	if (level) {
 		int left = 191 + amiga_readU16(57, 0x3bc6) - width;
@@ -491,20 +497,43 @@ static void garage__hoodPart(
 
 /** ****************************************************************************
  *
+ * \brief	Map one Amiga bolt to the shared car record.
+ *
+ * \param	car				Active car record.
+ * \param	bolt			Zero-based bolt number.
+ *
+ * \return	Level byte, first of a pair for carburetors.
+ *
+ ******************************************************************************/
+static uint8_t * garage__hoodLevel(
+	uint16_t car,
+	int		 bolt
+) {
+	int offset = bolt < 3 ? STATE_CAR_WEAR + 2 + bolt
+						  : STATE_CAR_CARB_WEAR + (bolt - 3) * 2;
+
+	return exe_data((uint16_t)(car + offset));
+}
+
+/** ****************************************************************************
+ *
  * \brief	Draw the six possible bolts and the ignition wires.
  *
  * \param	car				Active car record.
  * \param	pPictures		Engine, intake and three carburetors.
  * \param	layout			Intake subtype.
+ * \param	moving			Bolt to slide or -1.
  *
  * \details	Port of PC_1f38_35e4 (Amiga 0020061c), PC_1f38_3697 (002006ba)
- *			and PC_1f38_3d1c (002009c8), static display only.
+ *			PC_1f38_37fc (002007a6), PC_1f38_40ca (00200c6c) and
+ *			PC_1f38_3d1c (002009c8).
  *
  ******************************************************************************/
 static void garage__hoodBolts(
 	uint16_t	car,
 	const int * pPictures,
-	int			layout
+	int			layout,
+	int			moving
 ) {
 	int engine = (pPictures[0] - 290) * 4;
 
@@ -513,13 +542,12 @@ static void garage__hoodBolts(
 	plat_ImageHandle image = screen_amigaMasked(lib_indexFromAmigaId(295));
 
 	for (int bolt = 0; bolt < 6; bolt++) {
-		int offset = bolt < 3 ? STATE_CAR_WEAR + 2 + bolt
-							  : STATE_CAR_CARB_WEAR + (bolt - 3) * 2;
-		int level = *exe_data((uint16_t)(car + offset));
+		int level = *garage__hoodLevel(car, bolt);
 		int left = 0;
 		int bottom = 0;
 
-		if (!level || level > 3) {
+		screen_amigaHoodBox(bolt, 0, 0, 0, 0);
+		if (!pPictures[0]) {
 			continue;
 		}
 		if (!bolt) {
@@ -550,23 +578,38 @@ static void garage__hoodBolts(
 			bottom = amiga_readU16(57, 0x3c00 + (spot - 4) * 4) +
 				(int16_t)amiga_readU16(57, 0x3c28 + carb * 4);
 		}
+		left += 24;
+		screen_amigaHoodBox(bolt, left - 2, bottom - 13, 5, 15);
+		if (bolt == moving && level < 2) {
+			int top = bottom - 13;
+			int start = level ? -9 : top + 3;
+
+			garage__slide(
+				image, 8, 13, left, start, level ? top : 185, 4, 185
+			);
+		}
+		if (!level || level > 3) {
+			continue;
+		}
 		int height = amiga_readU16(57, 0x3c38 + level * 12);
 
 		plat_drawImagePart(
-			image, 0, 0, 8, height, left + 24, bottom - height, NULL
+			image, 0, 0, 8, height, left, bottom - height, NULL
 		);
 	}
 	plat_imageDestroy(image);
-	if (wires) {
+	screen_amigaHoodBox(6, 0, 0, 0, 0);
+	if (pPictures[0] && wires) {
 		int				 left = amiga_readU16(57, 0x3be6 + engine);
 		int				 top = amiga_readU16(57, 0x3be8 + engine);
 		int				 picture = wires < 0 ? 293 : 294;
 		plat_ImageHandle wire =
 			screen_amigaMasked(lib_indexFromAmigaId(picture));
 
-		plat_drawImage(
-			wire, left - (wires < 0 ? 9 : 12), top - (wires < 0 ? 20 : 22)
-		);
+		left -= wires < 0 ? 9 : 12;
+		top -= wires < 0 ? 22 : 20;
+		screen_amigaHoodBox(6, left - 5, top - 7, 10, 15);
+		plat_drawImage(wire, left, top);
 		plat_imageDestroy(wire);
 	}
 }
@@ -588,6 +631,12 @@ void garage_amigaHood(
 	int	 pictures[5] = { 0 };
 	int	 layout = 0;
 	bool small = false;
+	bool loosen[6];
+	int	 moving = -1;
+
+	for (int bolt = 0; bolt < 6; bolt++) {
+		loosen[bolt] = *garage__hoodLevel(car, bolt) > 1;
+	}
 
 	for (int slot = 0; slot < 5; slot++) {
 		uint16_t part =
@@ -635,11 +684,43 @@ void garage_amigaHood(
 				}
 			}
 		}
-		garage__hoodBolts(car, pictures, layout);
 	}
 	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(296)), 224, 0);
-	while (screen_amigaSelect(15) != -1) {
-		/* Parts and Tune are pending. */
+	plat_copyRect(0, 2, 24, 4, 200, 181);
+	for (;;) {
+		plat_copyRect(2, 0, 24, 4, 200, 181);
+		garage__hoodBolts(car, pictures, layout, moving);
+		moving = -1;
+		int action = screen_amigaSelect(15);
+
+		if (action == -1) {
+			break;
+		}
+		if (action == -13) {
+			uint8_t * pWires = exe_data((uint16_t)(car + STATE_CAR_UNKNOWN_1F));
+
+			*pWires = (uint8_t)(-*pWires);
+			globals_gameTime += 59;
+		} else if (action >= 1 && action <= 6) {
+			int		  bolt = action - 1;
+			uint8_t * pLevel = garage__hoodLevel(car, bolt);
+
+			globals_gameTime += 29;
+			if (loosen[bolt]) {
+				if (--*pLevel < 2) {
+					*pLevel = 0;
+					loosen[bolt] = false;
+				}
+			} else if (*pLevel == 3) {
+				loosen[bolt] = true;
+			} else {
+				(*pLevel)++;
+			}
+			if (bolt >= 3) {
+				pLevel[1] = *pLevel;
+			}
+			moving = bolt;
+		}
 	}
 	plat_copyRect(3, 0, 0, 0, 320, 190);
 }

@@ -93,6 +93,7 @@ static int	screen__statusLeft = 88;
 static int	screen__statusWidth = 160;
 static bool screen__seeCar;
 static int	screen__timeout;
+static int	screen__hood[7][4];
 static int	screen__rows[SCREEN_AD_ROWS][3];
 
 /*******************************************************************************
@@ -289,6 +290,35 @@ static void screen__amigaStatus(
 
 /** ****************************************************************************
  *
+ * \brief	Set a hood hotspot, with zero width disabling the control.
+ *
+ * \param	slot			Bolt index or six for the wires.
+ * \param	left			First column.
+ * \param	top				First row.
+ * \param	width			Width in pixels.
+ * \param	height			Height in pixels.
+ *
+ * \details	Port of PC_1f38_40ca (Amiga 00200c6c). Keep the original
+ *			action and raw key together even when a part is absent.
+ *
+ ******************************************************************************/
+void screen_amigaHoodBox(
+	int slot,
+	int left,
+	int top,
+	int width,
+	int height
+) {
+	int * pBox = screen__hood[slot];
+
+	pBox[0] = left;
+	pBox[1] = top;
+	pBox[2] = left + width;
+	pBox[3] = top + height;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Match a raw key or the pointer against a screen.
  *
  * \param	screen			Descriptor table index.
@@ -347,6 +377,11 @@ static int16_t screen__amigaEvent(
 		} else if (bolt) {
 			enabled = car && exe_readU16((uint16_t)(car + STATE_CAR_GEARBOX));
 		}
+		const int * pHood = NULL;
+		if (screen == 15 && (action == -13 || (action >= 1 && action <= 6))) {
+			pHood = screen__hood[action == -13 ? 6 : action - 1];
+			enabled = pHood[2] > pHood[0];
+		}
 		if (enabled) {
 			if (key && !(pMessage->code & INPUT_AMIGA_KEY_UP) &&
 				(screen == 6 || pMessage->code == pItem[18] ||
@@ -359,7 +394,12 @@ static int16_t screen__amigaEvent(
 			int right = (int16_t)amiga_readU16(hunk, offset + 14);
 			int bottom = (int16_t)amiga_readU16(hunk, offset + 16);
 
-			if (part) {
+			if (pHood) {
+				left = pHood[0];
+				top = pHood[1];
+				right = pHood[2];
+				bottom = pHood[3];
+			} else if (part) {
 				static const int boxes[] = { 2, 3, 0, 4, 1 };
 
 				int model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
