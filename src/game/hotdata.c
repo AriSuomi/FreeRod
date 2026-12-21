@@ -34,31 +34,39 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define HOTDATA_AMIGA_POS	 844
-#define HOTDATA_AMIGA_BOXES	 1156
-#define HOTDATA_AMIGA_PLACES 1676 /**< Block 6: 6 bytes a model (57:5ae4). */
-#define HOTDATA_AMIGA_DECALS 1892 /**< Block 9: 8 x 16 bytes (57:54b4). */
-#define HOTDATA_AMIGA_LABELS 48	  /**< First sticker text index. */
-#define HOTDATA_AMIGA_NAMES	 26	  /**< First opponent text index. */
-#define HOTDATA_AMIGA_WHO	 10	  /**< Bytes per opponent record. */
-#define HOTDATA_AMIGA_INDEX	 2020
-#define HOTDATA_AMIGA_TEXT	 2132
-#define HOTDATA_AMIGA_SPACE	 2048
-#define HOTDATA_AMIGA_MODELS 220 /**< After 22 opponent records. */
-#define HOTDATA_AMIGA_SIZE	 14	 /**< Bytes per model. */
-#define HOTDATA_AMIGA_COUNT	 26	 /**< Includes the King. */
+#define HOTDATA_AMIGA_POS	  844
+#define HOTDATA_AMIGA_BOXES	  1156
+#define HOTDATA_AMIGA_PLACES  1676 /**< Block 6: 6 bytes a model (57:5ae4). */
+#define HOTDATA_AMIGA_BETS	  1832 /**< Blocks 7 to 9: 30 words. */
+#define HOTDATA_AMIGA_DECALS  1892 /**< Block 9: 8 x 16 bytes (57:54b4). */
+#define HOTDATA_AMIGA_LABELS  48   /**< First sticker text index. */
+#define HOTDATA_AMIGA_NAMES	  26   /**< First opponent text index. */
+#define HOTDATA_AMIGA_WHO	  10   /**< Bytes per opponent record. */
+#define HOTDATA_AMIGA_INDEX	  2020
+#define HOTDATA_AMIGA_TEXT	  2132
+#define HOTDATA_AMIGA_SPACE	  2048
+#define HOTDATA_AMIGA_MODELS  220 /**< After 22 opponent records. */
+#define HOTDATA_AMIGA_SIZE	  14  /**< Bytes per model. */
+#define HOTDATA_AMIGA_COUNT	  26  /**< Includes the King. */
 
-#define HOTDATA_FILE		 "Hot_data" /**< Tables and texts. */
-#define HOTDATA_BLOCKS		 13			/**< Blocks in the file. */
-#define HOTDATA_DESTINATIONS 0x4ea4		/**< DS offset: where each goes. */
-#define HOTDATA_SIZES		 0x4ebe		/**< DS offset: size of each. */
+#define HOTDATA_POWER		  0x7d68 /**< DS: u16[3][3], power of cars. */
+#define HOTDATA_POWER_WORDS	  9
+#define HOTDATA_MARGINS		  0x8bae /**< DS: s16[3][3], bet margins. */
+#define HOTDATA_MARGINS_WORDS 9
+#define HOTDATA_ODDS		  0x8dd8 /**< DS: s16[4][3], bet chances. */
+#define HOTDATA_ODDS_WORDS	  12
 
-#define HOTDATA_HALL_FILE	 "Hall_dat" /**< The hall of fame. */
-#define HOTDATA_HALL_COUNT	 0x7646		/**< DS offset: number of entries. */
-#define HOTDATA_HALL_ENTRIES 0x82ca		/**< DS offset: the entries. */
-#define HOTDATA_HALL_ENTRY	 0x17		/**< Bytes of an entry. */
-#define HOTDATA_HALL_MAX	 10			/**< Entries of the table. */
-#define HOTDATA_HALL_MASK	 0x7f		/**< Bits kept of each byte. */
+#define HOTDATA_FILE		  "Hot_data" /**< Tables and texts. */
+#define HOTDATA_BLOCKS		  13		 /**< Blocks in the file. */
+#define HOTDATA_DESTINATIONS  0x4ea4	 /**< DS offset: where each goes. */
+#define HOTDATA_SIZES		  0x4ebe	 /**< DS offset: size of each. */
+
+#define HOTDATA_HALL_FILE	  "Hall_dat" /**< The hall of fame. */
+#define HOTDATA_HALL_COUNT	  0x7646	 /**< DS offset: number of entries. */
+#define HOTDATA_HALL_ENTRIES  0x82ca	 /**< DS offset: the entries. */
+#define HOTDATA_HALL_ENTRY	  0x17		 /**< Bytes of an entry. */
+#define HOTDATA_HALL_MAX	  10		 /**< Entries of the table. */
+#define HOTDATA_HALL_MASK	  0x7f		 /**< Bits kept of each byte. */
 
 /*******************************************************************************
 ;
@@ -212,7 +220,9 @@ void hotdata_loadHallOfFame(void) {
  * \return	True if all three classes can supply seven distinct cars.
  *
  * \details	Part of LoadHotData (Amiga 1:01f4). Block one holds the
- * 			picture of each opponent (word +4). Blocks two and three
+ * 			level (byte +0) and the picture (word +4) of each opponent.
+ * 			The blocks at 57:5478, 548a and 549c decide on bets and go to
+ * 			the PC's places. Blocks two and three
  * 			start at 57:5534 and 57:56a0. Block six (57:5ae4) holds the
  * 			filler and the windshields of each model, unsigned, in the
  * 			place of the PC's STATE_MODEL_POS. Block nine holds the sticker
@@ -258,6 +268,23 @@ bool hotdata_amigaLoadModels(void) {
 		pFile + HOTDATA_AMIGA_PLACES,
 		HOTDATA_AMIGA_COUNT * 6
 	);
+
+	int				margins = HOTDATA_POWER_WORDS + HOTDATA_MARGINS_WORDS;
+	const uint8_t * pBets = pFile + HOTDATA_AMIGA_BETS;
+
+	for (int word = 0; word < margins + HOTDATA_ODDS_WORDS; word++) {
+		int target = HOTDATA_POWER + word * 2;
+
+		if (word >= margins) {
+			target = HOTDATA_ODDS + (word - margins) * 2;
+		} else if (word >= HOTDATA_POWER_WORDS) {
+			target = HOTDATA_MARGINS + (word - HOTDATA_POWER_WORDS) * 2;
+		}
+		exe_writeU16(
+			(uint16_t)target,
+			(uint16_t)((pBets[word * 2] << 8) | pBets[word * 2 + 1])
+		);
+	}
 	for (int sticker = 0; sticker < HOTDATA_AMIGA_STICKER_COUNT; sticker++) {
 		const uint8_t * pRecord = pFile + HOTDATA_AMIGA_DECALS + sticker * 16;
 		const uint8_t * pName = pFile + HOTDATA_AMIGA_INDEX +
@@ -287,6 +314,7 @@ bool hotdata_amigaLoadModels(void) {
 		hotdata__drivers[driver][0] = (uint16_t)name;
 		hotdata__drivers[driver][1] =
 			(uint16_t)((pRecord[4] << 8) | pRecord[5]);
+		*exe_data((uint16_t)(STATE_ADS + driver * STATE_AD_SIZE)) = pRecord[0];
 	}
 	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
 		const uint8_t * pModel =

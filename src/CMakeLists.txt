@@ -15,6 +15,7 @@ add_library(freerod_core STATIC
     game/cars.c
     game/cars_amiga.c
     game/challenge.c
+    game/challenge_amiga.c
     game/cursor.c
     game/drive.c
     game/driving.c

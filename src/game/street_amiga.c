@@ -7,10 +7,10 @@
  * \details	Port of PC_1000_ab8b (Amiga 43:18d8) and its helpers in
  *			hunk 43. Opponents are chosen as on the PC (street.c); the
  *			picture, the man at the wall, the waitress and the places of
- *			the hotspots are the Amiga's own. Not ported yet: the
- *			challenge (PC_1000_9d6d) and with it the races, so an
- *			opponent always refuses and drives off, and the jail (57:451c
- *			= 6).
+ *			the hotspots are the Amiga's own. challenge_amiga.c holds the
+ *			challenge (PC_1000_9d6d). Not ported yet: the races, so an
+ *			opponent who takes a bet is gone after a fade and nothing is
+ *			won or lost, and the jail (57:451c = 6).
  *
  ******************************************************************************/
 
@@ -31,6 +31,7 @@
 #include "game/amigads.h"
 #include "game/calendar.h"
 #include "game/cars.h"
+#include "game/challenge.h"
 #include "game/exe.h"
 #include "game/game.h"
 #include "game/garage.h"
@@ -206,12 +207,15 @@ static bool street__amigaChoose(void);
  *			21 takes 20 units before the first car and 40 afterwards (5
  *			when the list was left without a choice). The timeout sends
  *			the opponent away or the next car in; the road (1) leads
- *			home; a click on the car (2) would challenge its driver,
- *			which is not ported and counts as refused; the hood (3)
- *			shows once per car and driver; the man (4) knows the
+ *			home; a click on the car (2) challenges its driver, who
+ *			drives off when there is no race; the hood (3) shows once
+ *			per car and driver; the man (4) knows the
  *			opponents met before; the sign (5) calls the waitress. The
  *			chance of a car without a driver (43:03a8) is worked out on
  *			every pass. 57:99c8 (set to 1 here) has an unknown meaning.
+ *			The race is not ported: a fade and the empty street, as
+ *			after a race that lets the player stay, stand in for it, and
+ *			the race counts, records and money do not change.
  *
  ******************************************************************************/
 void street_amigaVisit(void) {
@@ -262,10 +266,22 @@ void street_amigaVisit(void) {
 					}
 				}
 				if (here) {
-					/* PC_1000_9d6d (43:0b94) comes with the races. */
+					int16_t noDriver = exe_readS16(STREET_NO_DRIVER);
+
 					screen_amigaShowStatus(NULL);
-					street__amigaCar(STREET_AMIGA_OUT);
 					looks = 0;
+					if (event == 0 || challenge_amigaMeet(noDriver) == 0) {
+						street__amigaCar(STREET_AMIGA_OUT);
+						break;
+					}
+
+					plat_log("Amiga race not ported: back to the street");
+					video_amigaFadeToBlack();
+					street__amigaDraw();
+					first = true;
+					exe_writeU16(STREET_HERE, 0);
+					exe_writeU16(STREET_CALLED, 0);
+					exe_writeU16(STREET_WAITRESS, 0);
 					break;
 				}
 				street__amigaShowCar(street_pickOpponent(chance, 0), 2);

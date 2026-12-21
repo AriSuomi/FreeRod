@@ -49,46 +49,12 @@
 #define CHALLENGE_ROAD_SCREEN 0x13	/**< Screen: the bet of a road race. */
 #define CHALLENGE_WAIT		  3000	/**< Ticks event_wait waits. */
 #define CHALLENGE_ANSWER	  800	/**< Ticks the player has to answer. */
-#define CHALLENGE_ESCAPE	  (-23) /**< event_wait: Esc. */
-#define CHALLENGE_TRIES		  2		/**< Bets the player may offer. */
-#define CHALLENGE_REPLIES	  5		/**< Refusals of each kind of race. */
-#define CHALLENGE_ACCEPTS	  3		/**< Acceptances of each kind of race. */
 #define CHALLENGE_DRAG_TIME	  0x444 /**< Game clock: a drag race. */
 #define CHALLENGE_ROAD_TIME	  0x777 /**< Game clock: a road race. */
 
 /*
- * Gas the car in use needs (STATE_CAR_FUEL): for any race, for a road
- * race, and for the drag race the car without a driver offers.
+ * DS variables of driving (kept in the data segment image).
  */
-#define CHALLENGE_GAS_ANY  7
-#define CHALLENGE_GAS_ROAD 0x11
-#define CHALLENGE_GAS_LAST 0x16
-
-/*
- * Kinds of race (DS:0x7ec0).
- */
-#define CHALLENGE_DRAG 0 /**< Drag race. */
-#define CHALLENGE_ROAD 1 /**< Road race. */
-
-/*
- * Bets (DS:0x79a2): what the events of screens 0x12 and 0x13 offer.
- */
-#define CHALLENGE_BET_NONE 0 /**< No money (event 1). */
-#define CHALLENGE_BET_10   1 /**< $10 (event 2). */
-#define CHALLENGE_BET_50   2 /**< $50 (event 3). */
-#define CHALLENGE_BET_25   3 /**< $25 (event 7). */
-#define CHALLENGE_BET_100  4 /**< $100 (event 8). */
-#define CHALLENGE_BET_PINK 5 /**< Pink slips (event 9). */
-
-/*
- * DS variables (kept in the data segment image, as the race and what
- * follows it read them).
- */
-#define CHALLENGE_KIND		0x7ec0 /**< s16: kind of race. */
-#define CHALLENGE_BET		0x79a2 /**< s16: the bet taken. */
-#define CHALLENGE_STAKE		0x79a4 /**< u16: dollars bet. */
-#define CHALLENGE_EVENT		0x8278 /**< s16: the last bet event. */
-#define CHALLENGE_ROAD_NEXT 0x4976 /**< s16: the last race is a road race. */
 #define CHALLENGE_POLICE	0x7f88 /**< s16: police in a road race. */
 #define CHALLENGE_POLICE_AT 0x755a /**< s16: where they come (unknown). */
 #define CHALLENGE_DRIVE_A	0x79a6 /**< s16: cleared before driving. */
@@ -171,18 +137,8 @@ static uint16_t challenge__answer(
 	int16_t pick
 );
 
-static void challenge__betOf(
-	int16_t	   event,
-	int16_t *  pBet,
-	uint16_t * pStake
-);
-
 static int16_t challenge__classGroup(
 	int16_t model
-);
-
-static bool challenge__accepts(
-	int16_t bet
 );
 
 static void challenge__prepare(void);
@@ -312,13 +268,13 @@ int16_t challenge_meet(
 					break;
 				}
 
-				challenge__betOf(event, &bet, &stake);
+				challenge_betOf(event, &bet, &stake);
 
 				uint16_t message;
 
 				if ((int32_t)exe_readU32(STATE_MONEY) < (int32_t)stake) {
 					message = CHALLENGE_MSG_BROKE;
-				} else if (challenge__accepts(bet)) {
+				} else if (challenge_accepts(bet)) {
 					exe_writeU16(CHALLENGE_BET, (uint16_t)bet);
 					exe_writeU16(CHALLENGE_STAKE, stake);
 					ui_close(1);
@@ -404,10 +360,11 @@ static int16_t challenge__wait(void) {
  * \param	pBet			In/out: the bet (CHALLENGE_BET_*).
  * \param	pStake			In/out: the dollars bet.
  *
- * \details	Part of FUN_1000_9d6d. Other events keep the bet before.
+ * \details	Part of FUN_1000_9d6d (Amiga 43:0b94, the same events). Other
+ * 			events keep the bet before.
  *
  ******************************************************************************/
-static void challenge__betOf(
+void challenge_betOf(
 	int16_t	   event,
 	int16_t *  pBet,
 	uint16_t * pStake
@@ -471,8 +428,9 @@ static int16_t challenge__classGroup(
  *
  * \return	true when the opponent takes it.
  *
- * \details	Port of FUN_1000_9bc5. The power of both cars comes from the
- * 			table at DS:0x7d68 by class group and engine (the
+ * \details	Port of FUN_1000_9bc5 and PC_1000_9bc5 (Amiga 43:09e4), whose
+ * 			formula is the same without the demo. The power of both cars
+ * 			comes from the table at DS:0x7d68 by class group and engine (the
  * 			opponent's: bits 8..10 of the model's fitted parts; the
  * 			player's: the subtype of the engine part). With the
  * 			opponent's margin (DS:0x8bae by ad record byte 0) the player
@@ -486,7 +444,7 @@ static int16_t challenge__classGroup(
  * 			drawn.
  *
  ******************************************************************************/
-static bool challenge__accepts(
+bool challenge_accepts(
 	int16_t bet
 ) {
 	int16_t column = 0;
