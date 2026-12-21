@@ -1001,6 +1001,35 @@ int16_t screen_amigaQuit(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Ask whether to change the roof or a bumper.
+ *
+ * \param	label			Address of the selected work and price.
+ * \return	True for OK.
+ *
+ * \details	Screen 16 of ModifyBody (Amiga 45:0b10).
+ *
+ ******************************************************************************/
+bool screen_amigaBody(
+	uint32_t label
+) {
+	uint32_t base = amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + 16 * 4);
+	int16_t	 event;
+
+	plat_copyRect(0, 2, 82, 50, 156, 36);
+	screen_amigaPanel(1, 85, 53, 150, 30, label);
+	screen__amigaButton((base & 0xffff) + SCREEN_RECORD, 0);
+	screen__amigaButton((base & 0xffff) + 2 * SCREEN_RECORD, 0);
+	do {
+		event = screen_amigaPoll(16, 3000);
+	} while (!event);
+	screen_amigaPollEnd();
+	plat_copyRect(2, 0, 82, 50, 156, 36);
+
+	return event == -20;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Draw the buttons of a screen without a panel.
  *
  * \param	screen			Descriptor table index.

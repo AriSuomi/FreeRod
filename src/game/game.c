@@ -1057,6 +1057,18 @@ int16_t game_amigaRun(void) {
 					garage_amigaHood(car);
 					break;
 
+				case GAME_CHOICE_REAR_BUMPER:
+					garage_amigaModifyBody(car, CARS_MOD_REAR);
+					break;
+
+				case GAME_CHOICE_FRONT_BUMPER:
+					garage_amigaModifyBody(car, CARS_MOD_FRONT);
+					break;
+
+				case GAME_CHOICE_ROOF:
+					garage_amigaModifyBody(car, CARS_MOD_ROOF);
+					break;
+
 				case GAME_CHOICE_PAINT:
 					garage_amigaPaint(car);
 					break;

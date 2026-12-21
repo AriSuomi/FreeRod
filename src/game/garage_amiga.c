@@ -49,6 +49,11 @@
 
 #define GARAGE_AMIGA_BAY_RIGHT 214 /**< Right edge of the 00200a8c surface. */
 
+#define GARAGE_AMIGA_CHOP	   0x438a /**< Screen 16 titles in hunk 57. */
+#define GARAGE_AMIGA_REBUILD   0x43a2
+#define GARAGE_AMIGA_STRIP	   0x43ba
+#define GARAGE_AMIGA_RESTORE   0x43d4
+
 /* PaintCar (Amiga 45:0992). */
 #define GARAGE_AMIGA_PAINT_SCREEN 14  /**< Paint buttons. */
 #define GARAGE_AMIGA_PAINT_LEFT	  148 /**< GetScreenBounds of screen 14. */
@@ -71,6 +76,8 @@
 ;	S T A T I C   F U N C T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+static void garage__removeSound(void);
 
 /*******************************************************************************
 ;
@@ -172,6 +179,70 @@ void garage_amigaShow(void) {
 		screen_amigaText(73 + (193 - width) / 2, 45, pName, globals_textColor);
 	}
 	video_amigaSetPointer(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Strip or restore a bumper, chop or rebuild the roof.
+ *
+ * \param	car				Current car record.
+ * \param	mod				Body bit in the port's car word.
+ *
+ * \details	Port of ModifyBody (Amiga 45:0b10). The garage hotspots
+ * 			are active only with a car present.
+ *
+ ******************************************************************************/
+void garage_amigaModifyBody(
+	uint16_t car,
+	uint16_t mod
+) {
+	int		 model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
+	int		 parts = STATE_MODEL_PARTS + model * STATE_MODEL_SIZE;
+	uint16_t address = (uint16_t)(car + STATE_CAR_UNKNOWN_24);
+	uint16_t mods = exe_readU16(address);
+	bool	 roof = mod == CARS_MOD_ROOF;
+	int		 field = STATE_PARTS_FRONT;
+	uint32_t price = roof ? 70 : 15;
+	uint32_t money = exe_readU32(STATE_MONEY);
+	int		 title;
+
+	if (roof) {
+		field = STATE_PARTS_ROOF;
+		title = (mods & mod) ? GARAGE_AMIGA_REBUILD : GARAGE_AMIGA_CHOP;
+	} else {
+		if (mod == CARS_MOD_REAR) {
+			field = STATE_PARTS_REAR;
+		}
+		title = (mods & mod) ? GARAGE_AMIGA_RESTORE : GARAGE_AMIGA_STRIP;
+	}
+	if (!exe_readU16((uint16_t)(parts + field))) {
+		screen_amigaMessage(roof ? 32 : 33, 0);
+		return;
+	}
+	if (money < price) {
+		screen_amigaMessage(34, 0);
+		return;
+	}
+	if (!screen_amigaBody(amiga_readU32(57, title))) {
+		return;
+	}
+
+	exe_writeU16(address, mods ^ mod);
+	plat_drawImagePart(
+		screen_resourceImage(lib_indexFromAmigaId(366)),
+		0,
+		73,
+		320,
+		79,
+		0,
+		73,
+		NULL
+	);
+	cars_amigaDraw(-1, 152);
+	garage__removeSound();
+	globals_gameTime += roof ? 4800 : 1200;
+	exe_writeU32(STATE_MONEY, money - price);
+	screen_amigaBankroll();
 }
 
 /** ****************************************************************************

@@ -103,6 +103,11 @@ void garage_amigaHood(
 
 void garage_amigaBoltSound(void);
 
+void garage_amigaModifyBody(
+	uint16_t car,
+	uint16_t mod
+);
+
 void garage_amigaPaint(
 	uint16_t car
 );

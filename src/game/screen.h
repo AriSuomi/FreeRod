@@ -290,6 +290,10 @@ void screen_amigaPanel(
 
 int16_t screen_amigaQuit(void);
 
+bool screen_amigaBody(
+	uint32_t label
+);
+
 void screen_amigaButtons(
 	int screen
 );

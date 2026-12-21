@@ -21,6 +21,9 @@
 
 #include "game/cars.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 #include "game/amiga.h"
 #include "game/exe.h"
 #include "game/garage.h"
@@ -236,6 +239,101 @@ static int16_t cars__amigaWord(
 
 /** ****************************************************************************
  *
+ * \brief	Copy a body patch, including pixels that clear the car.
+ *
+ * \param	pPixels			Decoded body.
+ * \param	pBody			Body dimensions.
+ * \param	field			Model patch resource word.
+ * \param	left			Patch column.
+ * \param	top				Patch row.
+ *
+ * \details	Port of BlitCarPatch (Amiga 3:0596). Clip the padded
+ * 			right edge of the picture to the visible body.
+ *
+ ******************************************************************************/
+static void cars__amigaPatch(
+	uint8_t *			 pPixels,
+	const lib_Resource * pBody,
+	int					 field,
+	int					 left,
+	int					 top
+) {
+	int index = lib_indexFromAmigaId(exe_readU16((uint16_t)field));
+
+	const lib_Resource * pPatch = lib_get(index);
+
+	if (!pPatch || left >= pBody->width || top >= pBody->height) {
+		return;
+	}
+	uint8_t * pData = malloc((size_t)pPatch->width * pPatch->height);
+	if (pData && lib_decodePixels(index, pData)) {
+		int width = pBody->width - left;
+		if (width > pPatch->width) {
+			width = pPatch->width;
+		}
+		for (int row = 0; row < pPatch->height && top + row < pBody->height;
+			 row++) {
+			memcpy(
+				pPixels + (top + row) * pBody->width + left,
+				pData + row * pPatch->width,
+				(size_t)width
+			);
+		}
+	}
+	free(pData);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Build the modified body before masking color zero.
+ *
+ * \param	index			Body resource.
+ * \param	pParts			Car model and body changes.
+ * \param	pPos			Model offsets.
+ *
+ * \return	Temporary masked image.
+ *
+ * \details	Body layers of FUN_00221cd6 (Amiga 33:1cd6).
+ *
+ ******************************************************************************/
+static plat_ImageHandle cars__amigaBody(
+	int				   index,
+	const cars_Parts * pParts,
+	const uint8_t *	   pPos
+) {
+	const lib_Resource * pBody = lib_get(index);
+
+	int				 at = STATE_MODEL_PARTS + pParts->model * STATE_MODEL_SIZE;
+	uint16_t		 mods = pParts->mods;
+	plat_ImageHandle image = 0;
+
+	if (!(mods & (CARS_MOD_REAR | CARS_MOD_FRONT | CARS_MOD_ROOF))) {
+		return screen_amigaMasked(index);
+	}
+	uint8_t * pPixels = malloc((size_t)pBody->width * pBody->height);
+	if (pPixels && lib_decodePixels(index, pPixels)) {
+		if (mods & CARS_MOD_REAR) {
+			cars__amigaPatch(pPixels, pBody, at + STATE_PARTS_REAR, 0, pPos[7]);
+		}
+		if (mods & CARS_MOD_FRONT) {
+			cars__amigaPatch(
+				pPixels, pBody, at + STATE_PARTS_FRONT, pPos[8], pPos[9]
+			);
+		}
+		if (mods & CARS_MOD_ROOF) {
+			cars__amigaPatch(pPixels, pBody, at + STATE_PARTS_ROOF, pPos[4], 0);
+		}
+		image = plat_imageCreate(
+			NULL, pBody->width, pBody->height, pPixels, true
+		);
+	}
+	free(pPixels);
+
+	return image;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Prepare the car layers for display or a tire change.
  *
  * \param	pCar			Sprite handles and geometry.
@@ -289,7 +387,7 @@ static bool cars__amigaPrepare(
 	pCar->height = pBody->height;
 	pCar->tireHeight = pTire->height;
 	pCar->pPos = pPos;
-	pCar->body = screen_amigaMasked(body);
+	pCar->body = cars__amigaBody(body, &parts, pPos);
 	pCar->shadow = screen_amigaMasked(lib_indexFromAmigaId(179));
 	pCar->wheel[2] = screen_amigaMasked(lib_indexFromAmigaId(wheel));
 	if (parts.engine == 2 && model != 25) {
@@ -376,7 +474,7 @@ static void cars__amigaLayers(
 
 /** ****************************************************************************
  *
- * \brief	Draw a stock car at rest in the garage or a classified preview.
+ * \brief	Draw a car at rest in the garage or a classified preview.
  *
  * \param	model			Model number or -1 for the current car.
  * \param	bottom			First row below the tires.
