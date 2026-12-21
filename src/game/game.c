@@ -1000,6 +1000,8 @@ static int game__amigaWarning(
  * \details	Garage dispatch of MainLoop (Amiga 48:09ae). Resume
  *			screen zero after overlays without repeating the fade.
  *			Unported destination screens still end the preview.
+ *			After the newspaper a car that was there stays parked (mode
+ *			2) and a car bought into an empty garage drives in (mode 1).
  *
  ******************************************************************************/
 int16_t game_amigaRun(void) {
@@ -1009,11 +1011,20 @@ int16_t game_amigaRun(void) {
 	bool revisit = false;
 
 	while (!result) {
+		int16_t mode = GARAGE_AMIGA_DRIVE_IN;
+
+		if (revisit && exe_readU16(STATE_CAR)) {
+			mode = GARAGE_AMIGA_PARKED;
+		}
 		paper_amigaShow();
 		if (revisit) {
+			if (!exe_readU16(STATE_CAR)) {
+				mode = exe_readU16(STATE_STORED_CARS) ? GARAGE_AMIGA_DRIVE_IN
+													  : GARAGE_AMIGA_PARKED;
+			}
 			globals_gameTime += 300;
 		}
-		garage_amigaShow();
+		garage_amigaShow(mode);
 		revisit = true;
 
 		for (;;) {

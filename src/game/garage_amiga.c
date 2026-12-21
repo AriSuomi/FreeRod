@@ -72,10 +72,11 @@
 #define GARAGE_AMIGA_STICKER_TOP	11
 #define GARAGE_AMIGA_STICKER_WIDTH	264
 #define GARAGE_AMIGA_STICKER_HEIGHT 69
-#define GARAGE_AMIGA_STICKER_EVENT	(-30) /**< Minus the sticker number. */
-#define GARAGE_AMIGA_STICKER_COST	5	  /**< Dollars. */
-#define GARAGE_AMIGA_STICKER_TIME	300	  /**< Clock units. */
-#define GARAGE_AMIGA_STICKER_MASK	0xe0  /**< Body bits kept with it. */
+#define GARAGE_AMIGA_STICKER_EVENT	(-30)  /**< Minus the sticker number. */
+#define GARAGE_AMIGA_STICKER_COST	5	   /**< Dollars. */
+#define GARAGE_AMIGA_STICKER_TIME	300	   /**< Clock units. */
+#define GARAGE_AMIGA_STICKER_MASK	0xe0   /**< Body bits kept with it. */
+#define GARAGE_AMIGA_SIGN			0x1cd8 /**< Sign of screen 0 (hunk 57). */
 
 /*******************************************************************************
 ;
@@ -90,6 +91,10 @@
 ;-----------------------------------------------------------------------------*/
 
 static void garage__removeSound(void);
+
+static void garage__paintSample(
+	int16_t paint
+);
 
 /*******************************************************************************
 ;
@@ -162,30 +167,64 @@ uint16_t garage_amigaPartPrice(
  *
  * \brief	Draw the garage before selecting an action.
  *
- * \details	Entry and stationary car display of ShowGarage (Amiga 45:060c).
- *			The name is the first line of the model's ad. Screen zero
+ * \param	mode			GARAGE_AMIGA_DRIVE_IN, GARAGE_AMIGA_PARKED or
+ *							GARAGE_SWITCH_CAR (no fade, car drives in).
+ *
+ * \details	Entry of ShowGarage (Amiga 45:060c). Mode 2 without a car
+ *			takes the first stored car and lets it drive in. Modes 1
+ *			and 3 call DrawCar mode 1 (cars_amigaDriveIn) after the
+ *			screen is shown; mode 2 draws the car at rest first. The
+ *			name is the first line of the model's ad. Screen zero
  *			centers it on the sign (FUN_000502ca, Amiga 4:02ca).
  *
  ******************************************************************************/
-void garage_amigaShow(void) {
+void garage_amigaShow(
+	int16_t mode
+) {
 	uint16_t car = exe_readU16(STATE_CAR);
+	uint16_t stored = exe_readU16(STATE_STORED_CARS);
+	bool	 fade =
+		mode == GARAGE_AMIGA_DRIVE_IN || mode == GARAGE_AMIGA_PARKED;
 
 	globals_place = 1;
-	video_amigaFadeToBlack();
-	plat_clearPage();
-	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(366)), 0, 0);
+	if (mode == GARAGE_AMIGA_PARKED && !car && stored) {
+		car = stored;
+		exe_writeU16(STATE_CAR, car);
+		exe_writeU16(
+			STATE_STORED_CARS, exe_readU16((uint16_t)(car + STATE_CAR_NEXT))
+		);
+		/* The Amiga keeps the link; the port's active car has none. */
+		exe_writeU16((uint16_t)(car + STATE_CAR_NEXT), 0);
+		mode = GARAGE_AMIGA_DRIVE_IN;
+	}
+	if (fade) {
+		video_amigaSetPointer(0);
+		video_amigaFadeToBlack();
+		plat_clearPage();
+		plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(366)), 0, 0);
+	}
 	if (car) {
 		video_amigaPaint = *exe_data((uint16_t)(car + STATE_CAR_PAINT));
 	}
-	screen_amigaBankroll();
-	video_amigaSetScreen(8);
-	if (car) {
+	if (fade) {
+		screen_amigaBankroll();
+	}
+	if (mode == GARAGE_AMIGA_DRIVE_IN || (fade && !car)) {
+		video_amigaSetScreen(8);
+	}
+	if (car && mode != GARAGE_KEEP) {
 		int			 model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
 		int			 lines;
 		const char * pName = hotdata_amigaAd(model, &lines);
 
 		video_amigaSetCarPaint(video_amigaPaint);
-		cars_amigaDraw(-1, 152);
+		if (mode == GARAGE_AMIGA_PARKED) {
+			cars_amigaDraw(-1, 152);
+			video_amigaSetScreen(8);
+		} else {
+			garage__paintSample(video_amigaPaint);
+			cars_amigaDriveIn();
+		}
 		video_amigaUiColors(11);
 		int width = screen_amigaText(-1, 0, pName, 0);
 		screen_amigaText(73 + (193 - width) / 2, 45, pName, globals_textColor);
@@ -412,7 +451,7 @@ void garage_amigaBoltSound(void) {
  *			sound.
  *
  ******************************************************************************/
-static void garage__trackSound(void) {
+void garage_amigaTrackSound(void) {
 	random_next(100);
 	random_next(200);
 	if (!input_amigaMusicOn()) {
@@ -592,7 +631,7 @@ static int garage__fitGearbox(
 
 		if (flags & hotdata_amigaMakeMask(model)) {
 			cars_fitPart(cars_takeSparePart(part), slot);
-			garage__trackSound();
+			garage_amigaTrackSound();
 			garage__gearbox(picture, true, false);
 			/* PC_1f38_7817 (Amiga 24:01bc) uses the runtime generator. */
 			random_amigaRuntime();
@@ -1162,12 +1201,12 @@ static void garage__hoodFit(
 
 		garage__hoodSpot(spot, engine, &left, &bottom);
 		if (!fits) {
-			garage__trackSound();
+			garage_amigaTrackSound();
 			garage__hoodSlide(picture, left, bottom, true);
 			/* PC_1f38_7817 (Amiga 24:01bc) uses the runtime generator. */
 			random_amigaRuntime();
 			screen_amigaMessage(25, 0);
-			garage__trackSound();
+			garage_amigaTrackSound();
 
 			/* PC_1f38_3c19 (Amiga 00200934) restores rows 4..bottom-20. */
 			plat_copyRect(
@@ -1189,7 +1228,7 @@ static void garage__hoodFit(
 			(uint16_t)(car + STATE_CAR_ENGINE + slot * 2)
 		);
 		pPictures[slot] = picture;
-		garage__trackSound();
+		garage_amigaTrackSound();
 		garage__hoodSlide(picture, left, bottom, false);
 		random_amigaRuntime();
 		if (slot == 0) {
@@ -1753,6 +1792,34 @@ static int garage__amigaHaggle(
 
 /** ****************************************************************************
  *
+ * \brief	Blank the car name on the garage sign.
+ *
+ * \details	Port of ClearCarName (Amiga 45:04fe). The first element of
+ *			screen zero with bit 0 in its first byte is the sign
+ *			(57:1cd8). Fill its rectangle in its UI colors, then put
+ *			the previous colors back.
+ *
+ ******************************************************************************/
+static void garage__amigaClearName(void) {
+	uint8_t text = globals_textColor;
+	uint8_t fill = globals_fillColor;
+	uint8_t third = video_amigaUiColor3;
+	int		left = amiga_readU16(57, GARAGE_AMIGA_SIGN + 10);
+	int		top = amiga_readU16(57, GARAGE_AMIGA_SIGN + 12);
+	int		right = amiga_readU16(57, GARAGE_AMIGA_SIGN + 14);
+	int		bottom = amiga_readU16(57, GARAGE_AMIGA_SIGN + 16);
+
+	video_amigaUiColors((int16_t)amiga_readU16(57, GARAGE_AMIGA_SIGN + 6));
+	plat_fillRect(
+		left, top, right - left + 1, bottom - top + 1, globals_fillColor
+	);
+	globals_textColor = text;
+	globals_fillColor = fill;
+	video_amigaUiColor3 = third;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Manage spare parts or owned cars, active car first.
  *
  * \param	cars			True for screen 9, false for screen 7.
@@ -1805,6 +1872,10 @@ void garage_amigaList(
 				screen_amigaMessage(17, 0);
 				return;
 			}
+			if (active) {
+				cars_amigaDriveOut();
+				garage__amigaClearName();
+			}
 			exe_writeU16(previous, next);
 			if (active) {
 				exe_writeU16((uint16_t)(active + link), exe_readU16(head));
@@ -1812,7 +1883,7 @@ void garage_amigaList(
 			}
 			exe_writeU16((uint16_t)(item + link), 0);
 			exe_writeU16(STATE_CAR, item);
-			garage_amigaShow();
+			garage_amigaShow(GARAGE_SWITCH_CAR);
 			return;
 		}
 
@@ -1833,9 +1904,11 @@ void garage_amigaList(
 		globals_gameTime += cars ? 1200 : 600;
 		exe_writeU32(STATE_MONEY, exe_readU32(STATE_MONEY) + (uint32_t)price);
 		if (item == active) {
+			cars_amigaDriveOut();
+			garage__amigaClearName();
 			exe_writeU16(STATE_CAR, 0);
 			cars_destroyCar(item, 0);
-			garage_amigaShow();
+			screen_amigaBankroll();
 		} else {
 			exe_writeU16(previous, next);
 			if (cars) {

@@ -57,6 +57,11 @@
 #define CARS_AMIGA_DOOR_HEIGHT	25
 #define CARS_AMIGA_WIPE_STEP	8	 /**< Columns per wipe step. */
 #define CARS_AMIGA_STICKER_BITS 0x1f /**< Sticker in the high byte of +0x24. */
+#define CARS_AMIGA_GARAGE		366	 /**< Garage picture (0x16e). */
+#define CARS_AMIGA_FLOOR		152	 /**< First row below a garage car. */
+#define CARS_AMIGA_GROUND		73	 /**< Top of the saved garage rows. */
+#define CARS_AMIGA_GROUND_ROWS	79	 /**< Rows down to the floor. */
+#define CARS_AMIGA_TURN			4	 /**< Pixels per wheel cell. */
 
 /*******************************************************************************
 ;
@@ -92,6 +97,11 @@ static int16_t cars__amigaWord(
 ;	D A T A
 ;
 ;-----------------------------------------------------------------------------*/
+
+/** Distance since the wheels last turned (57:687a, mover +0xa2). */
+static int16_t cars__amigaWheelStep;
+/** Wheel cell of the moving car, 0..3 (57:687c, mover +0xa4). */
+static int16_t cars__amigaWheelTurn;
 
 /*******************************************************************************
 ;
@@ -512,6 +522,7 @@ static void cars__amigaFree(
  * \param	bottom			First row below the shadow.
  * \param	lift			Height above the floor.
  * \param	pSets			Wheel strip index at each axle.
+ * \param	frame			Turn of the wheels, a 32 pixel cell (0..3).
  *
  * \details	Port of FUN_00221f10, FUN_00221cd6 and FUN_00222012
  *			(Amiga 33:1f10, 1cd6, 2012).
@@ -521,7 +532,8 @@ static void cars__amigaLayers(
 	const cars__Sprite * pCar,
 	int					 bottom,
 	int					 lift,
-	const int *			 pSets
+	const int *			 pSets,
+	int					 frame
 ) {
 	int left = pCar->left;
 	int top = bottom - pCar->height - lift;
@@ -541,7 +553,7 @@ static void cars__amigaLayers(
 		);
 		plat_drawImagePart(
 			pCar->wheel[pSets[side]],
-			0,
+			frame * 32,
 			0,
 			32,
 			pCar->tireHeight,
@@ -578,7 +590,7 @@ void cars_amigaDraw(
 	const int	 sets[] = { 2, 2 };
 
 	if (cars__amigaPrepare(&car, model, bottom)) {
-		cars__amigaLayers(&car, bottom, 0, sets);
+		cars__amigaLayers(&car, bottom, 0, sets, 0);
 		cars__amigaFree(&car);
 	}
 }
@@ -616,7 +628,7 @@ static void cars__amigaLift(
 		}
 
 		plat_copyRect(1, 0, 0, 73, 320, 117);
-		cars__amigaLayers(pCar, 152, lift, pSets);
+		cars__amigaLayers(pCar, 152, lift, pSets, 0);
 		plat_drawImagePart(pCar->jack, frame, 0, 32, 29, 138, top, NULL);
 		screen_amigaWaitRetraces(1);
 	}
@@ -654,7 +666,7 @@ static void cars__amigaRoll(
 		int frame = (4 - (roll / 2) % 4) % 4;
 
 		plat_copyRect(1, 0, 0, 73, 320, 117);
-		cars__amigaLayers(pCar, 152, 7, pSets);
+		cars__amigaLayers(pCar, 152, 7, pSets, 0);
 		plat_drawImagePart(pCar->jack, 64, 0, 32, 29, 138, 123, NULL);
 		if (roll) {
 			plat_drawImagePart(
@@ -744,7 +756,195 @@ void cars_amigaChangeTires(
 		157,
 		NULL
 	);
-	cars__amigaLayers(&car, 152, 0, sets);
+	cars__amigaLayers(&car, 152, 0, sets, 0);
+	cars__amigaFree(&car);
+	video_amigaSetPointer(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Put the bare garage floor on page one for a moving car.
+ *
+ * \details	DrawCar (Amiga 33:0778) restores 57:3d20, the rows that
+ *			FUN_002e05c0 (Amiga 45:05c0) saved from picture 366, under
+ *			the car. The mover takes the background from there.
+ *
+ ******************************************************************************/
+static void cars__amigaGround(void) {
+	plat_drawImagePart(
+		screen_resourceImage(lib_indexFromAmigaId(CARS_AMIGA_GARAGE)),
+		0,
+		CARS_AMIGA_GROUND,
+		320,
+		CARS_AMIGA_GROUND_ROWS,
+		0,
+		CARS_AMIGA_GROUND,
+		NULL
+	);
+	plat_copyRect(0, 1, 0, CARS_AMIGA_GROUND, 320, CARS_AMIGA_GROUND_ROWS);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw one blitter step of a car driving in or out.
+ *
+ * \param	pCar			Car sprites; the step sets their left edge.
+ * \param	origin			Left edge of the blit window, two pixels left
+ *							of the body.
+ * \param	speed			Pixels per step (003b0026).
+ * \param	backward		True while the car drives out to the left
+ *							(003b0024).
+ * \param	pShown			Wheel cell of the moving picture.
+ *
+ * \details	Port of FUN_0001091a and FUN_00010748 (Amiga 0:091a,
+ *			0:0748). The wheels turn by one cell every four pixels.
+ *			FUN_00010986 and FUN_00010a34 (Amiga 0:0986, 0:0a34) copy
+ *			the new cell into the moving picture. The mover waits for
+ *			lines 0xd2..0xe6 (FUN_0001057a) before each blit and masks
+ *			the car over the floor from page one. Columns left of the
+ *			screen stay hidden.
+ *
+ ******************************************************************************/
+static void cars__amigaMoveStep(
+	cars__Sprite * pCar,
+	int			   origin,
+	int			   speed,
+	bool		   backward,
+	int *		   pShown
+) {
+	const int sets[] = { 2, 2 };
+	int		  top = CARS_AMIGA_FLOOR - pCar->height;
+
+	if (!backward) {
+		cars__amigaWheelStep = (int16_t)(cars__amigaWheelStep + speed);
+		if (cars__amigaWheelStep >= CARS_AMIGA_TURN) {
+			cars__amigaWheelStep = 0;
+			cars__amigaWheelTurn = (int16_t)(cars__amigaWheelTurn + 1);
+			if (cars__amigaWheelTurn >= 4) {
+				cars__amigaWheelTurn = 0;
+			}
+			*pShown = cars__amigaWheelTurn;
+		}
+	} else {
+		cars__amigaWheelStep = (int16_t)(cars__amigaWheelStep - speed);
+		if (cars__amigaWheelStep <= 0) {
+			cars__amigaWheelStep = CARS_AMIGA_TURN;
+			cars__amigaWheelTurn = (int16_t)(cars__amigaWheelTurn - 1);
+			if (cars__amigaWheelTurn < 0) {
+				cars__amigaWheelTurn = 3;
+			}
+			*pShown = cars__amigaWheelTurn;
+		}
+	}
+
+	pCar->left = origin + 2;
+	plat_copyRect(1, 0, 0, top, 320, pCar->height);
+	cars__amigaLayers(pCar, CARS_AMIGA_FLOOR, 0, sets, *pShown);
+	screen_amigaWaitRetraces(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Drive the current car in from the left and park it.
+ *
+ * \details	Mode 1 of DrawCar (Amiga 33:0778) with mover mode 1 of
+ *			ScrollCarFrame (Amiga 0:01e8). The engine sound
+ *			FUN_00190018 (Amiga 24:0018) draws like a sliding part
+ *			only when 57:3684 is clear, i.e. for an incomplete car.
+ *			Then one runtime rand() (0:1af0) picks a tone period.
+ *			FUN_000102e8 widens the window by one word every eight
+ *			steps of two pixels from beyond the left edge. After the
+ *			sound of FUN_00010d9c, FUN_00010388 moves it one pixel per
+ *			step for (20 - words) / 2 words; one more step at shift 0
+ *			parks it where cars_amigaDraw puts it.
+ *
+ ******************************************************************************/
+void cars_amigaDriveIn(void) {
+	cars__Sprite car = { 0 };
+	bool		 complete = cars_isComplete(exe_readU16(STATE_CAR), 1) != 0;
+	int			 shown = 0;
+
+	if (!cars__amigaPrepare(&car, -1, CARS_AMIGA_FLOOR)) {
+		return;
+	}
+	int words = (car.width + 12) / 16;
+	int columns = (20 - words) >> 1;
+
+	video_amigaSetPointer(0);
+	cars__amigaGround();
+	cars__amigaWheelStep = 0;
+	cars__amigaWheelTurn = 0;
+	if (!complete) {
+		garage_amigaTrackSound();
+	}
+	random_amigaRuntime();
+
+	for (int count = 1; count <= words + 1; count++) {
+		for (int shift = 0; shift < 16; shift += 2) {
+			int origin = 16 * (count - words - 2) + shift;
+
+			cars__amigaMoveStep(&car, origin, 2, false, &shown);
+		}
+	}
+	for (int column = 0; column < columns; column++) {
+		for (int shift = 0; shift < 16; shift++) {
+			cars__amigaMoveStep(&car, 16 * column + shift, 1, false, &shown);
+		}
+	}
+	cars__amigaMoveStep(&car, 16 * columns, 1, false, &shown);
+	cars__amigaFree(&car);
+	video_amigaSetPointer(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Drive the current car out of the garage to the left.
+ *
+ * \details	Mode 4 of DrawCar (Amiga 33:0778) with mover mode 4 of
+ *			ScrollCarFrame (Amiga 0:01e8), called by OwnedCars (Amiga
+ *			48:0480). FUN_00190068 (Amiga 24:0068) draws Random(50)
+ *			twice for a complete car, FUN_00190018 the sliding part
+ *			draws for an incomplete one, then one runtime rand().
+ *			FUN_000104b4 moves the parked car one pixel per step back to
+ *			column zero. FUN_000104fe then hides one word every eight
+ *			steps of two pixels. Mode 4 keeps the wheel phase of the
+ *			last mover. It also keeps that mover's position and size.
+ *			The port assumes those belong to the parked car.
+ *
+ ******************************************************************************/
+void cars_amigaDriveOut(void) {
+	cars__Sprite car = { 0 };
+	bool		 complete = cars_isComplete(exe_readU16(STATE_CAR), 1) != 0;
+	int			 shown = 0;
+
+	if (!cars__amigaPrepare(&car, -1, CARS_AMIGA_FLOOR)) {
+		return;
+	}
+	int words = (car.width + 12) / 16;
+	int column = (20 - words) >> 1;
+
+	video_amigaSetPointer(0);
+	cars__amigaGround();
+	if (complete) {
+		garage_amigaBoltSound();
+	} else {
+		garage_amigaTrackSound();
+	}
+	random_amigaRuntime();
+
+	do {
+		column--;
+		for (int shift = 15; shift >= 0; shift--) {
+			cars__amigaMoveStep(&car, 16 * column + shift, 1, true, &shown);
+		}
+	} while (column > 0);
+	for (int count = 0; count <= words; count++) {
+		for (int shift = 14; shift >= 0; shift -= 2) {
+			int origin = 16 * (column - 1 - count) + shift;
+
+			cars__amigaMoveStep(&car, origin, 2, true, &shown);
+		}
+	}
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
 }

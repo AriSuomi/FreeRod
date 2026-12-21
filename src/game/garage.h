@@ -24,11 +24,14 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define GARAGE_KEEP		  0		/**< garage_show: garage on screen. */
-#define GARAGE_DRAW		  1		/**< garage_show: draw it. */
-#define GARAGE_WIPE_IN	  2		/**< garage_show: draw and wipe in. */
-#define GARAGE_SWITCH_CAR 3		/**< garage_show: switch active car. */
-#define GARAGE_GAME_END	  0x29a /**< garage_show: game is over. */
+#define GARAGE_KEEP			  0		/**< garage_show: garage on screen. */
+#define GARAGE_DRAW			  1		/**< garage_show: draw it. */
+#define GARAGE_WIPE_IN		  2		/**< garage_show: draw and wipe in. */
+#define GARAGE_SWITCH_CAR	  3		/**< garage_show: switch active car. */
+#define GARAGE_GAME_END		  0x29a /**< garage_show: game is over. */
+
+#define GARAGE_AMIGA_DRIVE_IN 1 /**< garage_amigaShow: car drives in. */
+#define GARAGE_AMIGA_PARKED	  2 /**< garage_amigaShow: car at rest. */
 
 /*******************************************************************************
 ;
@@ -85,7 +88,9 @@ void garage_listSpares(
 
 /* Amiga mode (garage_amiga.c) */
 
-void garage_amigaShow(void);
+void garage_amigaShow(
+	int16_t mode
+);
 
 void garage_amigaCalendar(void);
 
@@ -102,6 +107,8 @@ void garage_amigaHood(
 );
 
 void garage_amigaBoltSound(void);
+
+void garage_amigaTrackSound(void);
 
 void garage_amigaModifyBody(
 	uint16_t car,

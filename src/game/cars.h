@@ -254,6 +254,10 @@ void cars_amigaChangeTires(
 
 void cars_amigaCleanDoor(void);
 
+void cars_amigaDriveIn(void);
+
+void cars_amigaDriveOut(void);
+
 void cars_amigaWipeSticker(
 	int16_t sticker
 );
