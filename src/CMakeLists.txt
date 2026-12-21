@@ -28,6 +28,7 @@ add_library(freerod_core STATIC
     game/station.c
     game/station_amiga.c
     game/street.c
+    game/street_amiga.c
     game/race.c
     game/race_amiga.c
     game/fame.c

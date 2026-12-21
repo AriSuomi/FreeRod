@@ -66,6 +66,8 @@
 #define GAME_TEXT_LOW_GAS	  0x172e /**< Message: too little gas. */
 #define GAME_TEXT_NOT_FREE	  0x199f /**< Message: no money for gas. */
 #define GAME_TEXT_TANK_FULL	  0x19b1 /**< Message: the tank is full. */
+#define GAME_AMIGA_LAST_MODEL 25	 /**< Model of ad record 21. */
+#define GAME_AMIGA_LAST_PAINT 13	 /**< Paint of ad record 21. */
 #define GAME_LOW_GAS		  8		 /**< Gas needed for the street. */
 #define GAME_TANK_FULL		  0x8c	 /**< Gas at which the tank is full. */
 #define GAME_NAME_PICTURE	  0x3f8	 /**< Resource of the name screen. */
@@ -814,7 +816,9 @@ void game_initRecords(
  * 			14..20. In the demo the first list loses its last model, and
  * 			the ad at DS:0x4ff4 is made again for model 24 with the value
  * 			0x629 in its +6 field.
- * 			MakeAds (Amiga 44:013a) has no demo substitution.
+ * 			MakeAds (Amiga 44:013a) has no demo substitution. It fills
+ * 			record 21, the car without a driver: model 25 in paint 13,
+ * 			not met and unchanged.
  *
  ******************************************************************************/
 static void game__makeAds(void) {
@@ -856,6 +860,15 @@ static void game__makeAds(void) {
 		lists[0][1] = GAME_DEMO_MODEL;
 		game_makeAd(demoAd, lists[0]);
 		exe_writeU16((uint16_t)(record + STATE_AD_PRICE), GAME_DEMO_PRICE);
+	}
+
+	if (amiga_active()) {
+		uint16_t  last = STATE_ADS + STREET_NOBODY * STATE_AD_SIZE;
+		uint8_t * pLast = exe_data(last);
+
+		memset(pLast, 0, STATE_AD_SIZE);
+		exe_writeU16((uint16_t)(last + STATE_AD_CAR), GAME_AMIGA_LAST_MODEL);
+		pLast[STATE_AD_COLOR] = GAME_AMIGA_LAST_PAINT;
 	}
 }
 
@@ -1041,8 +1054,9 @@ static int game__amigaWarning(
  *			57:451c to 3, drives there (PC_1000_8d26), adds 300 time
  *			units, clears 57:3673 (meaning unknown) and runs
  *			PC_1000_b8a1 (Amiga 54:0656); another 300 units later the
- *			garage comes back with mode 1. The street (2) is not ported
- *			and still ends the preview.
+ *			garage comes back with mode 1. The street (2) works the
+ *			same with 57:451c = 2 and PC_1000_ab8b (Amiga 43:18d8). The
+ *			end of the summer there still ends the preview.
  *			After the newspaper a car that was there stays parked (mode
  *			2) and a car bought into an empty garage drives in (mode 1).
  *
@@ -1106,6 +1120,19 @@ int16_t game_amigaRun(void) {
 					game_amigaDrive();
 					globals_gameTime += 300;
 					station_amigaVisit();
+					globals_gameTime += 300;
+					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
+					break;
+
+				case GAME_CHOICE_STREET:
+					driving_prepare(-1, DRIVING_PLAYER);
+					globals_place = STREET_PLACE;
+					game_amigaDrive();
+					globals_gameTime += 300;
+					street_amigaVisit();
+					if (globals_endFlags) {
+						return 0;
+					}
 					globals_gameTime += 300;
 					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
 					break;

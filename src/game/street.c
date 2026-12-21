@@ -29,6 +29,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "game/amiga.h"
 #include "game/calendar.h"
 #include "game/challenge.h"
 #include "game/cars.h"
@@ -64,10 +65,7 @@
 #define STREET_CURSOR_Y	   0x80	 /**< Cursor row on arriving. */
 #define STREET_SKY_ENTRY   12	 /**< Palette entry set on arriving. */
 #define STREET_SKY_COLOR   13	 /**< Its standard color. */
-#define STREET_CAR_BOTTOM  0xa3	 /**< Row of the bottom of a car. */
-#define STREET_HOME		   1	 /**< globals_place in the garage. */
 #define STREET_STRIP	   6	 /**< globals_place behind bars. */
-#define STREET_ARRIVAL	   25	 /**< Percent: the event on arriving. */
 
 /*
  * What street__challenge returns.
@@ -112,11 +110,6 @@
 /*
  * What the player clicked (hotspots of screen 0x25, Bob's Drive-In).
  */
-#define STREET_EVENT_HOME  1 /**< The road at the bottom: drive home. */
-#define STREET_EVENT_CAR   2 /**< The opponent's car, or wait for one. */
-#define STREET_EVENT_HOOD  3 /**< On the car: look under the hood. */
-#define STREET_EVENT_LIST  4 /**< The man standing: list of opponents. */
-#define STREET_EVENT_ORDER 5 /**< The ORDER sign: sets DS:0x6c88. */
 
 /*
  * Element records of screen 0x25 (5 of 18 bytes at DS:0x20aa) that
@@ -147,14 +140,10 @@
  * Opponents: the ad records. Index 21 is the car without a driver.
  */
 #define STREET_RANKED	  21	/**< Records FUN_1000_9646 looks at. */
-#define STREET_LISTED	  22	/**< Records the list of opponents shows. */
-#define STREET_NOBODY	  21	/**< Index of the car without a driver. */
 #define STREET_AD_NAME	  6		/**< u16: the driver's name, from DS:0x2c02. */
 #define STREET_AD_HOOD	  4		/**< u16: the open hood resource. */
-#define STREET_AD_STATE	  11	/**< s8: -1 gone, 1 met, else not met yet. */
 #define STREET_AD_RACES	  12	/**< s8: races against the player. */
 #define STREET_AD_WINS	  13	/**< s8: races the opponent won against us. */
-#define STREET_MET		  1		/**< STREET_AD_STATE: met. */
 #define STREET_GONE		  (-1)	/**< STREET_AD_STATE: gone. */
 #define STREET_DEMO_MODEL 25	/**< Model of the demo's ad. */
 #define STREET_TABLE	  64	/**< Words of the ranking table. */
@@ -169,19 +158,11 @@
  * DS variables of the street (kept in the data segment image, as other
  * unported code uses them too).
  */
-#define STREET_HERE			0x7f86 /**< s16: an opponent's car stands. */
-#define STREET_WAITRESS		0x6c84 /**< s16: -1 off, 0 away, 1 here. */
-#define STREET_CALLED		0x6c88 /**< s16: 1 after the ORDER sign. */
 #define STREET_FIRST		0x6ca2 /**< s16: first ranking of a visit. */
 #define STREET_COUNT		0x6c86 /**< s16: ranked opponents. */
 #define STREET_PICKS		0x6c8a /**< s16[]: ranked opponent indexes. */
 #define STREET_LAST_PICK	0x51f8 /**< s16: the last picked opponent. */
-#define STREET_SEEN			0x51f0 /**< s16: cars that drove off. */
-#define STREET_INDEX		0x7f82 /**< s16: index of the opponent. */
-#define STREET_RECORD		0x7d84 /**< u16: DS offset of its record. */
-#define STREET_MODEL		0x7648 /**< s16: its car model. */
 #define STREET_MODEL_AT		0x7d7a /**< u16: DS offset of the model. */
-#define STREET_NO_DRIVER	0x7d40 /**< s16: the car has no driver. */
 #define STREET_CHALLENGE	0x8256 /**< s16: set before a challenge. */
 #define STREET_TALLY		0x4970 /**< s16: unknown (saved). */
 #define STREET_TALLY_A		0x4972 /**< s16: unknown (saved). */
@@ -342,8 +323,6 @@ static uint8_t street__modelClass(
 	int16_t model
 );
 
-static int16_t street__strangerChance(void);
-
 static void street__figureFrame(
 	int16_t frame,
 	int		surface
@@ -375,15 +354,6 @@ static void street__rankOpponents(
 	int16_t all
 );
 
-static int16_t street__pickOpponent(
-	int16_t strangerChance,
-	int16_t all
-);
-
-static void street__select(
-	int16_t index
-);
-
 static bool street__waitress(
 	int16_t leaving,
 	int16_t here,
@@ -393,10 +363,6 @@ static bool street__waitress(
 
 static int16_t street__waitressChance(
 	int16_t onStrip
-);
-
-static void street__trimWord(
-	char * pText
 );
 
 static void street__drawCar(
@@ -496,7 +462,7 @@ void street_visit(void) {
 		soon = false;
 
 		int16_t chance =
-			carMode == CARS_DRAW_DRIVE_IN ? 0 : street__strangerChance();
+			carMode == CARS_DRAW_DRIVE_IN ? 0 : street_strangerChance();
 
 		calendar_checkEnd();
 
@@ -537,7 +503,7 @@ void street_visit(void) {
 				globals_timeout = globals_ticks;
 			}
 
-			int16_t index = street__pickOpponent(chance, 0);
+			int16_t index = street_pickOpponent(chance, 0);
 
 			street__showCar(index, carMode, 2);
 			carMode = CARS_DRAW_SCROLL_IN;
@@ -810,7 +776,7 @@ int16_t street_rank(void) {
  * 			when DS:0x817d is 1, else 50.
  *
  ******************************************************************************/
-static int16_t street__strangerChance(void) {
+int16_t street_strangerChance(void) {
 	if (exe_readS16(STREET_MODEL) == STREET_DEMO_MODEL) {
 		return 0;
 	}
@@ -948,7 +914,7 @@ static void street__rankOpponents(
  * 			one more draw.
  *
  ******************************************************************************/
-static int16_t street__pickOpponent(
+int16_t street_pickOpponent(
 	int16_t strangerChance,
 	int16_t all
 ) {
@@ -987,10 +953,12 @@ static int16_t street__pickOpponent(
  * 			0x827c paint, 0x8280 hood). An opponent with a driver is
  * 			marked as met, and after enough races (record +12) may get a
  * 			new sticker, lose both bumpers or get a chopped roof; the
- * 			chances grow with the model's class.
+ * 			chances grow with the model's class. PC_1000_98ba (Amiga
+ * 			43:06b0) draws the same random numbers and sets the paint
+ * 			with SetCarPaint (Amiga 8:0098).
  *
  ******************************************************************************/
-static void street__select(
+void street_select(
 	int16_t index
 ) {
 	uint16_t record = (uint16_t)(STATE_ADS + index * STATE_AD_SIZE);
@@ -1046,7 +1014,12 @@ static void street__select(
 	exe_writeU16(STATE_GARAGE_BODY, body);
 	exe_writeU16(STATE_GARAGE_TIRES, (uint16_t)((fitted >> 4) & 3));
 	exe_writeU16(STATE_GARAGE_PAINT, (uint16_t)paint);
-	cars_setPaint(paint);
+	if (amiga_active()) {
+		video_amigaPaint = paint;
+		video_amigaSetCarPaint(paint);
+	} else {
+		cars_setPaint(paint);
+	}
 	exe_writeU16(STATE_GARAGE_HOOD, hood);
 }
 
@@ -1143,7 +1116,7 @@ static int16_t street__waitressChance(
  * \details	Port of FUN_1000_9256.
  *
  ******************************************************************************/
-static void street__trimWord(
+void street_trimWord(
 	char * pText
 ) {
 	for (;;) {
@@ -1259,7 +1232,7 @@ static void street__drawCar(
 			break;
 		}
 
-		street__trimWord(pText);
+		street_trimWord(pText);
 	}
 
 	exe_writeU16(STREET_STATUS_W, (uint16_t)width);
@@ -1657,7 +1630,7 @@ static void street__sentence(void) {
 		globals_timeout = globals_ticks +
 			(uint32_t)(first ? STREET_FIRST_WAIT : STREET_NEXT_WAIT);
 
-		int16_t chance = first ? 0 : street__strangerChance();
+		int16_t chance = first ? 0 : street_strangerChance();
 		int16_t event;
 
 		do {
@@ -1676,7 +1649,7 @@ static void street__sentence(void) {
 				cursor_set(CURSOR_SHOW_NOW);
 			}
 
-			street__showCar(street__pickOpponent(chance, 1), carMode, 1);
+			street__showCar(street_pickOpponent(chance, 1), carMode, 1);
 			carMode = CARS_DRAW_SCROLL_IN;
 			*exe_data(STREET_STATUS) = 0;
 			ui_status(
@@ -1829,7 +1802,7 @@ static void street__win(void) {
 	globals_drawThrough = 0;
 	video_showPalette();
 	exe_writeU16(hoodAt, STREET_WIN_HOOD);
-	street__select(STREET_NOBODY);
+	street_select(STREET_NOBODY);
 
 	const uint8_t * pAd = exe_data(exe_readU16(STREET_RECORD));
 
@@ -2006,7 +1979,7 @@ static void street__showCar(
 	int16_t mode,
 	int16_t how
 ) {
-	street__select(index);
+	street_select(index);
 
 	if (how == 1) {
 		exe_writeU16(CARS_PASSING, 1);
@@ -2047,6 +2020,40 @@ static void street__carLeaves(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Make a car of the opponent's model to look under its hood.
+ *
+ * \return	The car record, at STREET_HOOD_CAR.
+ *
+ * \details	Part of FUN_1000_a265 (Amiga 43:1066), which builds the car
+ * 			and its parts in its stack frame. cars_create draws the paint
+ * 			and +0x20 from the random numbers as for a bought car.
+ *
+ ******************************************************************************/
+uint16_t street_hoodCar(void) {
+	uint16_t car = STREET_HOOD_CAR;
+
+	memset(exe_data(car), 0, STATE_CAR_SIZE + 7 * STATE_PART_SIZE);
+	exe_writeU16((uint16_t)(car + STATE_CAR_GEARBOX), STREET_HOOD_PARTS);
+	exe_writeU16(
+		(uint16_t)(car + STATE_CAR_TIRES),
+		(uint16_t)(STREET_HOOD_PARTS + STATE_PART_SIZE)
+	);
+
+	/* Engine, manifold and the three carburetors take the other five. */
+	for (int slot = 0; slot < 5; slot++) {
+		exe_writeU16(
+			(uint16_t)(car + STATE_CAR_ENGINE + slot * 2),
+			(uint16_t)(STREET_HOOD_PARTS + (2 + slot) * STATE_PART_SIZE)
+		);
+	}
+
+	cars_create(exe_readS16(STREET_MODEL), 0, car);
+
+	return car;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Look under the hood of the opponent's car.
  *
  * \details	Port of FUN_1000_a265. A car of the opponent's model
@@ -2071,24 +2078,8 @@ static void street__underHood(void) {
 		STREET_HOOD_HEIGHT
 	);
 
-	uint16_t car = STREET_HOOD_CAR;
+	uint16_t car = street_hoodCar();
 
-	memset(exe_data(car), 0, STATE_CAR_SIZE + 7 * STATE_PART_SIZE);
-	exe_writeU16((uint16_t)(car + STATE_CAR_GEARBOX), STREET_HOOD_PARTS);
-	exe_writeU16(
-		(uint16_t)(car + STATE_CAR_TIRES),
-		(uint16_t)(STREET_HOOD_PARTS + STATE_PART_SIZE)
-	);
-
-	/* Engine, manifold and the three carburetors take the other five. */
-	for (int slot = 0; slot < 5; slot++) {
-		exe_writeU16(
-			(uint16_t)(car + STATE_CAR_ENGINE + slot * 2),
-			(uint16_t)(STREET_HOOD_PARTS + (2 + slot) * STATE_PART_SIZE)
-		);
-	}
-
-	cars_create(exe_readS16(STREET_MODEL), 0, car);
 	hood_open(car);
 	ui_status(-1, exe_text(STREET_HOOD_TEXT), 0);
 	ui_open(STREET_HOOD_SCREEN);

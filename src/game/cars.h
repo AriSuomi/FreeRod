@@ -92,6 +92,16 @@ typedef struct cars_setup_tag {
 } cars_Setup;
 
 /**
+ * An opponent's car as the Amiga DrawCar (33:0778) gets it.
+ */
+typedef struct cars_amiga_opponent_tag {
+	int16_t model;	 /**< Its model. */
+	uint8_t flags;	 /**< CARS_FLAG_ bits. */
+	int		sticker; /**< Sticker number, 1..8, or 0. */
+	int		driver;	 /**< Picture of the driver (57:9af2). */
+} cars_AmigaOpponent;
+
+/**
  * Where the Amiga DrawCar (33:0778) moves a car outside the garage.
  */
 typedef struct cars_amiga_scene_tag {
@@ -100,6 +110,9 @@ typedef struct cars_amiga_scene_tag {
 	plat_ImageHandle front;		/**< Floor seen through the mask, or 0. */
 	int				 frontRows; /**< Rows of the front image. */
 	int				 gap;		/**< Car rows below the front (57:6970). */
+	bool			 pauses;	/**< Keep the dos.library Delays. */
+
+	const cars_AmigaOpponent * pOpponent; /**< NULL for the car in use. */
 } cars_AmigaScene;
 
 /*******************************************************************************
@@ -274,6 +287,14 @@ void cars_amigaSceneIn(
 );
 
 void cars_amigaSceneOut(
+	const cars_AmigaScene * pScene
+);
+
+void cars_amigaScenePass(
+	const cars_AmigaScene * pScene
+);
+
+void cars_amigaSceneDraw(
 	const cars_AmigaScene * pScene
 );
 

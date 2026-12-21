@@ -38,12 +38,16 @@
 #define SCREEN_SCREENS		 0x30cc
 #define SCREEN_RECORD		 20
 #define SCREEN_POINTER		 0x19d0
-#define SCREEN_POINTER_SIZE	 18 /**< Bytes of a pointer record. */
-#define SCREEN_POINTER_ROWS	 6	/**< Record: rows of the shape. */
-#define SCREEN_POINTER_X	 8	/**< Record: hot spot column. */
-#define SCREEN_POINTER_Y	 10 /**< Record: hot spot row. */
-#define SCREEN_STATION		 23 /**< Gas station hotspots. */
-#define SCREEN_SPOTS		 7	/**< Station events 1..6 plus one. */
+#define SCREEN_POINTER_SIZE	 18			/**< Bytes of a pointer record. */
+#define SCREEN_POINTER_ROWS	 6			/**< Record: rows of the shape. */
+#define SCREEN_POINTER_X	 8			/**< Record: hot spot column. */
+#define SCREEN_POINTER_Y	 10			/**< Record: hot spot row. */
+#define SCREEN_STATION		 23			/**< Gas station hotspots. */
+#define SCREEN_STREET		 21			/**< Street hotspots. */
+#define SCREEN_SPOTS		 7			/**< Station events 1..6 plus one. */
+#define SCREEN_NAMES		 17			/**< List of opponents. */
+#define SCREEN_NAME_ROWS	 9			/**< Rows of that list. */
+#define SCREEN_UNSET		 0xffffffff /**< Label after OpenScreen. */
 
 #define SCREEN_BANKROLL		 0x15e8
 #define SCREEN_AD_ROWS		 24
@@ -119,7 +123,7 @@ static uint32_t			screen__pollHover;	 /**< Status label of polls. */
 /** Pointer record of the polls. */
 static int screen__pollNumber = 2;
 
-/** Gas station records by event: on, left, top, right, bottom. */
+/** Station or street records by event: on, left, top, right, bottom. */
 static int screen__spots[SCREEN_SPOTS][5];
 
 /*******************************************************************************
@@ -295,6 +299,34 @@ static plat_ImageHandle screen__amigaPointer(
 static void screen__amigaStatus(
 	uint32_t label
 ) {
+	const char * pName = NULL;
+
+	if (label) {
+		pName = label <= HOTDATA_AMIGA_STICKER_COUNT
+			? hotdata_amigaStickerName((int)label)
+			: (const char *)amiga_data(
+				  (int)(label >> 16) - 1, label & 0xffff, 32
+			  );
+
+		if (pName && !memchr(pName, 0, 32)) {
+			pName = NULL;
+		}
+	}
+	screen_amigaShowStatus(pName);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Center a text on the status line.
+ *
+ * \param	pText			Text, or NULL to clear the line.
+ *
+ * \details	Port of the centered case of ShowStatus (Amiga 2:0088).
+ *
+ ******************************************************************************/
+void screen_amigaShowStatus(
+	const char * pText
+) {
 	plat_fillRect(
 		screen__statusLeft,
 		191,
@@ -303,21 +335,23 @@ static void screen__amigaStatus(
 		video_amigaStatusColors[1]
 	);
 
-	if (label) {
-		const char * pName = label <= HOTDATA_AMIGA_STICKER_COUNT
-			? hotdata_amigaStickerName((int)label)
-			: (const char *)amiga_data(
-				  (int)(label >> 16) - 1, label & 0xffff, 32
-			  );
+	if (pText) {
+		int width = screen_amigaText(-1, 0, pText, 0);
+		int left = screen__statusLeft + (screen__statusWidth - width) / 2;
 
-		if (pName && memchr(pName, 0, 32)) {
-			int width = screen_amigaText(-1, 0, pName, 0);
-
-			int left = screen__statusLeft + (screen__statusWidth - width) / 2;
-
-			screen_amigaText(left, 191, pName, video_amigaStatusColors[0]);
-		}
+		screen_amigaText(left, 191, pText, video_amigaStatusColors[0]);
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The width of the status line right of the bankroll.
+ *
+ * \return	Pixels.
+ *
+ ******************************************************************************/
+int screen_amigaStatusWidth(void) {
+	return screen__statusWidth;
 }
 
 /** ****************************************************************************
@@ -377,8 +411,9 @@ static int16_t screen__amigaEvent(
 	bool	 key = pMessage->messageClass == INPUT_AMIGA_IDCMP_RAWKEY;
 	uint32_t label = 0;
 	int16_t	 event = 0;
+	bool	 placed = screen == SCREEN_STATION || screen == SCREEN_STREET;
 
-	if (screen == SCREEN_STATION) {
+	if (placed) {
 		bool keyed = false;
 
 		event = screen__amigaSpotEvent(
@@ -388,8 +423,7 @@ static int16_t screen__amigaEvent(
 			return event;
 		}
 	}
-	for (unsigned offset = list & 0xffff; screen != SCREEN_STATION;
-		 offset += SCREEN_RECORD) {
+	for (unsigned offset = list & 0xffff; !placed; offset += SCREEN_RECORD) {
 		const uint8_t * pItem = amiga_data(hunk, offset, SCREEN_RECORD);
 
 		if (!pItem) {
@@ -482,7 +516,7 @@ static int16_t screen__amigaEvent(
 		return event;
 	}
 
-	if (screen == 7 || screen == 9) {
+	if (screen == 7 || screen == 9 || screen == SCREEN_NAMES) {
 		uint32_t row = event > 0 ? (uint32_t)event : 0;
 		if (*pHover != row) {
 			*pHover = row;
@@ -660,6 +694,41 @@ int16_t screen_amigaPoll(
 
 /** ****************************************************************************
  *
+ * \brief	Wait once for a hotspot and drop what comes afterwards.
+ *
+ * \param	screen			Descriptor table index.
+ * \param	units			Six signals per unit, at least 1.
+ *
+ * \return	Selected event, or zero when the time is up.
+ *
+ * \details	OpenScreen (Amiga 4:05bc), WaitEvent (19:01c6) and
+ *			CloseScreen while 57:3a8e is set: the window has no
+ *			messages between two waits, so input during the caller's
+ *			drawing is lost. OpenScreen sets 57:496e to 32000, so the
+ *			first message writes the status line again.
+ *
+ ******************************************************************************/
+int16_t screen_amigaWaitOnce(
+	int screen,
+	int units
+) {
+	uint32_t		 hover = SCREEN_UNSET;
+	plat_ImageHandle pointer = screen__amigaPointer(2);
+
+	screen__timeout = units;
+
+	int16_t event = screen__amigaWait(screen, pointer, 2, &hover, NULL);
+
+	screen__timeout = 0;
+	input_amigaModifyIdcmp(0);
+	plat_setCursor(0, 0, 0, 0, 0);
+	plat_imageDestroy(pointer);
+
+	return event;
+}
+
+/** ****************************************************************************
+ *
  * \brief	End the polls of screen_amigaPoll.
  *
  * \details	FUN_0014018c (Amiga 19:018c) after 57:3a8e is set again.
@@ -733,16 +802,45 @@ void screen_amigaSpot(
 	if (action <= 0 || action >= SCREEN_SPOTS) {
 		return;
 	}
-	screen__spots[action][0] = 1;
-	screen__spots[action][1] = left;
-	screen__spots[action][2] = top;
-	screen__spots[action][3] = left + width - 1;
-	screen__spots[action][4] = top + height - 1;
+	screen_amigaSpotEdges(
+		action, left, top, left + width - 1, top + height - 1
+	);
 }
 
 /** ****************************************************************************
  *
- * \brief	Match a key or the pointer against the gas station hotspots.
+ * \brief	Place and switch on a hotspot by its edges.
+ *
+ * \param	action			Event of the record (1..6).
+ * \param	left			Left edge.
+ * \param	top				Top edge.
+ * \param	right			Right edge, exclusive.
+ * \param	bottom			Bottom edge, exclusive.
+ *
+ * \details	PC_1000_a0f8 (Amiga 43:0ebe) writes the records of screen
+ *			21 this way; see screen__amigaSpotEvent for the order.
+ *
+ ******************************************************************************/
+void screen_amigaSpotEdges(
+	int action,
+	int left,
+	int top,
+	int right,
+	int bottom
+) {
+	if (action <= 0 || action >= SCREEN_SPOTS) {
+		return;
+	}
+	screen__spots[action][0] = 1;
+	screen__spots[action][1] = left;
+	screen__spots[action][2] = top;
+	screen__spots[action][3] = right;
+	screen__spots[action][4] = bottom;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Match a key or the pointer against placed hotspots.
  *
  * \param	hunk			Hunk of the records.
  * \param	first			Offset of the first record.
@@ -752,7 +850,7 @@ void screen_amigaSpot(
  *
  * \return	Event under the pointer or of the key, or zero.
  *
- * \details	FindHotspot (Amiga 4:018c) over screen 23 with the bits
+ * \details	FindHotspot (Amiga 4:018c) over screen 23 or 21 with the bits
  *			and bounds of screen_amigaSpot, in the order PC_1000_b425
  *			(Amiga 4:0772) sorts them: by left, then top edge.
  *			PC_1000_b49c stores left + width - 1 and top + height - 1,
@@ -1485,6 +1583,99 @@ int screen_amigaList(
 	plat_setCursor(0, 0, 0, 0, 0);
 	plat_imageDestroy(pointer);
 	plat_copyRect(2, 0, 32, 24, 272, 144);
+	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Choose a name on screen 17.
+ *
+ * \param	pNames			Names of the rows.
+ * \param	count			Names, at least 1.
+ * \param	pSelected		Current index.
+ *
+ * \return	Action button event: -3 Call or -4 Forget it.
+ *
+ * \details	RunListSaved and RunList (Amiga 4:0fdc, 08c4) without
+ *			conditions. The records give nine rows, the caption line
+ *			below and the arrows, whose page step is the row count.
+ *
+ ******************************************************************************/
+int screen_amigaNames(
+	const char * const * pNames,
+	int					 count,
+	int *				 pSelected
+) {
+	uint32_t base =
+		amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + SCREEN_NAMES * 4) & 0xffff;
+	int first = 0;
+
+	if (*pSelected > 0 && count > SCREEN_NAME_ROWS) {
+		int last = count - SCREEN_NAME_ROWS;
+
+		first = *pSelected < last ? *pSelected : last;
+	}
+	plat_copyRect(0, 2, 84, 36, 168, 124);
+	screen_amigaPanel(
+		13, 88, 40, 144, 88, amiga_readU32(SCREEN_DATA, base + 2)
+	);
+	screen_amigaPanel(13, 88, 128, 144, 27, 0);
+	for (uint32_t item = base + 12 * SCREEN_RECORD;; item += SCREEN_RECORD) {
+		screen__amigaButton(item, 0);
+		if (amiga_readU16(SCREEN_DATA, item) & 2) {
+			break;
+		}
+	}
+
+	plat_ImageHandle pointer = screen__amigaPointer(2);
+	uint32_t		 hover = 0;
+	int				 event;
+
+	for (;;) {
+		video_amigaUiColors(13);
+		plat_fillRect(95, 50, 137, 8 * SCREEN_NAME_ROWS, globals_fillColor);
+		for (int row = 0; row < SCREEN_NAME_ROWS && first + row < count;
+			 row++) {
+			uint8_t ink = hover == (unsigned)(row + 1) ? video_amigaUiColor3
+													   : globals_textColor;
+
+			screen_amigaText(95, 50 + row * 8, pNames[first + row], ink);
+		}
+
+		const char * pName = pNames[*pSelected];
+
+		plat_fillRect(88, 129, 144, 8, globals_fillColor);
+		screen_amigaText(
+			88 + (144 - screen_amigaText(-1, 0, pName, 0)) / 2,
+			129,
+			pName,
+			globals_textColor
+		);
+		event = screen__amigaWait(SCREEN_NAMES, pointer, 2, &hover, NULL);
+		if (event > 0) {
+			if (event <= SCREEN_NAME_ROWS && first + event <= count) {
+				*pSelected = first + event - 1;
+			}
+		} else if (event >= -10 && event <= -7) {
+			static const int steps[] = {
+				-1, -SCREEN_NAME_ROWS, SCREEN_NAME_ROWS, 1
+			};
+
+			first += steps[-event - 7];
+			if (first < 0) {
+				first = 0;
+			} else if (first >= count) {
+				first = count - 1;
+			}
+		} else {
+			break;
+		}
+	}
+	input_amigaModifyIdcmp(0);
+	plat_setCursor(0, 0, 0, 0, 0);
+	plat_imageDestroy(pointer);
+	plat_copyRect(2, 0, 84, 36, 168, 124);
+
 	return event;
 }
 

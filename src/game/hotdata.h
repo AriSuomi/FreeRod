@@ -25,7 +25,8 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define HOTDATA_AMIGA_STICKER_COUNT 8 /**< Door stickers, numbered 1..8. */
+#define HOTDATA_AMIGA_STICKER_COUNT 8  /**< Door stickers, numbered 1..8. */
+#define HOTDATA_AMIGA_DRIVER_COUNT	22 /**< Opponents and the last car. */
 
 /*******************************************************************************
 ;
@@ -64,6 +65,11 @@ const int16_t * hotdata_amigaSticker(
 
 const char * hotdata_amigaStickerName(
 	int sticker
+);
+
+const char * hotdata_amigaDriver(
+	int	  index,
+	int * pPicture
 );
 
 void hotdata_loadHallOfFame(void);

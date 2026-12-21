@@ -631,6 +631,18 @@ void input_amigaCenterPointer(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Let the next pointer change center the pointer again.
+ *
+ * \details	PC_1000_ab8b (Amiga 43:18d8) clears 57:3b82 on arriving on
+ * 			the street.
+ *
+ ******************************************************************************/
+void input_amigaAllowCenter(void) {
+	input__amigaCentered = 0;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Choose the messages the game's window gets.
  *
  * \param	flags			INPUT_AMIGA_IDCMP_ bits; 0 stops them.

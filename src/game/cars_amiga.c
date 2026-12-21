@@ -64,6 +64,17 @@
 #define CARS_AMIGA_TURN			4	 /**< Pixels per wheel cell. */
 #define CARS_AMIGA_FRONT_ROWS	64	 /**< Most rows a foreground masks. */
 #define CARS_AMIGA_LAST_SHIFT	14	 /**< Last shift of FUN_00010604. */
+#define CARS_AMIGA_LAST_MODEL	25	 /**< The car without a blower. */
+#define CARS_AMIGA_HEAD			14	 /**< Most driver rows, low roof. */
+
+/*
+ * dos.library Delay ticks of DrawCar (33:0778).
+ */
+#define CARS_AMIGA_PAUSE_START	10 /**< After the car buffer is drawn. */
+#define CARS_AMIGA_PAUSE_IN		6  /**< Before a car comes in. */
+#define CARS_AMIGA_PAUSE_OUT	10 /**< Before the starter. */
+#define CARS_AMIGA_PAUSE_ENGINE 32 /**< Before a car drives off. */
+#define CARS_AMIGA_PAUSE_END	5  /**< When the car has moved. */
 
 /*******************************************************************************
 ;
@@ -77,6 +88,10 @@ typedef struct cars__sprite_tag {
 	plat_ImageHandle shadow;	 /**< Ends of the ground shadow. */
 	plat_ImageHandle wheel[3];	 /**< Old, empty hub and replacement. */
 	plat_ImageHandle jack;		 /**< Jack strip. */
+	plat_ImageHandle driver;	 /**< Driver behind the body, or 0. */
+	int				 driverSkip; /**< Driver rows cut off at the top. */
+	int				 driverRows; /**< Driver rows drawn. */
+	int				 driverDown; /**< Rows from the body top to them. */
 	int				 left;		 /**< Body origin. */
 	int				 width;		 /**< Body width. */
 	int				 height;	 /**< Body height. */
@@ -108,6 +123,35 @@ static void cars__amigaTurnWheels(
 	int	  speed,
 	bool  backward,
 	int * pShown
+);
+
+static bool cars__amigaCompose(
+	cars__Sprite *	   pCar,
+	const cars_Parts * pParts,
+	bool			   blower,
+	bool			   place,
+	int				   bottom
+);
+
+static void cars__amigaDrawDriver(
+	const cars__Sprite * pCar,
+	int					 top,
+	const int *			 pClip
+);
+
+static void cars__amigaRollIn(
+	cars__Sprite *			pCar,
+	const cars_AmigaScene * pScene
+);
+
+static void cars__amigaRollOut(
+	cars__Sprite *			pCar,
+	const cars_AmigaScene * pScene
+);
+
+static void cars__amigaPause(
+	const cars_AmigaScene * pScene,
+	int16_t					ticks
 );
 
 /*******************************************************************************
@@ -472,13 +516,47 @@ static bool cars__amigaPrepare(
 	if (current) {
 		model = exe_readS16((uint16_t)(car + STATE_CAR_MODEL));
 	}
+	cars_Parts parts;
+
+	cars_amigaReadParts(current ? -1 : model, &parts);
+
+	return cars__amigaCompose(
+		pCar,
+		&parts,
+		parts.engine == 2 && model != CARS_AMIGA_LAST_MODEL,
+		current,
+		bottom
+	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Create the layers of a car from its parts.
+ *
+ * \param	pCar			Sprite handles and geometry.
+ * \param	pParts			Model, tires and body changes.
+ * \param	blower			The engine detail shows.
+ * \param	place			Keep the car's place for the hotspots.
+ * \param	bottom			First row below the tires.
+ *
+ * \return	True when the car and wheel resources exist.
+ *
+ * \details	The layers of PC_1f38_8866 (Amiga 33:0000).
+ *
+ ******************************************************************************/
+static bool cars__amigaCompose(
+	cars__Sprite *	   pCar,
+	const cars_Parts * pParts,
+	bool			   blower,
+	bool			   place,
+	int				   bottom
+) {
+	int				model = pParts->model;
 	int				at = STATE_MODELS + model * STATE_MODEL_SIZE;
 	const uint8_t * pPos =
 		exe_data((uint16_t)(STATE_MODEL_OFFSETS + 12 * model));
-	cars_Parts parts;
-	cars_amigaReadParts(current ? -1 : model, &parts);
 	int wheel = amiga_readU16(
-		CARS_AMIGA_HUNK, CARS_AMIGA_WHEELS + 2 * parts.tires
+		CARS_AMIGA_HUNK, CARS_AMIGA_WHEELS + 2 * pParts->tires
 	);
 	int body =
 		lib_indexFromAmigaId(exe_readU16((uint16_t)(at + STATE_MODEL_BODY)));
@@ -492,7 +570,7 @@ static bool cars__amigaPrepare(
 	int left = ((20 - (width + 12) / 16) / 2) * 16 + 2;
 	int top = bottom - pBody->height;
 
-	if (current) {
+	if (place) {
 		exe_writeU16(STATE_CAR_LEFT, (uint16_t)left);
 		exe_writeU16(STATE_CAR_TOP, (uint16_t)top);
 		exe_writeU16(STATE_CAR_HEIGHT, (uint16_t)pBody->height);
@@ -503,14 +581,109 @@ static bool cars__amigaPrepare(
 	pCar->height = pBody->height;
 	pCar->tireHeight = pTire->height;
 	pCar->pPos = pPos;
-	pCar->body = cars__amigaBody(body, &parts, pPos);
+	pCar->body = cars__amigaBody(body, pParts, pPos);
 	pCar->shadow = screen_amigaMasked(lib_indexFromAmigaId(179));
 	pCar->wheel[2] = screen_amigaMasked(lib_indexFromAmigaId(wheel));
-	if (parts.engine == 2 && model != 25) {
+	if (blower) {
 		int patch = STATE_MODEL_PARTS + model * STATE_MODEL_SIZE;
-		int blower = exe_readS16((uint16_t)(patch + STATE_PARTS_BLOWER));
-		pCar->blower = screen_amigaMasked(lib_indexFromAmigaId(blower));
+		int detail = exe_readS16((uint16_t)(patch + STATE_PARTS_BLOWER));
+		pCar->blower = screen_amigaMasked(lib_indexFromAmigaId(detail));
 	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Seat the driver of an opponent's car.
+ *
+ * \param	pCar			Car sprites.
+ * \param	picture			Resource number of the driver.
+ * \param	chopped			The roof is chopped.
+ *
+ * \details	Part of PC_1f38_8866 (Amiga 33:0000) for parameter 4. The
+ *			driver sits with the lower edge at the model's third and
+ *			fourth byte of 57:57a4 and is drawn before the body. Under
+ *			a chopped roof the lowest rows go, half of what is above
+ *			13, and then all but 14 at the top.
+ *
+ ******************************************************************************/
+static void cars__amigaDriver(
+	cars__Sprite * pCar,
+	int			   picture,
+	bool		   chopped
+) {
+	int					 index = lib_indexFromAmigaId(picture);
+	const lib_Resource * pDriver = lib_get(index);
+
+	if (!pDriver) {
+		return;
+	}
+
+	int height = pDriver->height;
+	int below = 0;
+	int above = 0;
+
+	if (chopped) {
+		if (height >= CARS_AMIGA_HEAD) {
+			below = (height - CARS_AMIGA_HEAD + 1) >> 1;
+		}
+		if (height - below > CARS_AMIGA_HEAD) {
+			above = height - below - CARS_AMIGA_HEAD;
+		}
+	}
+	pCar->driver = screen_amigaMasked(index);
+	pCar->driverSkip = above;
+	pCar->driverRows = height - below - above;
+	pCar->driverDown = above + below + pCar->pPos[3] - height;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Prepare the car that moves through a scene.
+ *
+ * \param	pCar			Sprite handles and geometry.
+ * \param	pScene			Bottom row and the opponent, if any.
+ *
+ * \return	True when the car and wheel resources exist.
+ *
+ * \details	Start of DrawCar (Amiga 33:0778). An opponent's car has the
+ *			model's own tires, body changes from its flags (parameter
+ *			4) and a driver.
+ *
+ ******************************************************************************/
+static bool cars__amigaSceneCar(
+	cars__Sprite *			pCar,
+	const cars_AmigaScene * pScene
+) {
+	const cars_AmigaOpponent * pOther = pScene->pOpponent;
+	cars_Parts				   parts;
+
+	if (!pOther) {
+		return cars__amigaPrepare(pCar, -1, pScene->bottom);
+	}
+
+	cars_amigaReadParts(pOther->model, &parts);
+	parts.mods = (uint16_t)(pOther->sticker << 8);
+	if (pOther->flags & CARS_FLAG_FRONT_BUMPER) {
+		parts.mods |= CARS_MOD_FRONT;
+	}
+	if (pOther->flags & CARS_FLAG_REAR_BUMPER) {
+		parts.mods |= CARS_MOD_REAR;
+	}
+	if (pOther->flags & CARS_FLAG_ROOF) {
+		parts.mods |= CARS_MOD_ROOF;
+	}
+
+	bool blower = (pOther->flags & CARS_FLAG_BLOWER) != 0 &&
+		pOther->model != CARS_AMIGA_LAST_MODEL;
+
+	if (!cars__amigaCompose(pCar, &parts, blower, true, pScene->bottom)) {
+		return false;
+	}
+	cars__amigaDriver(
+		pCar, pOther->driver, (pOther->flags & CARS_FLAG_ROOF) != 0
+	);
 
 	return true;
 }
@@ -529,6 +702,7 @@ static void cars__amigaFree(
 	plat_imageDestroy(pCar->shadow);
 	plat_imageDestroy(pCar->blower);
 	plat_imageDestroy(pCar->jack);
+	plat_imageDestroy(pCar->driver);
 	for (int index = 0; index < 3; index++) {
 		plat_imageDestroy(pCar->wheel[index]);
 	}
@@ -591,12 +765,44 @@ static void cars__amigaLayers(
 			NULL
 		);
 	}
+	cars__amigaDrawDriver(pCar, top, NULL);
 	plat_drawImage(pCar->body, left, top);
 	if (pCar->blower) {
 		plat_drawImage(
 			pCar->blower, left + pCar->pPos[5], top + pCar->pPos[6]
 		);
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the driver before the body goes over them.
+ *
+ * \param	pCar			Car sprites.
+ * \param	top				Top row of the body.
+ * \param	pClip			Rectangle (left, top, width, height), or NULL.
+ *
+ * \details	See cars__amigaDriver.
+ *
+ ******************************************************************************/
+static void cars__amigaDrawDriver(
+	const cars__Sprite * pCar,
+	int					 top,
+	const int *			 pClip
+) {
+	if (!pCar->driver) {
+		return;
+	}
+	plat_drawImagePart(
+		pCar->driver,
+		0,
+		pCar->driverSkip,
+		PLAT_WIDTH,
+		pCar->driverRows,
+		pCar->left + pCar->pPos[2],
+		top + pCar->driverDown,
+		pClip
+	);
 }
 
 /** ****************************************************************************
@@ -669,6 +875,7 @@ static void cars__amigaClippedLayers(
 			pClip
 		);
 	}
+	cars__amigaDrawDriver(pCar, top, pClip);
 	plat_drawImagePart(
 		pCar->body, 0, 0, width, pCar->height, left, top, pClip
 	);
@@ -1171,13 +1378,79 @@ void cars_amigaSceneIn(
 ) {
 	cars__Sprite car = { 0 };
 
-	if (!cars__amigaPrepare(&car, -1, pScene->bottom)) {
+	if (!cars__amigaSceneCar(&car, pScene)) {
 		return;
 	}
-	int words = (car.width + 12) / 16;
+	cars__amigaRollIn(&car, pScene);
+	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
+	cars__amigaFree(&car);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Drive a car in from the left and on out to the right.
+ *
+ * \param	pScene			Bottom row, floor page and foreground.
+ *
+ * \details	DrawCar (Amiga 33:0778) mode 3: mode 1, then the mover of
+ *			mode 2 at once, without its pauses, sounds and random
+ *			draws.
+ *
+ ******************************************************************************/
+void cars_amigaScenePass(
+	const cars_AmigaScene * pScene
+) {
+	cars__Sprite car = { 0 };
+
+	if (!cars__amigaSceneCar(&car, pScene)) {
+		return;
+	}
+	cars__amigaRollIn(&car, pScene);
+	cars__amigaRollOut(&car, pScene);
+	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
+	cars__amigaFree(&car);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wait as the original does around a moving car.
+ *
+ * \param	pScene			Scene; pauses says whether to wait.
+ * \param	ticks			dos.library Delay ticks.
+ *
+ * \details	Delay calls of DrawCar (Amiga 33:0778). The garage and the
+ *			gas station still leave them out (docs/amiga.md).
+ *
+ ******************************************************************************/
+static void cars__amigaPause(
+	const cars_AmigaScene * pScene,
+	int16_t					ticks
+) {
+	if (pScene->pauses) {
+		video_amigaDelay(ticks);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Move a car in from the left edge to its place.
+ *
+ * \param	pCar			Car sprites.
+ * \param	pScene			Bottom row, floor page and foreground.
+ *
+ * \details	Mover mode 1 as described at cars_amigaSceneIn.
+ *
+ ******************************************************************************/
+static void cars__amigaRollIn(
+	cars__Sprite *			pCar,
+	const cars_AmigaScene * pScene
+) {
+	int words = (pCar->width + 12) / 16;
 	int columns = (20 - words) >> 1;
 
 	video_amigaSetPointer(0);
+	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_START);
+	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_IN);
 	cars__amigaWheelStep = 0;
 	cars__amigaWheelTurn = 0;
 	cars__amigaShown = 0;
@@ -1187,7 +1460,7 @@ void cars_amigaSceneIn(
 		for (int shift = 0; shift < 16; shift += 2) {
 			int origin = 16 * (count - words - 2) + shift;
 
-			cars__amigaSceneStep(&car, pScene, origin, 0, 16 * count, 2);
+			cars__amigaSceneStep(pCar, pScene, origin, 0, 16 * count, 2);
 		}
 	}
 	for (int column = 0; column <= columns; column++) {
@@ -1197,11 +1470,10 @@ void cars_amigaSceneIn(
 
 		for (int shift = 0; shift <= last; shift++) {
 			cars__amigaSceneStep(
-				&car, pScene, left + shift, left, right, 1
+				pCar, pScene, left + shift, left, right, 1
 			);
 		}
 	}
-	cars__amigaFree(&car);
 }
 
 /** ****************************************************************************
@@ -1230,24 +1502,45 @@ void cars_amigaSceneOut(
 ) {
 	cars__Sprite car = { 0 };
 
-	if (!cars__amigaPrepare(&car, -1, pScene->bottom)) {
+	if (!cars__amigaSceneCar(&car, pScene)) {
 		return;
 	}
-	int words = (car.width + 12) / 16;
-	int column = (20 - words) >> 1;
-	int span = PLAT_WIDTH - 16 * column - car.width;
-	int full = span >> 4;
-	int rest = span & 15;
-
 	video_amigaSetPointer(0);
+	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_START);
+	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_OUT);
 	garage_amigaBoltSound();
+	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_ENGINE);
 	random_amigaRuntime();
 	cars__amigaShown = 0;
+	cars__amigaRollOut(&car, pScene);
+	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
+	cars__amigaFree(&car);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Move a parked car out over the right edge.
+ *
+ * \param	pCar			Car sprites.
+ * \param	pScene			Bottom row, floor page and foreground.
+ *
+ * \details	Mover mode 2 as described at cars_amigaSceneOut.
+ *
+ ******************************************************************************/
+static void cars__amigaRollOut(
+	cars__Sprite *			pCar,
+	const cars_AmigaScene * pScene
+) {
+	int words = (pCar->width + 12) / 16;
+	int column = (20 - words) >> 1;
+	int span = PLAT_WIDTH - 16 * column - pCar->width;
+	int full = span >> 4;
+	int rest = span & 15;
 
 	for (int word = column; word < column + full; word++) {
 		for (int shift = 0; shift < 16; shift++) {
 			cars__amigaSceneStep(
-				&car,
+				pCar,
 				pScene,
 				16 * word + shift,
 				16 * word,
@@ -1263,7 +1556,7 @@ void cars_amigaSceneOut(
 	if (rest > 2) {
 		for (int shift = 0; shift <= rest - 2; shift++) {
 			cars__amigaSceneStep(
-				&car, pScene, 16 * at + shift, 16 * at, 16 * (at + words + 1), 1
+				pCar, pScene, 16 * at + shift, 16 * at, 16 * (at + words + 1), 1
 			);
 		}
 	}
@@ -1276,7 +1569,7 @@ void cars_amigaSceneOut(
 
 		for (;;) {
 			cars__amigaSceneStep(
-				&car, pScene, 16 * word + shift, 16 * word, right, 2
+				pCar, pScene, 16 * word + shift, 16 * word, right, 2
 			);
 			if (shift >= CARS_AMIGA_LAST_SHIFT) {
 				break;
@@ -1289,7 +1582,30 @@ void cars_amigaSceneOut(
 		}
 		shift = 0;
 	}
-	cars__amigaFree(&car);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the stopped car of a scene.
+ *
+ * \param	pScene			Bottom row and the opponent, if any.
+ *
+ * \details	Stands for the car buffer DrawCar (Amiga 33:0778) leaves,
+ *			whose mask the waitress passes behind (36:01a0).
+ *
+ ******************************************************************************/
+void cars_amigaSceneDraw(
+	const cars_AmigaScene * pScene
+) {
+	cars__Sprite car = { 0 };
+	const int	 sets[] = { 2, 2 };
+
+	if (cars__amigaSceneCar(&car, pScene)) {
+		cars__amigaLayers(
+			&car, pScene->bottom, 0, sets, cars__amigaShown, NULL
+		);
+		cars__amigaFree(&car);
+	}
 }
 
 /** ****************************************************************************

@@ -39,6 +39,8 @@
 #define HOTDATA_AMIGA_PLACES 1676 /**< Block 6: 6 bytes a model (57:5ae4). */
 #define HOTDATA_AMIGA_DECALS 1892 /**< Block 9: 8 x 16 bytes (57:54b4). */
 #define HOTDATA_AMIGA_LABELS 48	  /**< First sticker text index. */
+#define HOTDATA_AMIGA_NAMES	 26	  /**< First opponent text index. */
+#define HOTDATA_AMIGA_WHO	 10	  /**< Bytes per opponent record. */
 #define HOTDATA_AMIGA_INDEX	 2020
 #define HOTDATA_AMIGA_TEXT	 2132
 #define HOTDATA_AMIGA_SPACE	 2048
@@ -81,6 +83,7 @@ static uint16_t hotdata__starts[HOTDATA_AMIGA_COUNT];
 static uint8_t	hotdata__lines[HOTDATA_AMIGA_COUNT];
 static int16_t	hotdata__stickers[HOTDATA_AMIGA_STICKER_COUNT][6];
 static uint16_t hotdata__stickerNames[HOTDATA_AMIGA_STICKER_COUNT];
+static uint16_t hotdata__drivers[HOTDATA_AMIGA_DRIVER_COUNT][2];
 
 /*******************************************************************************
 ;
@@ -208,7 +211,8 @@ void hotdata_loadHallOfFame(void) {
  *
  * \return	True if all three classes can supply seven distinct cars.
  *
- * \details	Part of LoadHotData (Amiga 1:01f4). Blocks two and three
+ * \details	Part of LoadHotData (Amiga 1:01f4). Block one holds the
+ * 			picture of each opponent (word +4). Blocks two and three
  * 			start at 57:5534 and 57:56a0. Block six (57:5ae4) holds the
  * 			filler and the windshields of each model, unsigned, in the
  * 			place of the PC's STATE_MODEL_POS. Block nine holds the sticker
@@ -269,6 +273,20 @@ bool hotdata_amigaLoadModels(void) {
 			hotdata__stickers[sticker][field] =
 				(int16_t)((pRecord[field * 2] << 8) | pRecord[field * 2 + 1]);
 		}
+	}
+	for (int driver = 0; driver < HOTDATA_AMIGA_DRIVER_COUNT; driver++) {
+		const uint8_t * pRecord = pFile + driver * HOTDATA_AMIGA_WHO;
+		const uint8_t * pName = pFile + HOTDATA_AMIGA_INDEX +
+			2 * (HOTDATA_AMIGA_NAMES + driver);
+		unsigned name = (pName[0] << 8) | pName[1];
+
+		if (name >= size - HOTDATA_AMIGA_TEXT) {
+			plat_freeFile(pFile);
+			return false;
+		}
+		hotdata__drivers[driver][0] = (uint16_t)name;
+		hotdata__drivers[driver][1] =
+			(uint16_t)((pRecord[4] << 8) | pRecord[5]);
 	}
 	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
 		const uint8_t * pModel =
@@ -404,4 +422,25 @@ const char * hotdata_amigaStickerName(
 	int sticker
 ) {
 	return hotdata__text + hotdata__stickerNames[sticker - 1];
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Get the name and the picture of an opponent.
+ *
+ * \param	index			Opponent, 0..21 (21: the car without a driver).
+ * \param	pPicture		Receives the resource number of the driver.
+ *
+ * \return	The name shown on the status line.
+ *
+ * \details	LoadHotData (Amiga 1:01f4) stores the address of the name
+ *			at +6 of the 10-byte record; the picture is the word +4.
+ *
+ ******************************************************************************/
+const char * hotdata_amigaDriver(
+	int	  index,
+	int * pPicture
+) {
+	*pPicture = hotdata__drivers[index][1];
+	return hotdata__text + hotdata__drivers[index][0];
 }

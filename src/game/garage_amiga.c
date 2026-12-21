@@ -881,16 +881,15 @@ static void garage__hoodBolts(
 
 /** ****************************************************************************
  *
- * \brief	Rebuild the clean bay before drawing the controls.
+ * \brief	Draw the engine bay with its parts.
  *
  * \param	pPictures		Engine, intake and three carburetors.
  * \param	layout			Intake subtype.
  *
- * \details	Port of PC_1f38_3e35 (Amiga 00200a8c) and the panel
- *			of PC_1f38_3f2d (00200b70).
+ * \details	Port of PC_1f38_3e35 (Amiga 00200a8c).
  *
  ******************************************************************************/
-static void garage__hoodBay(
+static void garage__hoodEngine(
 	const int * pPictures,
 	int			layout
 ) {
@@ -924,6 +923,24 @@ static void garage__hoodBay(
 			}
 		}
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Rebuild the clean bay and the panel of the current car.
+ *
+ * \param	pPictures		Engine, intake and three carburetors.
+ * \param	layout			Intake subtype.
+ *
+ * \details	PC_1f38_3e35 (Amiga 00200a8c) and the panel of
+ *			PC_1f38_3f2d (00200b70). Page two keeps the clean bay.
+ *
+ ******************************************************************************/
+static void garage__hoodBay(
+	const int * pPictures,
+	int			layout
+) {
+	garage__hoodEngine(pPictures, layout);
 	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(296)), 224, 0);
 	plat_copyRect(0, 2, 24, 4, 200, 181);
 }
@@ -1357,24 +1374,23 @@ static void garage__tune(
 
 /** ****************************************************************************
  *
- * \brief	Inspect the installed engine and return to the garage.
+ * \brief	Find the pictures of the engine parts of a car.
  *
- * \param	car				Active car record.
+ * \param	car				Car record.
+ * \param	pPictures		Receives engine, intake and three carburetors.
+ * \param	pLayout			Receives the intake subtype.
  *
- * \details	Opening and controls of PC_1000_81ab (Amiga 0030081a).
+ * \return	True for the small engine, whose intake 332 shows as 333.
+ *
+ * \details	Opening of PC_1000_81ab (Amiga 0030081a).
  *
  ******************************************************************************/
-void garage_amigaHood(
-	uint16_t car
+static bool garage__hoodPictures(
+	uint16_t car,
+	int *	 pPictures,
+	int *	 pLayout
 ) {
-	int	 pictures[5] = { 0 };
-	int	 layout = 0;
 	bool small = false;
-	bool loosen[6];
-
-	for (int bolt = 0; bolt < 6; bolt++) {
-		loosen[bolt] = *garage__hoodLevel(car, bolt) > 1;
-	}
 
 	for (int slot = 0; slot < 5; slot++) {
 		uint16_t part =
@@ -1387,10 +1403,55 @@ void garage_amigaHood(
 			if (!slot) {
 				small = flags == 0;
 			} else if (slot == 1) {
-				layout = (flags >> 3) & 7;
+				*pLayout = (flags >> 3) & 7;
 			}
-			pictures[slot] = small && picture == 332 ? 333 : picture;
+			pPictures[slot] = small && picture == 332 ? 333 : picture;
 		}
+	}
+
+	return small;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the engine bay of a car that is not the player's.
+ *
+ * \param	car				Car record.
+ *
+ * \details	PC_1000_81ab (Amiga 0030081a) with a car other than the
+ *			one in use: the bay without the panel, then it returns.
+ *
+ ******************************************************************************/
+void garage_amigaPeek(
+	uint16_t car
+) {
+	int pictures[5] = { 0 };
+	int layout = 0;
+
+	(void)garage__hoodPictures(car, pictures, &layout);
+	garage__hoodEngine(pictures, layout);
+	garage__hoodBolts(car, pictures, layout, -1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Inspect the installed engine and return to the garage.
+ *
+ * \param	car				Active car record.
+ *
+ * \details	Opening and controls of PC_1000_81ab (Amiga 0030081a).
+ *
+ ******************************************************************************/
+void garage_amigaHood(
+	uint16_t car
+) {
+	int	 pictures[5] = { 0 };
+	int	 layout = 0;
+	bool small = garage__hoodPictures(car, pictures, &layout);
+	bool loosen[6];
+
+	for (int bolt = 0; bolt < 6; bolt++) {
+		loosen[bolt] = *garage__hoodLevel(car, bolt) > 1;
 	}
 	plat_copyRect(0, 3, 0, 0, 320, 190);
 	garage__hoodBay(pictures, layout);

@@ -332,6 +332,31 @@ int16_t screen_amigaPoll(
 
 void screen_amigaPollEnd(void);
 
+int16_t screen_amigaWaitOnce(
+	int screen,
+	int units
+);
+
+void screen_amigaShowStatus(
+	const char * pText
+);
+
+int screen_amigaStatusWidth(void);
+
+void screen_amigaSpotEdges(
+	int action,
+	int left,
+	int top,
+	int right,
+	int bottom
+);
+
+int screen_amigaNames(
+	const char * const * pNames,
+	int					 count,
+	int *				 pSelected
+);
+
 void screen_amigaPollPointer(
 	int number
 );
