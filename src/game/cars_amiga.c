@@ -62,6 +62,8 @@
 #define CARS_AMIGA_GROUND		73	 /**< Top of the saved garage rows. */
 #define CARS_AMIGA_GROUND_ROWS	79	 /**< Rows down to the floor. */
 #define CARS_AMIGA_TURN			4	 /**< Pixels per wheel cell. */
+#define CARS_AMIGA_FRONT_ROWS	64	 /**< Most rows a foreground masks. */
+#define CARS_AMIGA_LAST_SHIFT	14	 /**< Last shift of FUN_00010604. */
 
 /*******************************************************************************
 ;
@@ -92,6 +94,22 @@ static int16_t cars__amigaWord(
 	uint32_t offset
 );
 
+static void cars__amigaClippedLayers(
+	const cars__Sprite * pCar,
+	int					 top,
+	int					 bottom,
+	int					 lift,
+	const int *			 pSets,
+	int					 frame,
+	const int *			 pClip
+);
+
+static void cars__amigaTurnWheels(
+	int	  speed,
+	bool  backward,
+	int * pShown
+);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -102,6 +120,8 @@ static int16_t cars__amigaWord(
 static int16_t cars__amigaWheelStep;
 /** Wheel cell of the moving car, 0..3 (57:687c, mover +0xa4). */
 static int16_t cars__amigaWheelTurn;
+/** Wheel cell the car picture shows (the last one FUN_00010986 copied). */
+static int	   cars__amigaShown;
 
 /*******************************************************************************
 ;
@@ -523,9 +543,13 @@ static void cars__amigaFree(
  * \param	lift			Height above the floor.
  * \param	pSets			Wheel strip index at each axle.
  * \param	frame			Turn of the wheels, a 32 pixel cell (0..3).
+ * \param	pClip			Rectangle the car is limited to (left, top,
+ *							width, height), or NULL.
  *
  * \details	Port of FUN_00221f10, FUN_00221cd6 and FUN_00222012
- *			(Amiga 33:1f10, 1cd6, 2012).
+ *			(Amiga 33:1f10, 1cd6, 2012). The clip stands for the window
+ *			of a mover blit and for the car pictures the station cuts
+ *			out of the car buffer.
  *
  ******************************************************************************/
 static void cars__amigaLayers(
@@ -533,12 +557,17 @@ static void cars__amigaLayers(
 	int					 bottom,
 	int					 lift,
 	const int *			 pSets,
-	int					 frame
+	int					 frame,
+	const int *			 pClip
 ) {
 	int left = pCar->left;
 	int top = bottom - pCar->height - lift;
 	int width = pCar->width;
 
+	if (pClip) {
+		cars__amigaClippedLayers(pCar, top, bottom, lift, pSets, frame, pClip);
+		return;
+	}
 	plat_fillRect(left + 16, bottom - 4, width - 32, 4, 53);
 	for (int side = 0; side < 2; side++) {
 		plat_drawImagePart(
@@ -572,6 +601,93 @@ static void cars__amigaLayers(
 
 /** ****************************************************************************
  *
+ * \brief	Draw the shadow, wheels, body and blower within a rectangle.
+ *
+ * \param	pCar			Car sprites.
+ * \param	top				Top row of the body.
+ * \param	bottom			First row below the shadow.
+ * \param	lift			Height above the floor.
+ * \param	pSets			Wheel strip index at each axle.
+ * \param	frame			Turn of the wheels, a 32 pixel cell (0..3).
+ * \param	pClip			Rectangle (left, top, width, height).
+ *
+ * \details	The layers of cars__amigaLayers in the same order.
+ *
+ ******************************************************************************/
+static void cars__amigaClippedLayers(
+	const cars__Sprite * pCar,
+	int					 top,
+	int					 bottom,
+	int					 lift,
+	const int *			 pSets,
+	int					 frame,
+	const int *			 pClip
+) {
+	int left = pCar->left;
+	int width = pCar->width;
+	int fillLeft = left + 16;
+	int fillRight = left + width - 16;
+	int fillTop = bottom - 4;
+	int fillBottom = bottom;
+
+	if (fillLeft < pClip[0]) {
+		fillLeft = pClip[0];
+	}
+	if (fillRight > pClip[0] + pClip[2]) {
+		fillRight = pClip[0] + pClip[2];
+	}
+	if (fillTop < pClip[1]) {
+		fillTop = pClip[1];
+	}
+	if (fillBottom > pClip[1] + pClip[3]) {
+		fillBottom = pClip[1] + pClip[3];
+	}
+	if (fillRight > fillLeft && fillBottom > fillTop) {
+		plat_fillRect(
+			fillLeft, fillTop, fillRight - fillLeft, fillBottom - fillTop, 53
+		);
+	}
+	for (int side = 0; side < 2; side++) {
+		plat_drawImagePart(
+			pCar->shadow,
+			side * 16,
+			0,
+			16,
+			4,
+			left + side * (width - 16),
+			bottom - 4,
+			pClip
+		);
+		plat_drawImagePart(
+			pCar->wheel[pSets[side]],
+			frame * 32,
+			0,
+			32,
+			pCar->tireHeight,
+			left + pCar->pPos[side],
+			bottom - lift - pCar->tireHeight,
+			pClip
+		);
+	}
+	plat_drawImagePart(
+		pCar->body, 0, 0, width, pCar->height, left, top, pClip
+	);
+	if (pCar->blower) {
+		plat_drawImagePart(
+			pCar->blower,
+			0,
+			0,
+			PLAT_WIDTH,
+			PLAT_HEIGHT,
+			left + pCar->pPos[5],
+			top + pCar->pPos[6],
+			pClip
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Draw a car at rest in the garage or a classified preview.
  *
  * \param	model			Model number or -1 for the current car.
@@ -590,7 +706,7 @@ void cars_amigaDraw(
 	const int	 sets[] = { 2, 2 };
 
 	if (cars__amigaPrepare(&car, model, bottom)) {
-		cars__amigaLayers(&car, bottom, 0, sets, 0);
+		cars__amigaLayers(&car, bottom, 0, sets, 0, NULL);
 		cars__amigaFree(&car);
 	}
 }
@@ -628,7 +744,7 @@ static void cars__amigaLift(
 		}
 
 		plat_copyRect(1, 0, 0, 73, 320, 117);
-		cars__amigaLayers(pCar, 152, lift, pSets, 0);
+		cars__amigaLayers(pCar, 152, lift, pSets, 0, NULL);
 		plat_drawImagePart(pCar->jack, frame, 0, 32, 29, 138, top, NULL);
 		screen_amigaWaitRetraces(1);
 	}
@@ -666,7 +782,7 @@ static void cars__amigaRoll(
 		int frame = (4 - (roll / 2) % 4) % 4;
 
 		plat_copyRect(1, 0, 0, 73, 320, 117);
-		cars__amigaLayers(pCar, 152, 7, pSets, 0);
+		cars__amigaLayers(pCar, 152, 7, pSets, 0, NULL);
 		plat_drawImagePart(pCar->jack, 64, 0, 32, 29, 138, 123, NULL);
 		if (roll) {
 			plat_drawImagePart(
@@ -756,7 +872,7 @@ void cars_amigaChangeTires(
 		157,
 		NULL
 	);
-	cars__amigaLayers(&car, 152, 0, sets, 0);
+	cars__amigaLayers(&car, 152, 0, sets, 0, NULL);
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
 }
@@ -815,6 +931,31 @@ static void cars__amigaMoveStep(
 	const int sets[] = { 2, 2 };
 	int		  top = CARS_AMIGA_FLOOR - pCar->height;
 
+	cars__amigaTurnWheels(speed, backward, pShown);
+	pCar->left = origin + 2;
+	plat_copyRect(1, 0, 0, top, 320, pCar->height);
+	cars__amigaLayers(pCar, CARS_AMIGA_FLOOR, 0, sets, *pShown, NULL);
+	screen_amigaWaitRetraces(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Turn the wheels of a moving car.
+ *
+ * \param	speed			Pixels per step (003b0026).
+ * \param	backward		True while the car drives to the left
+ *							(003b0024).
+ * \param	pShown			Wheel cell of the moving picture.
+ *
+ * \details	Port of FUN_0001091a (Amiga 0:091a). The wheels turn by one
+ *			cell every four pixels.
+ *
+ ******************************************************************************/
+static void cars__amigaTurnWheels(
+	int	  speed,
+	bool  backward,
+	int * pShown
+) {
 	if (!backward) {
 		cars__amigaWheelStep = (int16_t)(cars__amigaWheelStep + speed);
 		if (cars__amigaWheelStep >= CARS_AMIGA_TURN) {
@@ -836,11 +977,6 @@ static void cars__amigaMoveStep(
 			*pShown = cars__amigaWheelTurn;
 		}
 	}
-
-	pCar->left = origin + 2;
-	plat_copyRect(1, 0, 0, top, 320, pCar->height);
-	cars__amigaLayers(pCar, CARS_AMIGA_FLOOR, 0, sets, *pShown);
-	screen_amigaWaitRetraces(1);
 }
 
 /** ****************************************************************************
@@ -947,6 +1083,239 @@ void cars_amigaDriveOut(void) {
 	}
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw one blitter step of a car moving through a scene.
+ *
+ * \param	pCar			Car sprites; the step sets their left edge.
+ * \param	pScene			Bottom row, floor page and foreground.
+ * \param	origin			Left edge of the blit, two pixels left of the
+ *							body.
+ * \param	windowLeft		Left edge of the blit window.
+ * \param	windowRight		First column right of the blit window.
+ * \param	speed			Pixels per step for the wheels (003b0026).
+ *
+ * \details	Port of FUN_00010748 and FUN_00010bd6 (Amiga 0:0748,
+ *			0:0bd6). The floor comes back inside the window only. With
+ *			a foreground (DrawCar parameter 6), FUN_00010bd6 clears
+ *			the car's mask under picture 342 (loaded by FUN_000405f4,
+ *			Amiga 3:05f4) in a band of at most 64 rows (57:6890) that
+ *			ends 57:6970 rows above the bottom. The port draws the
+ *			floor seen through that mask over the car instead.
+ *
+ ******************************************************************************/
+static void cars__amigaSceneStep(
+	cars__Sprite *			pCar,
+	const cars_AmigaScene * pScene,
+	int						origin,
+	int						windowLeft,
+	int						windowRight,
+	int						speed
+) {
+	const int sets[] = { 2, 2 };
+	int		  bottom = pScene->bottom;
+	int		  top = bottom - pCar->height;
+	int		  clip[4] = { windowLeft, top, windowRight - windowLeft, 0 };
+	int		  from = windowLeft < 0 ? 0 : windowLeft;
+	int		  to = windowRight > PLAT_WIDTH ? PLAT_WIDTH : windowRight;
+
+	clip[3] = pCar->height;
+	cars__amigaTurnWheels(speed, false, &cars__amigaShown);
+	pCar->left = origin + 2;
+	if (to > from) {
+		plat_copyRect(pScene->floorPage, 0, from, top, to - from, clip[3]);
+	}
+	cars__amigaLayers(pCar, bottom, 0, sets, cars__amigaShown, clip);
+
+	int band = pCar->height + 1 - pScene->gap;
+
+	if (band > CARS_AMIGA_FRONT_ROWS) {
+		band = CARS_AMIGA_FRONT_ROWS;
+	}
+	if (band > pScene->frontRows) {
+		band = pScene->frontRows;
+	}
+	if (pScene->front && band > 0) {
+		plat_drawImagePart(
+			pScene->front,
+			0,
+			pScene->frontRows - band,
+			PLAT_WIDTH,
+			band,
+			0,
+			bottom - pScene->gap - band,
+			clip
+		);
+	}
+	screen_amigaWaitRetraces(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Drive the current car in from the left and stop it.
+ *
+ * \param	pScene			Bottom row, floor page and foreground.
+ *
+ * \details	DrawCar (Amiga 33:0778) mode 1 outside the garage, as the
+ *			gas station calls it: the same blitter phases as
+ *			cars_amigaDriveIn. 57:3684 stays set (57:451c is not 1),
+ *			so FUN_00190018 draws nothing; one runtime rand() follows.
+ *			The window grows from the left edge while the car comes in,
+ *			then spans words + 1 words. The caller sets the pointer.
+ *
+ ******************************************************************************/
+void cars_amigaSceneIn(
+	const cars_AmigaScene * pScene
+) {
+	cars__Sprite car = { 0 };
+
+	if (!cars__amigaPrepare(&car, -1, pScene->bottom)) {
+		return;
+	}
+	int words = (car.width + 12) / 16;
+	int columns = (20 - words) >> 1;
+
+	video_amigaSetPointer(0);
+	cars__amigaWheelStep = 0;
+	cars__amigaWheelTurn = 0;
+	cars__amigaShown = 0;
+	random_amigaRuntime();
+
+	for (int count = 1; count <= words + 1; count++) {
+		for (int shift = 0; shift < 16; shift += 2) {
+			int origin = 16 * (count - words - 2) + shift;
+
+			cars__amigaSceneStep(&car, pScene, origin, 0, 16 * count, 2);
+		}
+	}
+	for (int column = 0; column <= columns; column++) {
+		int left = 16 * column;
+		int right = 16 * (column + words + 1);
+		int last = column < columns ? 15 : 0;
+
+		for (int shift = 0; shift <= last; shift++) {
+			cars__amigaSceneStep(
+				&car, pScene, left + shift, left, right, 1
+			);
+		}
+	}
+	cars__amigaFree(&car);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Drive the stopped car out to the right.
+ *
+ * \param	pScene			Bottom row, floor page and foreground.
+ *
+ * \details	DrawCar (Amiga 33:0778) mode 2 with mover mode 2 of
+ *			ScrollCarFrame (FUN_000103e6, Amiga 0:03e6). DrawCar splits
+ *			320 - 16 * columns - width into whole words (57:687e) and
+ *			the rest (57:6886); the gas station leaves 57:451c at 3, so
+ *			16 pixels less for 57:451c = 6 do not apply. FUN_00190068
+ *			draws Random(50) twice (57:3684 is set), then one runtime
+ *			rand(). FUN_000105c0 moves the car one pixel per step over
+ *			the whole words in a window of words + 1, FUN_00010d80
+ *			starts a sound, and the rest less two follows at one pixel.
+ *			Then FUN_00010604 moves two pixels per step from the rest
+ *			on while the window loses a word on the left every word,
+ *			its right edge fixed, until one word is left. A rest of 15
+ *			would never end in the original; the port stops at 16.
+ *
+ ******************************************************************************/
+void cars_amigaSceneOut(
+	const cars_AmigaScene * pScene
+) {
+	cars__Sprite car = { 0 };
+
+	if (!cars__amigaPrepare(&car, -1, pScene->bottom)) {
+		return;
+	}
+	int words = (car.width + 12) / 16;
+	int column = (20 - words) >> 1;
+	int span = PLAT_WIDTH - 16 * column - car.width;
+	int full = span >> 4;
+	int rest = span & 15;
+
+	video_amigaSetPointer(0);
+	garage_amigaBoltSound();
+	random_amigaRuntime();
+	cars__amigaShown = 0;
+
+	for (int word = column; word < column + full; word++) {
+		for (int shift = 0; shift < 16; shift++) {
+			cars__amigaSceneStep(
+				&car,
+				pScene,
+				16 * word + shift,
+				16 * word,
+				16 * (word + words + 1),
+				1
+			);
+		}
+	}
+
+	int at = column + full;
+
+	/* A9: FUN_00010d80 (Amiga 0:0d80) starts a sound here. */
+	if (rest > 2) {
+		for (int shift = 0; shift <= rest - 2; shift++) {
+			cars__amigaSceneStep(
+				&car, pScene, 16 * at + shift, 16 * at, 16 * (at + words + 1), 1
+			);
+		}
+	}
+
+	int right = 16 * (at + words);
+	int shift = rest;
+
+	for (int word = at; word < at + words; word++) {
+		int step = 2;
+
+		for (;;) {
+			cars__amigaSceneStep(
+				&car, pScene, 16 * word + shift, 16 * word, right, 2
+			);
+			if (shift >= CARS_AMIGA_LAST_SHIFT) {
+				break;
+			}
+			shift += step;
+			if (shift > CARS_AMIGA_LAST_SHIFT) {
+				shift = shift - step + 1;
+				step = 1;
+			}
+		}
+		shift = 0;
+	}
+	cars__amigaFree(&car);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the stopped car within a rectangle.
+ *
+ * \param	bottom			First row below the tires.
+ * \param	pClip			Rectangle (left, top, width, height).
+ *
+ * \details	Stands for the parts of the car buffer that DrawCar (Amiga
+ *			33:0778) and the gas station copy with CopySpriteRect and
+ *			BlitPicture: the picture the mover left, with the wheel
+ *			cell it showed last.
+ *
+ ******************************************************************************/
+void cars_amigaDrawParked(
+	int			bottom,
+	const int * pClip
+) {
+	cars__Sprite car = { 0 };
+	const int	 sets[] = { 2, 2 };
+
+	if (cars__amigaPrepare(&car, -1, bottom)) {
+		cars__amigaLayers(&car, bottom, 0, sets, cars__amigaShown, pClip);
+		cars__amigaFree(&car);
+	}
 }
 
 /** ****************************************************************************

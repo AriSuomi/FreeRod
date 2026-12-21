@@ -36,6 +36,7 @@
 
 #define HOTDATA_AMIGA_POS	 844
 #define HOTDATA_AMIGA_BOXES	 1156
+#define HOTDATA_AMIGA_PLACES 1676 /**< Block 6: 6 bytes a model (57:5ae4). */
 #define HOTDATA_AMIGA_DECALS 1892 /**< Block 9: 8 x 16 bytes (57:54b4). */
 #define HOTDATA_AMIGA_LABELS 48	  /**< First sticker text index. */
 #define HOTDATA_AMIGA_INDEX	 2020
@@ -208,7 +209,9 @@ void hotdata_loadHallOfFame(void) {
  * \return	True if all three classes can supply seven distinct cars.
  *
  * \details	Part of LoadHotData (Amiga 1:01f4). Blocks two and three
- * 			start at 57:5534 and 57:56a0. Block nine holds the sticker
+ * 			start at 57:5534 and 57:56a0. Block six (57:5ae4) holds the
+ * 			filler and the windshields of each model, unsigned, in the
+ * 			place of the PC's STATE_MODEL_POS. Block nine holds the sticker
  * 			rectangles of 57:54b4, block ten their names. Keep the low
  * 			three kind bits where game_makeAd reads them. Repack the
  * 			fitted parts for cars_create and resolve the ad offsets in
@@ -245,6 +248,11 @@ bool hotdata_amigaLoadModels(void) {
 		exe_data(STATE_MODEL_HOTSPOTS),
 		pFile + HOTDATA_AMIGA_BOXES,
 		HOTDATA_AMIGA_COUNT * 20
+	);
+	memcpy(
+		exe_data(STATE_MODEL_POS),
+		pFile + HOTDATA_AMIGA_PLACES,
+		HOTDATA_AMIGA_COUNT * 6
 	);
 	for (int sticker = 0; sticker < HOTDATA_AMIGA_STICKER_COUNT; sticker++) {
 		const uint8_t * pRecord = pFile + HOTDATA_AMIGA_DECALS + sticker * 16;

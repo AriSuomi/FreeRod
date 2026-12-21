@@ -43,4 +43,8 @@
 
 void station_visit(void);
 
+/* Amiga mode (station_amiga.c) */
+
+void station_amigaVisit(void);
+
 #endif // GAME_STATION_H_INCLUDED

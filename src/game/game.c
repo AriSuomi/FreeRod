@@ -341,6 +341,44 @@ void game_drive(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Drive the car in use to globals_place in Amiga mode.
+ *
+ * \details	Port of PC_1000_8d26 (Amiga 42:0050). With a place (57:451c
+ * 			not 0) the car uses 2 units of gas (down to 0), 57:3d26 says
+ * 			whether it has the first transmission, ResetDriving sets
+ * 			the player's record (A4+0x4b0a) and 57:4bd0 and 57:4b08 are
+ * 			cleared, taken as the PC's DRIVE_STATE and DRIVE_RACING.
+ * 			HUNK_42 (PC_1000_8e2d, Amiga 42:0000) then drives on the
+ * 			road, which is not ported yet: a fade to black stands in.
+ * 			Without 57:3672, FUN_0019003a (Amiga 24:003a) starts a
+ * 			sound (A9).
+ *
+ ******************************************************************************/
+void game_amigaDrive(void) {
+	if (globals_place == 0) {
+		return;
+	}
+
+	uint16_t car = exe_readU16(STATE_CAR);
+	uint16_t gasAt = (uint16_t)(car + STATE_CAR_FUEL);
+	int16_t	 gas = exe_readS16(gasAt);
+
+	exe_writeU16(gasAt, gas < 3 ? 0 : (uint16_t)(gas - 2));
+
+	uint16_t gearbox = exe_readU16((uint16_t)(car + STATE_CAR_GEARBOX));
+	int16_t	 part = exe_readS16((uint16_t)(gearbox + STATE_PART_VALUE));
+	uint16_t partAt = (uint16_t)(STATE_PARTS + part * 8);
+	uint8_t	 kind = *exe_data((uint16_t)(partAt + STATE_PARTS_SUBTYPE));
+
+	exe_writeU16(DRIVE_AUTOMATIC, kind == 0);
+	driving_reset(DRIVING_PLAYER);
+	exe_writeU16(DRIVE_STATE, 0);
+	*exe_data(DRIVE_RACING) = 0;
+	video_amigaFadeToBlack();
+}
+
+/** ****************************************************************************
+ *
  * \brief	Wait for a key or a click, a number of ticks at most.
  *
  * \param	ticks			Ticks to wait.
@@ -999,7 +1037,12 @@ static int game__amigaWarning(
  *
  * \details	Garage dispatch of MainLoop (Amiga 48:09ae). Resume
  *			screen zero after overlays without repeating the fade.
- *			Unported destination screens still end the preview.
+ *			The gas station (15) follows MakeDrivingRecord, sets
+ *			57:451c to 3, drives there (PC_1000_8d26), adds 300 time
+ *			units, clears 57:3673 (meaning unknown) and runs
+ *			PC_1000_b8a1 (Amiga 54:0656); another 300 units later the
+ *			garage comes back with mode 1. The street (2) is not ported
+ *			and still ends the preview.
  *			After the newspaper a car that was there stays parked (mode
  *			2) and a car bought into an empty garage drives in (mode 1).
  *
@@ -1055,6 +1098,16 @@ int16_t game_amigaRun(void) {
 				case GAME_CHOICE_DRINK:
 					/* A9: PC_1f38_77ba (24:014c) plays four tones first. */
 					screen_amigaMessage(3, 0);
+					break;
+
+				case GAME_CHOICE_TANK:
+					driving_prepare(-1, DRIVING_PLAYER);
+					globals_place = STATION_PLACE;
+					game_amigaDrive();
+					globals_gameTime += 300;
+					station_amigaVisit();
+					globals_gameTime += 300;
+					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
 					break;
 
 				case GAME_CHOICE_SELL_PARTS:

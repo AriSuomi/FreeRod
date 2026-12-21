@@ -332,6 +332,20 @@ int16_t screen_amigaPoll(
 
 void screen_amigaPollEnd(void);
 
+void screen_amigaPollPointer(
+	int number
+);
+
+void screen_amigaSpotsOff(void);
+
+void screen_amigaSpot(
+	int action,
+	int left,
+	int top,
+	int width,
+	int height
+);
+
 int16_t screen_amigaInput(
 	int	   screen,
 	char * pText,

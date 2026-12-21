@@ -91,6 +91,17 @@ typedef struct cars_setup_tag {
 	fpu_Real speed;	  /**< Top speed in mph, at most 130. */
 } cars_Setup;
 
+/**
+ * Where the Amiga DrawCar (33:0778) moves a car outside the garage.
+ */
+typedef struct cars_amiga_scene_tag {
+	int				 bottom;	/**< First row below the car. */
+	int				 floorPage; /**< Page with the floor behind it. */
+	plat_ImageHandle front;		/**< Floor seen through the mask, or 0. */
+	int				 frontRows; /**< Rows of the front image. */
+	int				 gap;		/**< Car rows below the front (57:6970). */
+} cars_AmigaScene;
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -257,6 +268,19 @@ void cars_amigaCleanDoor(void);
 void cars_amigaDriveIn(void);
 
 void cars_amigaDriveOut(void);
+
+void cars_amigaSceneIn(
+	const cars_AmigaScene * pScene
+);
+
+void cars_amigaSceneOut(
+	const cars_AmigaScene * pScene
+);
+
+void cars_amigaDrawParked(
+	int			bottom,
+	const int * pClip
+);
 
 void cars_amigaWipeSticker(
 	int16_t sticker

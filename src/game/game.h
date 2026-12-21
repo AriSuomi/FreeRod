@@ -59,6 +59,8 @@ void game_message(
 
 void game_drive(void);
 
+void game_amigaDrive(void);
+
 void game_makeAd(
 	int16_t	  advert,
 	int16_t * pModels
