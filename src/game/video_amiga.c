@@ -319,6 +319,44 @@ void video_amigaSetColor(
 
 /** ****************************************************************************
  *
+ * \brief	Set a color register for the rows below the split.
+ *
+ * \param	index			Register 0..31.
+ * \param	color			12-bit 0x0RGB color.
+ *
+ * \details	A MOVE of the drive's copper list (Amiga 11:01a2); as
+ * 			video_amigaSetColor with the half-brite index, for the rows
+ * 			from plat_setSplit's on.
+ *
+ ******************************************************************************/
+void video_amigaSetSplitColor(
+	int16_t	 index,
+	uint16_t color
+) {
+	if (index < 0 || index >= VIDEO_AMIGA_PALETTE_SIZE) {
+		return;
+	}
+
+	int red = (color >> 8) & 0xf;
+	int green = (color >> 4) & 0xf;
+	int blue = color & 0xf;
+
+	plat_setSplitEntry(
+		index,
+		(uint8_t)(red * 0x11),
+		(uint8_t)(green * 0x11),
+		(uint8_t)(blue * 0x11)
+	);
+	plat_setSplitEntry(
+		index + VIDEO_AMIGA_HALF,
+		(uint8_t)((red >> 1) * 0x11),
+		(uint8_t)((green >> 1) * 0x11),
+		(uint8_t)((blue >> 1) * 0x11)
+	);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Read one color register.
  *
  * \param	index			Register 0..31.

@@ -36,9 +36,11 @@
 
 #include "game/roaddraw.h"
 
+#include "game/amiga.h"
 #include "game/exe.h"
 #include "game/globals.h"
 #include "game/road.h"
+#include "game/road_amiga.h"
 #include "game/roadpic.h"
 #include "game/screen.h"
 #include "platform/platform.h"
@@ -49,48 +51,65 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define ROADDRAW__CLIP_LEFT	  0x5e4e /**< s16: clip box, left column. */
-#define ROADDRAW__CLIP_TOP	  0x5e50 /**< s16: clip box, top row. */
-#define ROADDRAW__CLIP_BOTTOM 0x5e52 /**< s16: clip box, bottom row. */
-#define ROADDRAW__CLIP_RIGHT  0x5e54 /**< s16: clip box, right column. */
-#define ROADDRAW__SHOWN		  0x5e42 /**< 6 words: rectangle shown. */
-#define ROADDRAW__STRIPS	  0x5e9c /**< 7 * {column, width, height}. */
-#define ROADDRAW__SHAPES	  0x6078 /**< Near pointers: shape lists. */
-#define ROADDRAW__CROSS_SHAPE 0x607c /**< Shape list of FUN_3645_3b3a. */
-#define ROADDRAW__RACING	  0x8aca /**< s16: 1 in a race, 0 in a cruise. */
+#define ROADDRAW__CLIP_LEFT	   0x5e4e /**< s16: clip box, left column. */
+#define ROADDRAW__CLIP_TOP	   0x5e50 /**< s16: clip box, top row. */
+#define ROADDRAW__CLIP_BOTTOM  0x5e52 /**< s16: clip box, bottom row. */
+#define ROADDRAW__CLIP_RIGHT   0x5e54 /**< s16: clip box, right column. */
+#define ROADDRAW__SHOWN		   0x5e42 /**< 6 words: rectangle shown. */
+#define ROADDRAW__STRIPS	   0x5e9c /**< 7 * {column, width, height}. */
+#define ROADDRAW__SHAPES	   0x6078 /**< Near pointers: shape lists. */
+#define ROADDRAW__CROSS_SHAPE  0x607c /**< Shape list of FUN_3645_3b3a. */
+#define ROADDRAW__RACING	   0x8aca /**< s16: 1 in a race, 0 in a cruise. */
 
-#define ROADDRAW__STRIP_SIZE  6		/**< Bytes of a strip record. */
-#define ROADDRAW__SHAPE_SIZE  6		/**< Shape bytes: count, far pointer. */
-#define ROADDRAW__SPAN_SIZE	  4		/**< Bytes of a span. */
-#define ROADDRAW__LAST_SIZE	  6		/**< Largest size of objects and strips. */
-#define ROADDRAW__CROSS_LAST  7		/**< Largest size of FUN_3645_3b3a. */
-#define ROADDRAW__NEAREST	  9		/**< Row index drawn at the largest size. */
-#define ROADDRAW__LOWEST_ROW  0x65	/**< Last row of the view. */
-#define ROADDRAW__MIRROR_LAST 0x2a	/**< Last row of the mirror. */
-#define ROADDRAW__MIRROR_FROM 0xf2	/**< Left column of the mirror. */
-#define ROADDRAW__MIRROR_TO	  0x13d /**< Right column of the mirror. */
-#define ROADDRAW__LINED_ROWS  6		/**< Rows nearer than this get line 2. */
+#define ROADDRAW__STRIP_SIZE   6	 /**< Bytes of a strip record. */
+#define ROADDRAW__SHAPE_SIZE   6	 /**< Shape bytes: count, far pointer. */
+#define ROADDRAW__SPAN_SIZE	   4	 /**< Bytes of a span. */
+#define ROADDRAW__LAST_SIZE	   6	 /**< Largest size of objects and strips. */
+#define ROADDRAW__CROSS_LAST   7	 /**< Largest size of FUN_3645_3b3a. */
+#define ROADDRAW__CROSS_OBJECT 2	 /**< Amiga: object of FUN_3645_3b3a. */
+#define ROADDRAW__NEAREST	   9	 /**< Row index, largest size. */
+#define ROADDRAW__LOWEST_ROW   0x65	 /**< Last row of the view. */
+#define ROADDRAW__MIRROR_LAST  0x2a	 /**< Last row of the mirror. */
+#define ROADDRAW__MIRROR_FROM  0xf2	 /**< Left column of the mirror. */
+#define ROADDRAW__MIRROR_TO	   0x13d /**< Right column of the mirror. */
+#define ROADDRAW__LINED_ROWS   6	 /**< Rows nearer than this get line 2. */
 
-#define ROADDRAW__ROW_LOWER	  0x66 /**< Source row of ROADDRAW_STRIP_LOWER. */
-#define ROADDRAW__ROW_A		  1	   /**< Source row of ROADDRAW_STRIP_A. */
-#define ROADDRAW__ROW_B		  0x2c /**< Source row of ROADDRAW_STRIP_B. */
+#define ROADDRAW__ROW_LOWER	   0x66 /**< Source row of ROADDRAW_STRIP_LOWER. */
+#define ROADDRAW__ROW_A		   1	/**< Source row of ROADDRAW_STRIP_A. */
+#define ROADDRAW__ROW_B		   0x2c /**< Source row of ROADDRAW_STRIP_B. */
 
-#define ROADDRAW__CROSSING	  0x0001 /**< Road flag: crossing. */
-#define ROADDRAW__NOT_DRAWN	  0x0004 /**< Road flag: row not drawn. */
-#define ROADDRAW__CENTER_LINE 0x0008 /**< Road flag: center line. */
-#define ROADDRAW__LIGHT_ROAD  0x0010 /**< Road flag: road color 0xf. */
-#define ROADDRAW__BAND		  0x0004 /**< Side flag: a second band. */
-#define ROADDRAW__TALL_BAND	  0x0008 /**< Side flag: the band is taller. */
-#define ROADDRAW__LIGHT_SIDE  0x0010 /**< Side flag: roadside color 2. */
-#define ROADDRAW__SPLIT		  0x0080 /**< Side flag: split shoulder. */
+#define ROADDRAW__CROSSING	   0x0001 /**< Road flag: crossing. */
+#define ROADDRAW__NOT_DRAWN	   0x0004 /**< Road flag: row not drawn. */
+#define ROADDRAW__CENTER_LINE  0x0008 /**< Road flag: center line. */
+#define ROADDRAW__LIGHT_ROAD   0x0010 /**< Road flag: road color 0xf. */
+#define ROADDRAW__BAND		   0x0004 /**< Side flag: a second band. */
+#define ROADDRAW__TALL_BAND	   0x0008 /**< Side flag: the band is taller. */
+#define ROADDRAW__LIGHT_SIDE   0x0010 /**< Side flag: roadside color 2. */
+#define ROADDRAW__SPLIT		   0x0080 /**< Side flag: split shoulder. */
 
-#define ROADDRAW__ROAD		  1	  /**< Color of the road. */
-#define ROADDRAW__ROAD_LIGHT  0xf /**< Color of the road, flag 0x10. */
-#define ROADDRAW__SIDE		  3	  /**< Color of the roadside. */
-#define ROADDRAW__SIDE_LIGHT  2	  /**< Color of the roadside, flag 0x10. */
-#define ROADDRAW__GROUND	  4	  /**< Crossing ground, bands, line. */
-#define ROADDRAW__EDGE		  2	  /**< Lines at a crossing. */
-#define ROADDRAW__SHOULDER	  9	  /**< Outer shoulder; mirror's sides. */
+#define ROADDRAW__AMIGA_LAST   0x2b /**< Amiga: last row of the mirror. */
+
+/*******************************************************************************
+;
+;	T Y P E S
+;
+;-----------------------------------------------------------------------------*/
+
+/** Colors of the ground. */
+typedef struct roaddraw__colors_tag {
+	uint8_t road;		  /**< The road. */
+	uint8_t roadLight;	  /**< The road, flag 0x10. */
+	uint8_t side;		  /**< The roadside. */
+	uint8_t sideLight;	  /**< The roadside, flag 0x10. */
+	uint8_t ground;		  /**< Ground of a crossing. */
+	uint8_t shoulder;	  /**< Outer shoulder; mirror's sides. */
+	uint8_t line;		  /**< Line across a crossing. */
+	uint8_t centerLine;	  /**< Center line. */
+	uint8_t band;		  /**< Second band of the roadside. */
+	uint8_t bandEnd;	  /**< Its end. */
+	uint8_t crossingLine; /**< Curb of a crossing street. */
+	uint8_t crossingSide; /**< Its side, above the curb. */
+} roaddraw__Colors;
 
 /*******************************************************************************
 ;
@@ -108,6 +127,38 @@ int roaddraw_view = 1;
 /** The pointers of the draw loops (see roaddraw_Walk). */
 roaddraw_Walk roaddraw_walk;
 
+/** Colors of the PC (EGA). */
+static const roaddraw__Colors roaddraw__pcColors = {
+	1,
+	0xf,
+	3,
+	2,
+	4,
+	9,
+	2,
+	4,
+	4,
+	2,
+	4,
+	2,
+};
+
+/** Colors of the Amiga (hunk 37). Hook: **looks**. */
+static const roaddraw__Colors roaddraw__amigaColors = {
+	0,
+	12,
+	2,
+	4,
+	3,
+	14,
+	4,
+	12,
+	10,
+	4,
+	10,
+	4,
+};
+
 /** Page spans and lines go to (DS:0x787a and 0x767c). */
 static int roaddraw__page = 1;
 
@@ -122,6 +173,17 @@ static int16_t roaddraw__quadSum;
 ;	S T A T I C   F U N C T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+static const roaddraw__Colors * roaddraw__colors(void);
+
+static bool roaddraw__clipQuad(
+	int16_t * pFromColumn,
+	int16_t * pToColumn,
+	int16_t * pLowFrom,
+	int16_t * pLowTo,
+	int16_t * pHighTo,
+	int16_t * pHighFrom
+);
 
 static uint16_t roaddraw__word(
 	uint16_t index
@@ -208,13 +270,17 @@ static void roaddraw__bandEnd(
  *
  * \brief	Set the clip box to the view.
  *
- * \details	Port of FUN_3645_2410: columns 0..0x13f, rows 0x12..0x65.
+ * \details	Port of FUN_3645_2410: columns 0..0x13f, rows 0x12..0x65; on the
+ * 			Amiga (PC_3645_2410, 37:00ea) to row 0x63.
  *
  ******************************************************************************/
 void roaddraw_clipView(void) {
 	exe_writeU16(ROADDRAW__CLIP_LEFT, 0);
 	exe_writeU16(ROADDRAW__CLIP_TOP, 0x12);
-	exe_writeU16(ROADDRAW__CLIP_BOTTOM, 0x65);
+	exe_writeU16(
+		ROADDRAW__CLIP_BOTTOM,
+		amiga_active() ? ROAD_AMIGA_ROWS - 1 : ROADDRAW__LOWEST_ROW
+	);
 	exe_writeU16(ROADDRAW__CLIP_RIGHT, 0x13f);
 }
 
@@ -230,7 +296,10 @@ void roaddraw_clipMirror(void) {
 	exe_writeU16(ROADDRAW__CLIP_LEFT, 0xf2);
 	exe_writeU16(ROADDRAW__CLIP_TOP, 0x16);
 	exe_writeU16(ROADDRAW__CLIP_RIGHT, 0x13d);
-	exe_writeU16(ROADDRAW__CLIP_BOTTOM, 0x2a);
+	exe_writeU16(
+		ROADDRAW__CLIP_BOTTOM,
+		amiga_active() ? ROADDRAW__AMIGA_LAST : ROADDRAW__MIRROR_LAST
+	);
 }
 
 /** ****************************************************************************
@@ -345,6 +414,9 @@ void roaddraw_verticalLine(
  * 			right of the last, and all pixels from one to the other are
  * 			drawn, both ends included.
  *
+ * 			The Amiga (PC_3645_0034, 0:0eb8) orders the ends first, so a
+ * 			span with its ends swapped is still tested against the box.
+ *
  ******************************************************************************/
 void roaddraw_span(
 	int16_t left,
@@ -354,6 +426,13 @@ void roaddraw_span(
 ) {
 	int16_t clipLeft = exe_readS16(ROADDRAW__CLIP_LEFT);
 	int16_t clipRight = exe_readS16(ROADDRAW__CLIP_RIGHT);
+
+	if (amiga_active() && left > right) {
+		int16_t first = right;
+
+		right = left;
+		left = first;
+	}
 
 	if (row < exe_readS16(ROADDRAW__CLIP_TOP) ||
 		row > exe_readS16(ROADDRAW__CLIP_BOTTOM) || right < clipLeft ||
@@ -398,6 +477,12 @@ void roaddraw_selectPage(void) {
  *
  ******************************************************************************/
 void roaddraw_show(void) {
+	if (amiga_active()) {
+		road_amigaShow();
+
+		return;
+	}
+
 	roaddraw_Rect shown = {
 		exe_readS16(ROADDRAW__SHOWN),
 		exe_readS16(ROADDRAW__SHOWN + 2),
@@ -507,6 +592,12 @@ void roaddraw_object(
 	int16_t side,
 	int16_t object
 ) {
+	if (amiga_active()) {
+		road_amigaObject(column, row, distance, object);
+
+		return;
+	}
+
 	int16_t size = roaddraw__clamp(
 		(int16_t)(ROADDRAW__NEAREST - distance),
 		ROADDRAW__LAST_SIZE
@@ -546,6 +637,12 @@ void roaddraw_crossObject(
 	int16_t distance,
 	int16_t side
 ) {
+	if (amiga_active()) {
+		road_amigaObject(column, row, distance, ROADDRAW__CROSS_OBJECT);
+
+		return;
+	}
+
 	int16_t size = roaddraw__clamp(
 		(int16_t)(ROADDRAW__NEAREST - distance),
 		ROADDRAW__CROSS_LAST
@@ -593,6 +690,12 @@ void roaddraw_strip(
 	bool	clipLeft,
 	int16_t strip
 ) {
+	if (amiga_active()) {
+		road_amigaStrip(column, row, distance, anchor, clipLeft, strip);
+
+		return;
+	}
+
 	int16_t size = roaddraw__clamp(
 		(int16_t)(ROADDRAW__NEAREST - distance),
 		ROADDRAW__LAST_SIZE
@@ -717,6 +820,33 @@ void roaddraw_mirrorGround(void) {
 		false
 	);
 	roaddraw__mirrorRoad();
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Width of the center line on the row drawn.
+ *
+ * \return	The word roaddraw_walk.lineWidth points at: in DS, or on the
+ * 			Amiga in hunk 57.
+ *
+ ******************************************************************************/
+int16_t roaddraw_lineWidth(void) {
+	if (amiga_active()) {
+		return (int16_t)amiga_readU16(57, roaddraw_walk.lineWidth);
+	}
+
+	return exe_readS16(roaddraw_walk.lineWidth);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The colors of the ground.
+ *
+ * \return	Those of the machine.
+ *
+ ******************************************************************************/
+static const roaddraw__Colors * roaddraw__colors(void) {
+	return amiga_active() ? &roaddraw__amigaColors : &roaddraw__pcColors;
 }
 
 /** ****************************************************************************
@@ -851,6 +981,18 @@ static void roaddraw__quad(
 	int16_t highTo,
 	int16_t highFrom
 ) {
+	if (amiga_active() &&
+		!roaddraw__clipQuad(
+			&fromColumn,
+			&toColumn,
+			&lowFrom,
+			&lowTo,
+			&highTo,
+			&highFrom
+		)) {
+		return;
+	}
+
 	if (lowFrom == lowTo && highFrom == highTo) {
 		for (int16_t row = highFrom; row <= lowTo; row++) {
 			roaddraw_span(fromColumn, toColumn, row, color);
@@ -960,6 +1102,69 @@ static void roaddraw__quad(
 
 /** ****************************************************************************
  *
+ * \brief	Cut the shape of roaddraw__quad to the clip box's columns.
+ *
+ * \param	pFromColumn		First column.
+ * \param	pToColumn		Second column.
+ * \param	pLowFrom			Row of the low line at the first column.
+ * \param	pLowTo			Row of the low line at the second column.
+ * \param	pHighTo			Row of the high line at the second column.
+ * \param	pHighFrom		Row of the high line at the first column.
+ *
+ * \retval	true			Something is left.
+ * \retval	false			The shape lies beside the box.
+ *
+ * \details	Start of PC_3645_2d20 (Amiga 29:0030): both lines are
+ * 			interpolated at the box's left and right column. Products
+ * 			are 32 bits here and the quotients 16, as MULS and DIVS.
+ *
+ ******************************************************************************/
+static bool roaddraw__clipQuad(
+	int16_t * pFromColumn,
+	int16_t * pToColumn,
+	int16_t * pLowFrom,
+	int16_t * pLowTo,
+	int16_t * pHighTo,
+	int16_t * pHighFrom
+) {
+	int16_t clipLeft = exe_readS16(ROADDRAW__CLIP_LEFT);
+	int16_t clipRight = exe_readS16(ROADDRAW__CLIP_RIGHT);
+
+	if (*pToColumn < clipLeft || *pFromColumn > clipRight) {
+		return false;
+	}
+
+	if (*pToColumn <= *pFromColumn) {
+		return true;
+	}
+
+	if (*pFromColumn < clipLeft) {
+		int16_t cut = (int16_t)(clipLeft - *pFromColumn);
+		int16_t width = (int16_t)(*pToColumn - *pFromColumn);
+		int16_t low = (int16_t)((*pLowTo - *pLowFrom) * cut);
+		int16_t high = (int16_t)((*pHighTo - *pHighFrom) * cut);
+
+		*pLowFrom = (int16_t)(*pLowFrom + low / width);
+		*pHighFrom = (int16_t)(*pHighFrom + high / width);
+		*pFromColumn = clipLeft;
+	}
+
+	if (*pToColumn > clipRight) {
+		int16_t kept = (int16_t)(clipRight - *pFromColumn);
+		int16_t width = (int16_t)(*pToColumn - *pFromColumn);
+		int16_t low = (int16_t)((*pLowTo - *pLowFrom) * kept);
+		int16_t high = (int16_t)((*pHighTo - *pHighFrom) * kept);
+
+		*pLowTo = (int16_t)(*pLowFrom + low / width);
+		*pHighTo = (int16_t)(*pHighFrom + high / width);
+		*pToColumn = clipRight;
+	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Draw the road of a row ahead.
  *
  * \param	distance		Index of the row ahead (1 nearest).
@@ -983,8 +1188,9 @@ static void roaddraw__road(
 	int16_t distance,
 	int16_t lineCount
 ) {
-	const roaddraw_Row * pFar = &roaddraw_walk.farther;
-	const roaddraw_Row * pNear = &roaddraw_walk.nearer;
+	const roaddraw__Colors * pColors = roaddraw__colors();
+	const roaddraw_Row *	 pFar = &roaddraw_walk.farther;
+	const roaddraw_Row *	 pNear = &roaddraw_walk.nearer;
 
 	int16_t	 left = *pFar->pLeft;
 	int16_t	 right = *pFar->pRight;
@@ -1016,7 +1222,7 @@ static void roaddraw__road(
 	}
 
 	if ((flags & ROADDRAW__CENTER_LINE) != 0) {
-		lineWidth = exe_readS16(roaddraw_walk.lineWidth);
+		lineWidth = roaddraw_lineWidth();
 		lineLeft = (int16_t)(((left + right) >> 1) - (lineWidth >> 1));
 	}
 
@@ -1029,11 +1235,17 @@ static void roaddraw__road(
 	uint16_t leftFlags = roaddraw__word(roaddraw_walk.left);
 	uint16_t rightFlags = roaddraw__word(roaddraw_walk.right);
 
-	for (; rows != 0 && row <= ROADDRAW__LOWEST_ROW; row++) {
+	int16_t lowest = ROADDRAW__LOWEST_ROW;
+
+	if (amiga_active()) {
+		lowest = ROAD_AMIGA_ROWS - 1;
+	}
+
+	for (; rows != 0 && row <= lowest; row++) {
 		if (!crossing) {
 			uint8_t color = (flags & ROADDRAW__LIGHT_ROAD) != 0
-				? ROADDRAW__ROAD_LIGHT
-				: ROADDRAW__ROAD;
+				? pColors->roadLight
+				: pColors->road;
 
 			roaddraw_span(left, right, row, color);
 		} else {
@@ -1044,38 +1256,38 @@ static void roaddraw__road(
 			bool lined = rows == lineCount && distance < ROADDRAW__LINED_ROWS;
 
 			if ((leftFlags & ROADDRAW__SPLIT) == 0) {
-				roaddraw_span(leftLine, left, row, ROADDRAW__GROUND);
+				roaddraw_span(leftLine, left, row, pColors->ground);
 
 				if (lined) {
-					roaddraw_span(leftLine, left, row, ROADDRAW__EDGE);
+					roaddraw_span(leftLine, left, row, pColors->line);
 				}
 			} else {
 				int16_t middle =
 					(int16_t)(((left - leftLine) >> 1) + leftLine);
 
-				roaddraw_span(leftLine, middle, row, ROADDRAW__GROUND);
-				roaddraw_span(middle, left, row, ROADDRAW__SHOULDER);
+				roaddraw_span(leftLine, middle, row, pColors->ground);
+				roaddraw_span(middle, left, row, pColors->shoulder);
 
 				if (lined) {
-					roaddraw_span(leftLine, middle, row, ROADDRAW__EDGE);
+					roaddraw_span(leftLine, middle, row, pColors->line);
 				}
 			}
 
 			if ((rightFlags & ROADDRAW__SPLIT) == 0) {
-				roaddraw_span(right, rightLine, row, ROADDRAW__GROUND);
+				roaddraw_span(right, rightLine, row, pColors->ground);
 
 				if (lined) {
-					roaddraw_span(right, rightLine, row, ROADDRAW__EDGE);
+					roaddraw_span(right, rightLine, row, pColors->line);
 				}
 			} else {
 				int16_t middle =
 					(int16_t)(rightLine - ((rightLine - right) >> 1));
 
-				roaddraw_span(middle, rightLine, row, ROADDRAW__GROUND);
-				roaddraw_span(right, middle, row, ROADDRAW__SHOULDER);
+				roaddraw_span(middle, rightLine, row, pColors->ground);
+				roaddraw_span(right, middle, row, pColors->shoulder);
 
 				if (lined) {
-					roaddraw_span(middle, rightLine, row, ROADDRAW__EDGE);
+					roaddraw_span(middle, rightLine, row, pColors->line);
 				}
 			}
 		}
@@ -1085,7 +1297,7 @@ static void roaddraw__road(
 				lineLeft,
 				(int16_t)(lineLeft + lineWidth),
 				row,
-				ROADDRAW__GROUND
+				pColors->centerLine
 			);
 		}
 
@@ -1119,8 +1331,9 @@ static void roaddraw__road(
  *
  ******************************************************************************/
 static void roaddraw__mirrorRoad(void) {
-	const roaddraw_Row * pFar = &roaddraw_walk.farther;
-	const roaddraw_Row * pNear = &roaddraw_walk.nearer;
+	const roaddraw__Colors * pColors = roaddraw__colors();
+	const roaddraw_Row *	 pFar = &roaddraw_walk.farther;
+	const roaddraw_Row *	 pNear = &roaddraw_walk.nearer;
 
 	int16_t	 left = *pFar->pLeft;
 	int16_t	 right = *pFar->pRight;
@@ -1152,7 +1365,7 @@ static void roaddraw__mirrorRoad(void) {
 	}
 
 	if ((flags & ROADDRAW__CENTER_LINE) != 0) {
-		lineWidth = exe_readS16(roaddraw_walk.lineWidth);
+		lineWidth = roaddraw_lineWidth();
 		lineLeft = (int16_t)(((left + right) >> 1) - (lineWidth >> 1));
 	}
 
@@ -1165,19 +1378,25 @@ static void roaddraw__mirrorRoad(void) {
 	uint16_t leftFlags = roaddraw__word(roaddraw_walk.left);
 	uint16_t rightFlags = roaddraw__word(roaddraw_walk.right);
 
+	int16_t last = ROADDRAW__MIRROR_LAST;
+
+	if (amiga_active()) {
+		last = ROADDRAW__AMIGA_LAST;
+	}
+
 	for (; rows != 0; row++) {
 		int16_t from;
 		int16_t to;
 		uint8_t color;
 
-		if (row > ROADDRAW__MIRROR_LAST) {
+		if (row > last) {
 			return;
 		}
 
 		if (!crossing) {
-			roaddraw_span(ROADDRAW__MIRROR_FROM, left, row, ROADDRAW__SHOULDER);
-			roaddraw_span(right, ROADDRAW__MIRROR_TO, row, ROADDRAW__SHOULDER);
-			color = ROADDRAW__ROAD;
+			roaddraw_span(ROADDRAW__MIRROR_FROM, left, row, pColors->shoulder);
+			roaddraw_span(right, ROADDRAW__MIRROR_TO, row, pColors->shoulder);
+			color = pColors->road;
 			from = left;
 			to = right;
 		} else {
@@ -1186,23 +1405,23 @@ static void roaddraw__mirrorRoad(void) {
 			}
 
 			if ((leftFlags & ROADDRAW__SPLIT) == 0) {
-				color = ROADDRAW__GROUND;
+				color = pColors->ground;
 				to = leftLine;
 			} else {
 				to = (int16_t)(((left - leftLine) >> 1) + leftLine);
-				roaddraw_span(leftLine, to, row, ROADDRAW__GROUND);
-				color = ROADDRAW__SHOULDER;
+				roaddraw_span(leftLine, to, row, pColors->ground);
+				color = pColors->shoulder;
 			}
 
 			roaddraw_span(to, left, row, color);
 
 			if ((rightFlags & ROADDRAW__SPLIT) == 0) {
-				color = ROADDRAW__GROUND;
+				color = pColors->ground;
 				to = rightLine;
 			} else {
 				to = (int16_t)(rightLine - ((rightLine - right) >> 1));
-				roaddraw_span(to, rightLine, row, ROADDRAW__GROUND);
-				color = ROADDRAW__SHOULDER;
+				roaddraw_span(to, rightLine, row, pColors->ground);
+				color = pColors->shoulder;
 			}
 
 			from = right;
@@ -1215,7 +1434,7 @@ static void roaddraw__mirrorRoad(void) {
 				lineLeft,
 				(int16_t)(lineLeft + lineWidth),
 				row,
-				ROADDRAW__GROUND
+				pColors->centerLine
 			);
 		}
 
@@ -1265,7 +1484,9 @@ static void roaddraw__roadside(
 	int16_t highFrom,
 	bool	left
 ) {
-	uint16_t index = left ? roaddraw_walk.left : roaddraw_walk.right;
+	const roaddraw__Colors * pColors = roaddraw__colors();
+	uint16_t				 index =
+		left ? roaddraw_walk.left : roaddraw_walk.right;
 	uint16_t sideFlags = roaddraw__word(index);
 	uint16_t before = roaddraw__word((uint16_t)(index - 1));
 
@@ -1274,8 +1495,8 @@ static void roaddraw__roadside(
 	}
 
 	roaddraw__quad(
-		(sideFlags & ROADDRAW__LIGHT_SIDE) != 0 ? ROADDRAW__SIDE_LIGHT
-												: ROADDRAW__SIDE,
+		(sideFlags & ROADDRAW__LIGHT_SIDE) != 0 ? pColors->sideLight
+												: pColors->side,
 		fromColumn,
 		toColumn,
 		lowFrom,
@@ -1299,7 +1520,7 @@ static void roaddraw__roadside(
 		}
 
 		roaddraw__quad(
-			ROADDRAW__GROUND,
+			pColors->band,
 			fromColumn,
 			toColumn,
 			highFrom,
@@ -1367,7 +1588,8 @@ static void roaddraw__mirrorRoadside(
 	int16_t highFrom,
 	bool	left
 ) {
-	uint16_t flags = roaddraw__word(roaddraw_walk.flags);
+	const roaddraw__Colors * pColors = roaddraw__colors();
+	uint16_t				 flags = roaddraw__word(roaddraw_walk.flags);
 
 	if ((flags & ROADDRAW__CROSSING) == 0) {
 		return;
@@ -1383,8 +1605,8 @@ static void roaddraw__mirrorRoadside(
 	}
 
 	roaddraw__quad(
-		(sideFlags & ROADDRAW__LIGHT_SIDE) != 0 ? ROADDRAW__SIDE_LIGHT
-												: ROADDRAW__SIDE,
+		(sideFlags & ROADDRAW__LIGHT_SIDE) != 0 ? pColors->sideLight
+												: pColors->side,
 		fromColumn,
 		toColumn,
 		lowFrom,
@@ -1406,7 +1628,7 @@ static void roaddraw__mirrorRoadside(
 		}
 
 		roaddraw__quad(
-			ROADDRAW__GROUND,
+			pColors->band,
 			fromColumn,
 			toColumn,
 			highFrom,
@@ -1478,30 +1700,31 @@ static void roaddraw__crossingLines(
 	int16_t highFrom,
 	bool	left
 ) {
-	int16_t clipLeft = exe_readS16(ROADDRAW__CLIP_LEFT);
-	int16_t clipRight = exe_readS16(ROADDRAW__CLIP_RIGHT);
+	const roaddraw__Colors * pColors = roaddraw__colors();
+	int16_t					 clipLeft = exe_readS16(ROADDRAW__CLIP_LEFT);
+	int16_t					 clipRight = exe_readS16(ROADDRAW__CLIP_RIGHT);
 
 	if (!left) {
 		roaddraw_span(
 			toColumn,
 			clipRight,
 			(int16_t)(lowTo - 1),
-			ROADDRAW__GROUND
+			pColors->crossingLine
 		);
 
 		for (int16_t row = highTo; row < lowTo - 1; row++) {
-			roaddraw_span(toColumn, clipRight, row, ROADDRAW__EDGE);
+			roaddraw_span(toColumn, clipRight, row, pColors->crossingSide);
 		}
 	} else {
 		roaddraw_span(
 			clipLeft,
 			fromColumn,
 			(int16_t)(lowFrom - 1),
-			ROADDRAW__GROUND
+			pColors->crossingLine
 		);
 
 		for (int16_t row = highFrom; row < lowFrom - 1; row++) {
-			roaddraw_span(clipLeft, fromColumn, row, ROADDRAW__EDGE);
+			roaddraw_span(clipLeft, fromColumn, row, pColors->crossingSide);
 		}
 	}
 }
@@ -1528,20 +1751,22 @@ static void roaddraw__bandEnd(
 	int16_t endRow,
 	bool	left
 ) {
+	uint8_t color = roaddraw__colors()->bandEnd;
+
 	for (; row < endRow; row++) {
 		if (!left) {
 			roaddraw_span(
 				(int16_t)(toColumn + 1),
 				(int16_t)(toColumn * 2 - fromColumn),
 				row,
-				ROADDRAW__EDGE
+				color
 			);
 		} else {
 			roaddraw_span(
 				(int16_t)(fromColumn * 2 - toColumn),
 				(int16_t)(fromColumn - 1),
 				row,
-				ROADDRAW__EDGE
+				color
 			);
 		}
 	}

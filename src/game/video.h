@@ -83,6 +83,11 @@ void video_amigaSetColor(
 	uint16_t color
 );
 
+void video_amigaSetSplitColor(
+	int16_t	 index,
+	uint16_t color
+);
+
 uint16_t video_amigaColor(
 	int16_t index
 );

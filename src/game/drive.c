@@ -38,6 +38,7 @@
 
 #include "dos/dos.h"
 #include "dos/fpu.h"
+#include "game/amiga.h"
 #include "game/calendar.h"
 #include "game/driving.h"
 #include "game/exe.h"
@@ -423,9 +424,11 @@ static void drive__resetInput(
 
 static void drive__timerInterrupt(void);
 
-static void drive__driveCar(void);
-
 static void drive__readControls(
+	drive__Controls * pControls
+);
+
+static void drive__amigaControls(
 	drive__Controls * pControls
 );
 
@@ -473,6 +476,9 @@ static int16_t drive__raceEnd(void);
 ;	D A T A
 ;
 ;-----------------------------------------------------------------------------*/
+
+/** 57:40fe: steps of TimerIsr2 on the Amiga. */
+static uint16_t drive__amigaSteps;
 
 /*******************************************************************************
 ;
@@ -1833,7 +1839,7 @@ static void drive__resetInput(
  * \details	Port of TimerIsr2 (1000:238c), run 72.8 times a second. Every
  * 			4th tick the original called the BIOS handler; every 3rd of
  * 			those (DS:0x609; 6.07 times a second), in a race (DS:0x8aca)
- * 			with DS:0x286 at 0, the car is driven (drive__driveCar)
+ * 			with DS:0x286 at 0, the car is driven (drive_moveCar)
  * 			unless that is still running (DS:0x6e8). The other ticks
  * 			make the sound (drive__sound).
  *
@@ -1873,7 +1879,7 @@ static void drive__timerInterrupt(void) {
 	}
 
 	*exe_data(DRIVE_STEP_BUSY) = 1;
-	drive__driveCar();
+	drive_moveCar();
 	*exe_data(DRIVE_STEP_BUSY) = 0;
 }
 
@@ -2019,11 +2025,21 @@ static uint16_t drive__engineDivisor(void) {
  * 			race the road code checks the car (roadstate_check); a
  * 			crash stops the car with the flags 0x21.
  *
+ * 			The Amiga's TimerIsr2 (42:00b6) is the same but for its
+ * 			controls (drive__amigaControls); it is called once a frame
+ * 			of a race, counts its own steps for the engine's wear
+ * 			(57:40fe) and has no automatic driver.
+ *
  ******************************************************************************/
-static void drive__driveCar(void) {
+void drive_moveCar(void) {
 	drive__Controls controls;
 
-	drive__readControls(&controls);
+	if (amiga_active()) {
+		drive__amigaControls(&controls);
+		drive__amigaSteps++;
+	} else {
+		drive__readControls(&controls);
+	}
 
 	if (globals_demoMode != 0 || globals_autoSwitch != 0) {
 		drive__autoDriver(&controls);
@@ -2166,6 +2182,36 @@ static void drive__readControls(
 
 /** ****************************************************************************
  *
+ * \brief	Read what the player does with the car in Amiga mode.
+ *
+ * \param	pControls		Output: gas, brake, steering and shifting.
+ *
+ * \details	Start of TimerIsr2 (Amiga 42:00b6): the bits the input handler
+ * 			keeps (57:40f4). Left wins over right; fire shifts and is
+ * 			cleared.
+ *
+ ******************************************************************************/
+static void drive__amigaControls(
+	drive__Controls * pControls
+) {
+	uint16_t bits = input_amigaDrivingBits();
+	bool	 left = (bits & INPUT_AMIGA_LEFT) != 0;
+
+	pControls->gas = (bits & INPUT_AMIGA_GAS) != 0;
+	pControls->brake = (bits & INPUT_AMIGA_BRAKE) != 0;
+	pControls->steer = (bits & (INPUT_AMIGA_LEFT | INPUT_AMIGA_RIGHT)) != 0;
+	pControls->shift = (bits & INPUT_AMIGA_FIRE) != 0;
+	globals_cursorX = 0;
+
+	if (pControls->steer) {
+		globals_cursorX = left ? -1 : 1;
+	}
+
+	input_amigaSetDrivingBits((uint16_t)(bits & ~INPUT_AMIGA_FIRE));
+}
+
+/** ****************************************************************************
+ *
  * \brief	Add what the joystick does with the car.
  *
  * \param	pControls		The controls; gas, brake and steering are set.
@@ -2270,7 +2316,9 @@ static void drive__wearParts(void) {
 		exe_writeU16(gearbox, (uint16_t)(exe_readU16(gearbox) + 1));
 	}
 
-	if ((globals_biosTicks & DRIVE_WEAR_EVERY) == 0) {
+	uint32_t steps = amiga_active() ? drive__amigaSteps : globals_biosTicks;
+
+	if ((steps & DRIVE_WEAR_EVERY) == 0) {
 		exe_writeU16(engine, (uint16_t)(exe_readU16(engine) + 1));
 	}
 
@@ -2583,12 +2631,18 @@ static void drive__steer(
  * \details	The flags and FUN_1000_2374 as TimerIsr2 calls it: DS:0x5d6,
  * 			the steering (+2, +4) and the range's values (+0x14, +0x16)
  * 			are cleared and the time so far (+0xc0) is kept in +0xbe.
+ * 			The Amiga (42:00b6) only sets the flags.
  *
  ******************************************************************************/
 void drive_stopCar(
 	uint8_t flags
 ) {
 	*exe_data(DRIVE_FLAGS) |= flags;
+
+	if (amiga_active()) {
+		return;
+	}
+
 	exe_writeU16(DRIVE_UNKNOWN_5D6, 0);
 	drive__setPlayerWord(DRIVING_WHEEL, 0);
 	drive__setPlayerWord(DRIVING_STEERING, 0);

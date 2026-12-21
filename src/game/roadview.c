@@ -35,10 +35,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "game/amiga.h"
 #include "game/drive.h"
 #include "game/exe.h"
 #include "game/globals.h"
 #include "game/road.h"
+#include "game/road_amiga.h"
 #include "game/roadcar.h"
 #include "game/roaddraw.h"
 #include "game/roadpic.h"
@@ -53,6 +55,8 @@
 ;-----------------------------------------------------------------------------*/
 
 #define ROADVIEW__CLIP_BOTTOM  0x5e52 /**< s16: clip box, bottom row. */
+#define ROADVIEW__AMIGA_WIDTHS 0x3dfa /**< 57: center line width by row. */
+#define ROADVIEW__AMIGA_MIRROR 0x3e14 /**< 57: the same in the mirror. */
 #define ROADVIEW__LINE_WIDTHS  0x5e6a /**< s16 by row: center line width. */
 #define ROADVIEW__MIRROR_WIDTH 0x5e84 /**< s16 by mirror row: line width. */
 #define ROADVIEW__CREST		   0x6e04 /**< s16: highest road row on screen. */
@@ -68,6 +72,10 @@
 #define ROADVIEW__OBJECT_ROWS  0xb	  /**< Rows below this draw objects. */
 #define ROADVIEW__MIRROR_ROWS  7	  /**< Rows drawn in the mirror. */
 #define ROADVIEW__MIRROR_NEAR  6	  /**< Mirror rows below draw objects. */
+#define ROADVIEW__AMIGA_ROWS   12	  /**< Amiga: rows with objects. */
+#define ROADVIEW__AMIGA_NEAR   7	  /**< Amiga: mirror rows with objects. */
+#define ROADVIEW__AMIGA_RACE   14	  /**< Amiga: fill below the crest. */
+#define ROADVIEW__AMIGA_BAR	   15	  /**< Amiga: posts and bar. */
 #define ROADVIEW__MIRROR_SIZE  5	  /**< Added to a mirror row's index. */
 #define ROADVIEW__TOP		   0x12	  /**< First row of the view. */
 #define ROADVIEW__SKY_TOP	   0x66	  /**< Row of the stored sky. */
@@ -155,6 +163,12 @@ static void roadview__shift(
 
 static void roadview__backdrop(void);
 
+static void roadview__amigaBackdrop(void);
+
+static int16_t roadview__crest(
+	int16_t crest
+);
+
 static void roadview__setRow(
 	int16_t distance
 );
@@ -225,24 +239,31 @@ static void roadview__startLights(void);
  ******************************************************************************/
 void roadview_draw(void) {
 	int16_t kept = 0;
+	int16_t objectRows = ROADVIEW__OBJECT_ROWS;
 	bool	racing = exe_readS16(ROADVIEW__RACING) != 0;
 	int16_t playerTile = exe_readS16(ROADVIEW__TILE);
 	int16_t rivalTile = exe_readS16(ROADVIEW__RIVAL_TILE);
 
 	roaddraw_clipView();
-	roadview__backdrop();
+
+	if (amiga_active()) {
+		roadview__amigaBackdrop();
+		objectRows = ROADVIEW__AMIGA_ROWS;
+	} else {
+		roadview__backdrop();
+	}
 
 	for (int16_t distance = ROADVIEW__FARTHEST; distance > 0; distance--) {
 		roadview__setRow(distance);
 
 		if (distance <= exe_readS16(ROADVIEW__CREST_ROW)) {
-			roaddraw_ground(distance, kept);
+			roaddraw_ground(distance, amiga_active() ? 1 : kept);
 		}
 
 		uint16_t flags = roadview__word(roaddraw_walk.flags);
 
 		if ((flags & ROADVIEW__NOT_DRAWN) == 0 &&
-			distance < ROADVIEW__OBJECT_ROWS) {
+			distance < objectRows) {
 			kept = roadview__objects(distance);
 		}
 
@@ -256,10 +277,19 @@ void roadview_draw(void) {
 	}
 
 	roadview__mirror();
-	roadview__overlays();
 
-	if (exe_readS16(ROADVIEW__RACING) != 0) {
-		roadview__startLights();
+	if (amiga_active()) {
+		road_amigaOverlays();
+
+		if (racing) {
+			road_amigaStartLights();
+		}
+	} else {
+		roadview__overlays();
+
+		if (racing) {
+			roadview__startLights();
+		}
 	}
 
 	roaddraw_show();
@@ -363,7 +393,7 @@ static void roadview__fill(
  * \details	Part of FUN_3645_2982: the heading times the factor, modulo
  * 			0x140 and rounded down to 8. A heading above 0 moves the
  * 			backdrop to the right by that, otherwise to the left by
- * 			that of its magnitude.
+ * 			that of its magnitude. The Amiga does not round.
  *
  ******************************************************************************/
 static void roadview__shift(
@@ -372,17 +402,18 @@ static void roadview__shift(
 	int16_t * pLeft
 ) {
 	int16_t heading = exe_readS16(ROADVIEW__HEADING);
+	int		mask = amiga_active() ? -1 : ROADVIEW__ROUND;
 
 	if (heading < 1) {
 		int16_t magnitude = (int16_t)(heading < 0 ? -heading : heading);
 		int16_t moved = (int16_t)(magnitude * factor);
 
-		*pWidth = (int16_t)((moved % PLAT_WIDTH) & ROADVIEW__ROUND);
+		*pWidth = (int16_t)((moved % PLAT_WIDTH) & mask);
 		*pLeft = (int16_t)(PLAT_WIDTH - *pWidth);
 	} else {
 		int16_t moved = (int16_t)(heading * factor);
 
-		*pLeft = (int16_t)((moved % PLAT_WIDTH) & ROADVIEW__ROUND);
+		*pLeft = (int16_t)((moved % PLAT_WIDTH) & mask);
 		*pWidth = (int16_t)(PLAT_WIDTH - *pLeft);
 	}
 }
@@ -473,7 +504,26 @@ static void roadview__backdrop(void) {
 	rect.left = 0;
 	roadview__copy(&rect);
 
-	int16_t crest = (int16_t)(horizon + ROADVIEW__FILL_BELOW);
+	int16_t crest =
+		roadview__crest((int16_t)(horizon + ROADVIEW__FILL_BELOW));
+
+	roadview__fill(crest, ROADVIEW__RACE_COLOR);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Find the highest road row of the rows ahead.
+ *
+ * \param	crest			Row to start from, at row index 14.
+ *
+ * \return	The row (DS:0x6e04); its index is stored too (DS:0x6e06).
+ *
+ * \details	End of FUN_3645_2982.
+ *
+ ******************************************************************************/
+static int16_t roadview__crest(
+	int16_t crest
+) {
 	int16_t crestRow = ROADVIEW__FARTHEST;
 
 	for (int16_t row = ROADVIEW__FARTHEST; row > 0; row--) {
@@ -485,7 +535,86 @@ static void roadview__backdrop(void) {
 
 	exe_writeU16(ROADVIEW__CREST_ROW, (uint16_t)crestRow);
 	exe_writeU16(ROADVIEW__CREST, (uint16_t)crest);
-	roadview__fill(crest, ROADVIEW__RACE_COLOR);
+
+	return crest;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the backdrop of the Amiga's view.
+ *
+ * \details	Port of PC_3645_2982 (Amiga 37:0102). As
+ * 			roadview__backdrop, but from two pictures instead of rows
+ * 			below the view; a race moves them by whole pixels, ends the
+ * 			sky at its last row, keeps the horizon from going below
+ * 			the sky and fills from the crest with color 14, a cruise
+ * 			from row 0x3f with color 0.
+ *
+ ******************************************************************************/
+static void roadview__amigaBackdrop(void) {
+	bool		  racing = exe_readS16(ROADVIEW__RACING) != 0;
+	int16_t		  skyRows = road_amigaNearHeight();
+	int16_t		  bottom = exe_readS16(ROADVIEW__CLIP_BOTTOM);
+	int16_t		  width;
+	int16_t		  left;
+	roaddraw_Rect rect = {
+		PLAT_WIDTH, ROADVIEW__SKY_ROWS, 0, 0, 0, ROADVIEW__TOP
+	};
+
+	if (!racing) {
+		road_amigaFar(&rect);
+		rect.height = ROADVIEW__LAND_ROWS;
+		rect.top = ROADVIEW__LAND_AT;
+		roaddraw_clipRows(&rect);
+		road_amigaNear(&rect);
+		exe_writeU16(ROADVIEW__CREST_ROW, ROADVIEW__FARTHEST);
+		road_amigaFill(0, PLAT_WIDTH - 1, ROADVIEW__FILL_AT, bottom, 0);
+
+		return;
+	}
+
+	int16_t horizon = roadstate_aheadRow(
+		ROADVIEW__FAR_AWAY,
+		ROADVIEW__GROUND,
+		exe_readS16(ROADVIEW__SLOPE)
+	);
+
+	if (horizon > skyRows + ROADVIEW__SKY_ABOVE) {
+		horizon = (int16_t)(skyRows + ROADVIEW__SKY_ABOVE);
+	}
+
+	rect.height = (int16_t)(horizon - ROADVIEW__SKY_ABOVE);
+	rect.sourceTop = (int16_t)(skyRows - rect.height);
+	roadview__shift(2, &width, &left);
+	rect.width = width;
+	rect.left = left;
+	road_amigaFar(&rect);
+	rect.width = left;
+	rect.sourceLeft = width;
+	rect.left = 0;
+	road_amigaFar(&rect);
+
+	rect.height = ROADVIEW__LAND_RACE;
+	rect.sourceTop = 0;
+	rect.top = (int16_t)(horizon - ROADVIEW__LAND_ABOVE);
+	roadview__shift(4, &width, &left);
+	rect.width = width;
+	rect.sourceLeft = 0;
+	rect.left = left;
+	roaddraw_clipRows(&rect);
+	road_amigaNear(&rect);
+	rect.width = left;
+	rect.sourceLeft = width;
+	rect.left = 0;
+	road_amigaNear(&rect);
+
+	road_amigaFill(
+		0,
+		PLAT_WIDTH - 1,
+		roadview__crest((int16_t)(horizon + ROADVIEW__FILL_BELOW)),
+		bottom,
+		ROADVIEW__AMIGA_RACE
+	);
 }
 
 /** ****************************************************************************
@@ -522,8 +651,10 @@ static void roadview__setRow(
 	pNear->pRightLine = &pRows->rightLine[nearer];
 	pNear->pEye = &pRows->eye[nearer];
 
-	roaddraw_walk.lineWidth =
-		(uint16_t)(ROADVIEW__LINE_WIDTHS + distance * 2);
+	int widths =
+		amiga_active() ? ROADVIEW__AMIGA_WIDTHS : ROADVIEW__LINE_WIDTHS;
+
+	roaddraw_walk.lineWidth = (uint16_t)(widths + distance * 2);
 	roaddraw_walk.left = (uint16_t)(roadstate_cursor.left + distance);
 	roaddraw_walk.right = (uint16_t)(roadstate_cursor.right + distance);
 	roaddraw_walk.flags = (uint16_t)(roadstate_cursor.flags + distance);
@@ -548,7 +679,8 @@ static void roadview__setRow(
  * 			many rows less 1 below the top. Then in the middle at the
  * 			top: with 0x1000 object 0xd; with 0x2000 strip picture 1;
  * 			otherwise object 0xc (0x4000) or 0xe, at a crossing strip
- * 			picture 2 (0x4000) or 3 instead.
+ * 			picture 2 (0x4000) or 3 instead. The Amiga (PC_3645_3ccc,
+ * 			37:10d8) fills the posts and the bar in color 15.
  *
  ******************************************************************************/
 static void roadview__across(
@@ -560,8 +692,24 @@ static void roadview__across(
 	bool	 clipLeft,
 	uint16_t flags
 ) {
-	int16_t width = (int16_t)(exe_readS16(roaddraw_walk.lineWidth) + 1);
+	int16_t width = (int16_t)(roaddraw_lineWidth() + 1);
 	int16_t middle = (int16_t)((int16_t)(left + right) >> 1);
+
+	if (amiga_active()) {
+		uint8_t color = ROADVIEW__AMIGA_BAR;
+
+		width--;
+		road_amigaFill((int16_t)(left - width), left, top, bottom, color);
+		road_amigaFill(right, (int16_t)(right + width), top, bottom, color);
+		road_amigaFill(
+			(int16_t)(left + 1),
+			(int16_t)(right - 1),
+			top,
+			(int16_t)(top + width),
+			color
+		);
+		width = 0;
+	}
 
 	for (; width > 0; width--) {
 		int16_t leftPost = (int16_t)(left - width);
@@ -919,8 +1067,10 @@ static void roadview__setMirrorRow(
 	pNear->pRightLine = &pRows->rightLine[nearer];
 	pNear->pEye = &pRows->eye[nearer];
 
-	roaddraw_walk.lineWidth =
-		(uint16_t)(ROADVIEW__MIRROR_WIDTH + distance * 2);
+	int widths =
+		amiga_active() ? ROADVIEW__AMIGA_MIRROR : ROADVIEW__MIRROR_WIDTH;
+
+	roaddraw_walk.lineWidth = (uint16_t)(widths + distance * 2);
 	roaddraw_walk.left = (uint16_t)(roadstate_cursor.left - behind);
 	roaddraw_walk.right = (uint16_t)(roadstate_cursor.right - behind);
 	roaddraw_walk.flags = (uint16_t)(roadstate_cursor.flags - behind);
@@ -1115,10 +1265,19 @@ static void roadview__mirror(void) {
 	bool	racing = exe_readS16(ROADVIEW__RACING) != 0;
 	int16_t playerTile = exe_readS16(ROADVIEW__TILE);
 	int16_t rivalTile = exe_readS16(ROADVIEW__RIVAL_TILE);
+	int16_t objectRows = ROADVIEW__MIRROR_NEAR;
 
 	roadview__setMirrorRow(ROADVIEW__MIRROR_ROWS);
-	roadview__mirrorBack();
+
+	if (amiga_active()) {
+		objectRows = ROADVIEW__AMIGA_NEAR;
+		road_amigaMirrorBack();
+	} else {
+		roadview__mirrorBack();
+	}
+
 	roaddraw_clipMirror();
+	road_amigaMirror = true;
 
 	for (int16_t distance = ROADVIEW__MIRROR_ROWS; distance > 0; distance--) {
 		roadview__setMirrorRow(distance);
@@ -1147,7 +1306,7 @@ static void roadview__mirror(void) {
 				);
 			}
 
-			if (distance < ROADVIEW__MIRROR_NEAR) {
+			if (distance < objectRows) {
 				roadview__mirrorObjects(sizeDistance);
 			}
 		}
@@ -1157,7 +1316,15 @@ static void roadview__mirror(void) {
 		}
 	}
 
+	road_amigaMirror = false;
 	roaddraw_clipView();
+
+	if (amiga_active()) {
+		road_amigaMirrorFrame();
+
+		return;
+	}
+
 	roaddraw_verticalLine(
 		ROADVIEW__FRAME_OUTER,
 		ROADVIEW__MIRROR_LEFT,

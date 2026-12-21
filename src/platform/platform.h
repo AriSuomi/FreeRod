@@ -147,6 +147,17 @@ void plat_setPaletteEntry(
 
 void plat_setDefaultPalette(void);
 
+void plat_setSplit(
+	int row
+);
+
+void plat_setSplitEntry(
+	int		index,
+	uint8_t red,
+	uint8_t green,
+	uint8_t blue
+);
+
 void plat_selectPage(
 	int page
 );

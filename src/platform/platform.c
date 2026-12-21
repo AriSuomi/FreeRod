@@ -62,16 +62,16 @@
  * An image that can be drawn on the image layer.
  */
 typedef struct plat__image_tag {
-	bool		  used;			  /**< Slot in use. */
-	bool		  released;		  /**< Destroyed, but still drawn. */
-	char		  name[32];		  /**< Replacement lookup name. */
-	int			  width;		  /**< Width in game pixels. */
-	int			  height;		  /**< Height in game pixels. */
-	uint8_t *	  pPixels;		  /**< Indexed original. */
-	int			  seeThrough;	  /**< Index shown through, or -1. */
-	SDL_Texture * pOriginal;	  /**< Built from pixels and palette. */
-	unsigned	  paletteVersion; /**< Palette the texture was built with. */
-	SDL_Texture * pReplacement;	  /**< From the mod folder, or NULL. */
+	bool		  used;			 /**< Slot in use. */
+	bool		  released;		 /**< Destroyed, but still drawn. */
+	char		  name[32];		 /**< Replacement lookup name. */
+	int			  width;		 /**< Width in game pixels. */
+	int			  height;		 /**< Height in game pixels. */
+	uint8_t *	  pPixels;		 /**< Indexed original. */
+	int			  seeThrough;	 /**< Index shown through, or -1. */
+	SDL_Texture * pOriginals[2]; /**< From pixels and palette; 1: split. */
+	unsigned	  versions[2];	 /**< Palettes the textures were built with. */
+	SDL_Texture * pReplacement;	 /**< From the mod folder, or NULL. */
 } plat__Image;
 
 /**
@@ -152,16 +152,25 @@ static SDL_Texture * plat__loadReplacement(
 );
 
 static void plat__convertToArgb(
-	const uint8_t * pSource,
-	int				width,
-	int				height,
-	int				transparentIndex,
-	void *			pDestination,
-	int				pitch
+	const uint8_t *	 pSource,
+	int				 width,
+	int				 height,
+	int				 transparentIndex,
+	const uint32_t * pColors,
+	void *			 pDestination,
+	int				 pitch
 );
 
 static SDL_Texture * plat__originalTexture(
-	plat__Image * pImage
+	plat__Image * pImage,
+	bool		  below
+);
+
+static void plat__drawImageRows(
+	plat__Image *	   pImage,
+	const plat__Draw * pDraw,
+	SDL_Rect		   clip,
+	bool			   below
 );
 
 static bool plat__clipToScreen(
@@ -274,6 +283,10 @@ static plat__Page * plat__target = &plat__pages[0];
 
 static uint32_t plat__palette[256];		  /**< ARGB8888 colors. */
 static unsigned plat__paletteVersion = 1; /**< Changes with the palette. */
+
+static uint32_t plat__splitPalette[256];	  /**< Colors below the split. */
+static bool		plat__splitOwn[256];		  /**< Set by the split alone. */
+static int		plat__splitRow = PLAT_HEIGHT; /**< First row below it. */
 
 /**
  * Slot 0 is unused so that 0 means "no image".
@@ -399,6 +412,7 @@ bool plat_init(
 	}
 
 	memset(plat__palette, 0, sizeof plat__palette);
+	plat_setSplit(PLAT_HEIGHT);
 	plat_setDefaultPalette();
 
 	for (int page = PLAT_PAGE_COUNT - 1; page >= 0; page--) {
@@ -531,8 +545,62 @@ void plat_setPaletteEntry(
 
 	if (plat__palette[index] != color) {
 		plat__palette[index] = color;
+
+		if (!plat__splitOwn[index]) {
+			plat__splitPalette[index] = color;
+		}
+
 		plat__paletteVersion++;
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Choose the row from which split colors are shown.
+ *
+ * \param	row				First row with the split colors; PLAT_HEIGHT ends
+ * 							the split.
+ *
+ * \details	For displays that change color registers while the picture is
+ * 			drawn. All split colors follow the palette again until
+ * 			plat_setSplitEntry. Replacement pictures keep their own colors.
+ *
+ ******************************************************************************/
+void plat_setSplit(
+	int row
+) {
+	plat__splitRow = row < 0 || row > PLAT_HEIGHT ? PLAT_HEIGHT : row;
+	memcpy(plat__splitPalette, plat__palette, sizeof plat__splitPalette);
+	memset(plat__splitOwn, 0, sizeof plat__splitOwn);
+	plat__paletteVersion++;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set a color that is shown only below the split.
+ *
+ * \param	index			Palette index, 0..255.
+ * \param	red				Red, 0..255.
+ * \param	green			Green, 0..255.
+ * \param	blue			Blue, 0..255.
+ *
+ * \details	The color no longer follows plat_setPaletteEntry there.
+ *
+ ******************************************************************************/
+void plat_setSplitEntry(
+	int		index,
+	uint8_t red,
+	uint8_t green,
+	uint8_t blue
+) {
+	if (index < 0 || index > 255) {
+		return;
+	}
+
+	plat__splitPalette[index] = 0xff000000U | ((uint32_t)red << 16) |
+		((uint32_t)green << 8) | blue;
+	plat__splitOwn[index] = true;
+	plat__paletteVersion++;
 }
 
 /** ****************************************************************************
@@ -2273,9 +2341,11 @@ static bool plat__createLayerTextures(void) {
 static void plat__imageFreeTextures(
 	plat__Image * pImage
 ) {
-	if (pImage->pOriginal) {
-		SDL_DestroyTexture(pImage->pOriginal);
-		pImage->pOriginal = NULL;
+	for (int below = 0; below < 2; below++) {
+		if (pImage->pOriginals[below]) {
+			SDL_DestroyTexture(pImage->pOriginals[below]);
+			pImage->pOriginals[below] = NULL;
+		}
 	}
 
 	if (pImage->pReplacement) {
@@ -2344,23 +2414,25 @@ static SDL_Texture * plat__loadReplacement(
 
 /** ****************************************************************************
  *
- * \brief	Convert indexed pixels to ARGB rows with the current palette.
+ * \brief	Convert indexed pixels to ARGB rows.
  *
  * \param	pSource				width * height palette indices.
  * \param	width				Width in pixels.
  * \param	height				Height in pixels.
  * \param	transparentIndex	Index drawn see-through, or -1.
+ * \param	pColors				256 ARGB8888 colors.
  * \param	pDestination		First output row.
  * \param	pitch				Bytes between output rows.
  *
  ******************************************************************************/
 static void plat__convertToArgb(
-	const uint8_t * pSource,
-	int				width,
-	int				height,
-	int				transparentIndex,
-	void *			pDestination,
-	int				pitch
+	const uint8_t *	 pSource,
+	int				 width,
+	int				 height,
+	int				 transparentIndex,
+	const uint32_t * pColors,
+	void *			 pDestination,
+	int				 pitch
 ) {
 	for (int row = 0; row < height; row++) {
 		uint8_t *		pRowStart = (uint8_t *)pDestination + row * pitch;
@@ -2371,7 +2443,7 @@ static void plat__convertToArgb(
 			uint8_t index = pInput[column];
 			bool	transparent = index == transparentIndex;
 
-			pOutput[column] = transparent ? 0 : plat__palette[index];
+			pOutput[column] = transparent ? 0 : pColors[index];
 		}
 	}
 }
@@ -2381,6 +2453,7 @@ static void plat__convertToArgb(
  * \brief	Get the texture of an original image.
  *
  * \param	pImage			The image.
+ * \param	below			With the colors below the split.
  *
  * \return	The texture, or NULL if it could not be created.
  *
@@ -2389,16 +2462,19 @@ static void plat__convertToArgb(
  *
  ******************************************************************************/
 static SDL_Texture * plat__originalTexture(
-	plat__Image * pImage
+	plat__Image * pImage,
+	bool		  below
 ) {
-	bool current = pImage->paletteVersion == plat__paletteVersion;
+	SDL_Texture ** ppTexture = &pImage->pOriginals[below ? 1 : 0];
+	unsigned *	   pVersion = &pImage->versions[below ? 1 : 0];
+	bool		   current = *pVersion == plat__paletteVersion;
 
-	if (pImage->pOriginal && current) {
-		return pImage->pOriginal;
+	if (*ppTexture && current) {
+		return *ppTexture;
 	}
 
-	if (!pImage->pOriginal) {
-		pImage->pOriginal = SDL_CreateTexture(
+	if (!*ppTexture) {
+		*ppTexture = SDL_CreateTexture(
 			plat__renderer,
 			SDL_PIXELFORMAT_ARGB8888,
 			SDL_TEXTUREACCESS_STREAMING,
@@ -2406,32 +2482,33 @@ static SDL_Texture * plat__originalTexture(
 			pImage->height
 		);
 
-		if (!pImage->pOriginal) {
+		if (!*ppTexture) {
 			return NULL;
 		}
 
-		SDL_SetTextureBlendMode(pImage->pOriginal, SDL_BLENDMODE_BLEND);
-		SDL_SetTextureScaleMode(pImage->pOriginal, SDL_SCALEMODE_NEAREST);
+		SDL_SetTextureBlendMode(*ppTexture, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(*ppTexture, SDL_SCALEMODE_NEAREST);
 	}
 
 	void * pTexels;
 	int	   pitch;
 
-	if (SDL_LockTexture(pImage->pOriginal, NULL, &pTexels, &pitch)) {
+	if (SDL_LockTexture(*ppTexture, NULL, &pTexels, &pitch)) {
 		plat__convertToArgb(
 			pImage->pPixels,
 			pImage->width,
 			pImage->height,
 			pImage->seeThrough,
+			below ? plat__splitPalette : plat__palette,
 			pTexels,
 			pitch
 		);
-		SDL_UnlockTexture(pImage->pOriginal);
+		SDL_UnlockTexture(*ppTexture);
 	}
 
-	pImage->paletteVersion = plat__paletteVersion;
+	*pVersion = plat__paletteVersion;
 
-	return pImage->pOriginal;
+	return *ppTexture;
 }
 
 /** ****************************************************************************
@@ -2664,9 +2741,19 @@ static void plat__uploadPixelLayer(
 	plat__convertToArgb(
 		pPage->pixels,
 		PLAT_WIDTH,
-		PLAT_HEIGHT,
+		plat__splitRow,
 		PLAT_TRANSPARENT,
+		plat__palette,
 		pTexels,
+		pitch
+	);
+	plat__convertToArgb(
+		pPage->pixels + plat__splitRow * PLAT_WIDTH,
+		PLAT_WIDTH,
+		PLAT_HEIGHT - plat__splitRow,
+		PLAT_TRANSPARENT,
+		plat__splitPalette,
+		(uint8_t *)pTexels + plat__splitRow * pitch,
 		pitch
 	);
 	SDL_UnlockTexture(plat__pixelTexture);
@@ -2682,13 +2769,12 @@ static void plat__uploadPixelLayer(
  * 			with linear filtering, originals with nearest neighbor. Only
  * 			the visible part of each draw is copied; for a replacement the
  * 			source rectangle is scaled by its size over the original size.
+ * 			An original that crosses the split is drawn in two parts.
  *
  ******************************************************************************/
 static void plat__drawImageLayer(
 	const plat__Page * pPage
 ) {
-	const int scale = plat__renderScale;
-
 	for (int index = 0; index < pPage->drawCount; index++) {
 		const plat__Draw * pDraw = &pPage->draws[index];
 		plat__Image *	   pImage = plat__getImage(pDraw->image);
@@ -2698,32 +2784,68 @@ static void plat__drawImageLayer(
 			continue;
 		}
 
-		SDL_Texture * pTexture = pImage->pReplacement
-			? pImage->pReplacement
-			: plat__originalTexture(pImage);
+		SDL_Rect above = pDraw->clip;
+		SDL_Rect below = pDraw->clip;
+		int		 end = above.y + above.h;
 
-		if (!pTexture) {
+		if (pImage->pReplacement || end <= plat__splitRow) {
+			plat__drawImageRows(pImage, pDraw, above, false);
 			continue;
 		}
 
-		int textureWidth = pTexture->w;
-		int textureHeight = pTexture->h;
+		if (above.y < plat__splitRow) {
+			above.h = plat__splitRow - above.y;
+			below.y = plat__splitRow;
+			below.h = end - plat__splitRow;
+			plat__drawImageRows(pImage, pDraw, above, false);
+		}
 
-		SDL_Rect source = {
-			(pDraw->clip.x - pDraw->left) * textureWidth / pImage->width,
-			(pDraw->clip.y - pDraw->top) * textureHeight / pImage->height,
-			pDraw->clip.w * textureWidth / pImage->width,
-			pDraw->clip.h * textureHeight / pImage->height,
-		};
-		SDL_Rect target = {
-			pDraw->clip.x * scale,
-			pDraw->clip.y * scale,
-			pDraw->clip.w * scale,
-			pDraw->clip.h * scale,
-		};
-
-		plat__renderCopy(pTexture, &source, &target);
+		plat__drawImageRows(pImage, pDraw, below, true);
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw rows of a placed image into the scene.
+ *
+ * \param	pImage			The image.
+ * \param	pDraw			Where it is placed.
+ * \param	clip			Part drawn, in game pixels.
+ * \param	below			Use the colors below the split.
+ *
+ ******************************************************************************/
+static void plat__drawImageRows(
+	plat__Image *	   pImage,
+	const plat__Draw * pDraw,
+	SDL_Rect		   clip,
+	bool			   below
+) {
+	const int	  scale = plat__renderScale;
+	SDL_Texture * pTexture = pImage->pReplacement
+		? pImage->pReplacement
+		: plat__originalTexture(pImage, below);
+
+	if (!pTexture) {
+		return;
+	}
+
+	int textureWidth = pTexture->w;
+	int textureHeight = pTexture->h;
+
+	SDL_Rect source = {
+		(clip.x - pDraw->left) * textureWidth / pImage->width,
+		(clip.y - pDraw->top) * textureHeight / pImage->height,
+		clip.w * textureWidth / pImage->width,
+		clip.h * textureHeight / pImage->height,
+	};
+	SDL_Rect target = {
+		clip.x * scale,
+		clip.y * scale,
+		clip.w * scale,
+		clip.h * scale,
+	};
+
+	plat__renderCopy(pTexture, &source, &target);
 }
 
 /** ****************************************************************************
@@ -2743,7 +2865,7 @@ static void plat__drawCursor(void) {
 
 	SDL_Texture * pTexture = pImage->pReplacement
 		? pImage->pReplacement
-		: plat__originalTexture(pImage);
+		: plat__originalTexture(pImage, false);
 
 	if (!pTexture) {
 		return;

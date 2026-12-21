@@ -24,9 +24,11 @@
 #include <stdbool.h>
 
 #include "dos/dos.h"
+#include "game/amiga.h"
 #include "game/driving.h"
 #include "game/exe.h"
 #include "game/globals.h"
+#include "game/input.h"
 #include "game/random.h"
 #include "game/roaddraw.h"
 #include "game/road.h"
@@ -81,10 +83,18 @@
 #define ROADSTATE_DRAG_END	   0x17c /**< Last tile of a drag race. */
 #define ROADSTATE_ROAD_END	   0x3fc /**< Last tile of a road race. */
 #define ROADSTATE_WHEEL_LIMIT  0x18	 /**< Most the wheel turns in a bend. */
+/**
+ * Amiga: vertical blanks of a frame. The original draws as fast as it can;
+ * HUNK_52 (52:0000) turns the steps of a race into time as 6 a second, which
+ * at 60 blanks a second makes 10. Not measured. Hook: **rules**.
+ */
+#define ROADSTATE_AMIGA_BLANKS 10
+
 #define ROADSTATE_FRAME_TICKS  9	 /**< Timer ticks of a frame. */
 #define ROADSTATE_BLOWN_DRIFT  0x19	 /**< X added a frame, blown tires. */
 #define ROADSTATE_PULL_RANGE   200	 /**< Steering pulls the heading below. */
 #define ROADSTATE_DRIFT_TURN   3	 /**< Heading change a frame, drifting. */
+#define ROADSTATE_DRIFT_AMIGA  2	 /**< The same on the Amiga. */
 #define ROADSTATE_CRASH_SPAN   0x104 /**< Beyond an edge by more: crash. */
 #define ROADSTATE_CAR_LEFT	   0x1e	 /**< Car's left side: X less this. */
 #define ROADSTATE_CAR_RIGHT	   0x46	 /**< Car's right side: X plus this. */
@@ -209,7 +219,8 @@ void roadstate_point(
  * 			the tile). The car is on the wide road at X 0xa00, looking
  * 			straight. Then the opponent's position is cleared, the
  * 			page to draw to is chosen (roaddraw_selectPage) and the
- * 			first frame is made (FUN_3645_1e9e).
+ * 			first frame is made (FUN_3645_1e9e). The Amiga
+ * 			(PC_3645_2114, 40:2098) also sets the edges 4 tiles ahead.
  *
  ******************************************************************************/
 void roadstate_start(void) {
@@ -240,6 +251,12 @@ void roadstate_start(void) {
 	roadstate_point(roadstate__read(ROADSTATE_TILE));
 	roadstate__write(ROADSTATE_LEFT_EDGE, ROADSTATE_LEFT_SIDE);
 	roadstate__write(ROADSTATE_RIGHT_EDGE, ROADSTATE_RIGHT_SIDE);
+
+	if (amiga_active()) {
+		roadstate__write(ROADSTATE_LEFT_AHEAD, ROADSTATE_LEFT_SIDE);
+		roadstate__write(ROADSTATE_RIGHT_AHEAD, ROADSTATE_RIGHT_SIDE);
+	}
+
 	roadstate__write(ROADSTATE_EIGHTHS, 0);
 	roadstate__write(ROADSTATE_X, ROADSTATE_START_X);
 	roadstate__write(ROADSTATE_EYE, ROADSTATE_EYE_HEIGHT);
@@ -609,6 +626,7 @@ static void roadstate__edges(
  * \return	The column.
  *
  * \details	Port of FUN_3645_176f.
+ * 			The Amiga adds half the distance first, to round.
  *
  ******************************************************************************/
 int16_t roadstate_aheadColumn(
@@ -624,7 +642,13 @@ int16_t roadstate_aheadColumn(
 		distance = 1;
 	}
 
-	return (int16_t)(0xa0 - (int16_t)(apart * 4) / distance);
+	apart = (int16_t)(apart * 4);
+
+	if (amiga_active()) {
+		apart = (int16_t)(apart + distance / 2);
+	}
+
+	return (int16_t)(0xa0 - apart / distance);
 }
 
 /** ****************************************************************************
@@ -667,6 +691,7 @@ int16_t roadstate_aheadRow(
  * \return	The column.
  *
  * \details	Port of FUN_3645_17ed.
+ * 			The Amiga adds half the distance first, to round.
  *
  ******************************************************************************/
 int16_t roadstate_behindColumn(
@@ -680,6 +705,10 @@ int16_t roadstate_behindColumn(
 
 	if (distance == 0) {
 		distance = 1;
+	}
+
+	if (amiga_active()) {
+		apart = (int16_t)(apart + distance / 2);
 	}
 
 	return (int16_t)(0x118 - apart / distance);
@@ -696,6 +725,7 @@ int16_t roadstate_behindColumn(
  * \return	The row.
  *
  * \details	Port of FUN_3645_1828.
+ * 			The Amiga adds half the distance first, to round.
  *
  ******************************************************************************/
 int16_t roadstate_behindRow(
@@ -709,6 +739,10 @@ int16_t roadstate_behindRow(
 
 	if (distance == 0) {
 		distance = 1;
+	}
+
+	if (amiga_active()) {
+		below = (int16_t)(below + distance / 2);
 	}
 
 	return (int16_t)(below / distance + 0x24);
@@ -870,6 +904,18 @@ static void roadstate__setUp(void) {
 static void roadstate__show(void) {
 	roadstate__setUp();
 
+	if (amiga_active()) {
+		uint32_t blank = input_amigaFrames() + ROADSTATE_AMIGA_BLANKS;
+
+		roadview_draw();
+
+		while ((int32_t)(input_amigaFrames() - blank) < 0) {
+			input_amigaWaitFrame();
+		}
+
+		return;
+	}
+
 	uint32_t until = globals_ticks + ROADSTATE_FRAME_TICKS;
 
 	roadview_draw();
@@ -885,18 +931,20 @@ static void roadstate__show(void) {
  *
  * \param	direction		1: to the left turn-off, else to the right.
  *
- * \details	Port of FUN_3645_2126: the heading changes by 3.
+ * \details	Port of FUN_3645_2126: the heading changes by 3 (Amiga: 2).
  *
  ******************************************************************************/
 static void roadstate__drift(
 	int16_t direction
 ) {
 	int16_t heading = roadstate__read(ROADSTATE_HEADING);
+	int16_t turn =
+		amiga_active() ? ROADSTATE_DRIFT_AMIGA : ROADSTATE_DRIFT_TURN;
 
 	if (direction == 1) {
-		heading = (int16_t)(heading + ROADSTATE_DRIFT_TURN);
+		heading = (int16_t)(heading + turn);
 	} else {
-		heading = (int16_t)(heading - ROADSTATE_DRIFT_TURN);
+		heading = (int16_t)(heading - turn);
 	}
 
 	roadstate__write(ROADSTATE_HEADING, heading);

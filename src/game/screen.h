@@ -341,6 +341,8 @@ void screen_amigaShowStatus(
 	const char * pText
 );
 
+void screen_amigaInitStatus(void);
+
 int screen_amigaStatusWidth(void);
 
 void screen_amigaSpotEdges(

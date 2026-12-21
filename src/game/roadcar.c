@@ -29,9 +29,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "game/amiga.h"
 #include "game/exe.h"
 #include "game/globals.h"
 #include "game/road.h"
+#include "game/road_amiga.h"
 #include "game/roaddraw.h"
 #include "game/roadpic.h"
 #include "game/roadstate.h"
@@ -76,6 +78,7 @@
 #define ROADCAR__CLOSE		   0xb	/**< Eighths ahead it can be hit. */
 #define ROADCAR__ACROSS		   0xb4 /**< X apart the cars overlap. */
 #define ROADCAR__ACROSS_SLOW   100	/**< The same to be hit, slow machine. */
+#define ROADCAR__LOWEST_ROW	   0x65 /**< Row just ahead stands on at most. */
 #define ROADCAR__GROUND		   2000 /**< Height of the road. */
 
 /*******************************************************************************
@@ -269,8 +272,12 @@ void roadcar_draw(void) {
 
 		rect.top = (int16_t)(row - rect.height);
 
-		if (position == ROADCAR__JUST_AHEAD && 100 < rect.top + rect.height) {
-			rect.top = (int16_t)(0x65 - rect.height);
+		int16_t lowest =
+			amiga_active() ? ROAD_AMIGA_ROWS - 1 : ROADCAR__LOWEST_ROW;
+
+		if (position == ROADCAR__JUST_AHEAD &&
+			rect.top + rect.height >= lowest) {
+			rect.top = (int16_t)(lowest - rect.height);
 		}
 	}
 
@@ -470,13 +477,20 @@ static uint16_t roadcar__word(
  * 			source column, the width and the target column down to
  * 			multiples of 8 (screen_byteColumn), so the car moves across
  * 			in steps of 8 columns. A rectangle without rows or columns
- * 			(after rounding) is not drawn.
+ * 			(after rounding) is not drawn. The Amiga (0:0fc8) moves by
+ * 			whole pixels and cuts at all sides of the clip box.
  *
  ******************************************************************************/
 static void roadcar__blit(
 	const roadpic_Picture * pPicture,
 	const roaddraw_Rect *	pRect
 ) {
+	if (amiga_active()) {
+		road_amigaBlit(pPicture, pRect);
+
+		return;
+	}
+
 	int16_t width = screen_byteColumn(pRect->width);
 
 	if (width <= 0 || pRect->height <= 0) {

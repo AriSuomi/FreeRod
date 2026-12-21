@@ -57,6 +57,8 @@
 
 int16_t drive_run(void);
 
+void drive_moveCar(void);
+
 void drive_timerOn(void);
 
 void drive_timerOff(void);
@@ -68,5 +70,9 @@ void drive_crashMark(
 void drive_stopCar(
 	uint8_t flags
 );
+
+/* Amiga mode (drive_amiga.c) */
+
+int16_t drive_amigaRun(void);
 
 #endif // GAME_DRIVE_H_INCLUDED

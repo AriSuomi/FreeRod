@@ -159,4 +159,6 @@ void roaddraw_ground(
 
 void roaddraw_mirrorGround(void);
 
+int16_t roaddraw_lineWidth(void);
+
 #endif // GAME_ROADDRAW_H_INCLUDED

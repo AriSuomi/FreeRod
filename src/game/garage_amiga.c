@@ -207,6 +207,8 @@ void garage_amigaShow(
 		video_amigaPaint = *exe_data((uint16_t)(car + STATE_CAR_PAINT));
 	}
 	if (fade) {
+		/* AmigaShowPalette(0) of AmigaSetScreen(8) sets them first. */
+		video_amigaSetStatusColors(0);
 		screen_amigaBankroll();
 	}
 	if (mode == GARAGE_AMIGA_DRIVE_IN || (fade && !car)) {

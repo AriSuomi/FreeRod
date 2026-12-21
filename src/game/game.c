@@ -350,8 +350,7 @@ void game_drive(void) {
  * 			whether it has the first transmission, ResetDriving sets
  * 			the player's record (A4+0x4b0a) and 57:4bd0 and 57:4b08 are
  * 			cleared, taken as the PC's DRIVE_STATE and DRIVE_RACING.
- * 			HUNK_42 (PC_1000_8e2d, Amiga 42:0000) then drives on the
- * 			road, which is not ported yet: a fade to black stands in.
+ * 			HUNK_42 (drive_amigaRun) then drives on the road.
  * 			Without 57:3672, FUN_0019003a (Amiga 24:003a) starts a
  * 			sound (A9).
  *
@@ -376,7 +375,7 @@ void game_amigaDrive(void) {
 	driving_reset(DRIVING_PLAYER);
 	exe_writeU16(DRIVE_STATE, 0);
 	*exe_data(DRIVE_RACING) = 0;
-	video_amigaFadeToBlack();
+	(void)drive_amigaRun();
 }
 
 /** ****************************************************************************

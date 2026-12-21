@@ -18,6 +18,7 @@ add_library(freerod_core STATIC
     game/challenge_amiga.c
     game/cursor.c
     game/drive.c
+    game/drive_amiga.c
     game/driving.c
     game/driving_amiga.c
     game/event.c
@@ -50,6 +51,7 @@ add_library(freerod_core STATIC
     game/random.c
     game/random_amiga.c
     game/road.c
+    game/road_amiga.c
     game/roaddraw.c
     game/roadpic.c
     game/roadstate.c

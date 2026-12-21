@@ -345,6 +345,19 @@ void screen_amigaShowStatus(
 
 /** ****************************************************************************
  *
+ * \brief	Clear the status line and center its texts on the screen.
+ *
+ * \details	Port of InitStatusLine (Amiga 8:0e00).
+ *
+ ******************************************************************************/
+void screen_amigaInitStatus(void) {
+	screen__statusLeft = 88;
+	screen__statusWidth = 160;
+	plat_fillRect(0, 190, PLAT_WIDTH, 10, video_amigaStatusColors[1]);
+}
+
+/** ****************************************************************************
+ *
  * \brief	The width of the status line right of the bankroll.
  *
  * \return	Pixels.
