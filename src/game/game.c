@@ -976,9 +976,6 @@ static int game__amigaWarning(
 		case GAME_CHOICE_SELL_PARTS:
 			return exe_readU16(STATE_SPARE_PARTS) ? 0 : 5;
 
-		case GAME_CHOICE_DRINK:
-			return 3;
-
 		case GAME_CHOICE_STICKERS:
 			if (!car) {
 				return 9;
@@ -1044,6 +1041,11 @@ int16_t game_amigaRun(void) {
 				break;
 			}
 			switch (choice) {
+				case GAME_CHOICE_DRINK:
+					/* A9: PC_1f38_77ba (24:014c) plays four tones first. */
+					screen_amigaMessage(3, 0);
+					break;
+
 				case GAME_CHOICE_SELL_PARTS:
 				case GAME_CHOICE_CARS:
 					garage_amigaList(choice == GAME_CHOICE_CARS);
