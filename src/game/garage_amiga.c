@@ -616,13 +616,115 @@ static void garage__hoodBolts(
 
 /** ****************************************************************************
  *
+ * \brief	Rebuild the clean bay before drawing the controls.
+ *
+ * \param	pPictures		Engine, intake and three carburetors.
+ * \param	layout			Intake subtype.
+ *
+ * \details	Port of PC_1f38_3e35 (Amiga 00200a8c) and the panel
+ *			of PC_1f38_3f2d (00200b70).
+ *
+ ******************************************************************************/
+static void garage__hoodBay(
+	const int * pPictures,
+	int			layout
+) {
+	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(289)), 24, 0);
+	if (pPictures[0]) {
+		int engine = (pPictures[0] - 290) * 4;
+
+		garage__hoodPart(
+			pPictures[0],
+			24 + amiga_readU16(57, 0x3bce + engine),
+			amiga_readU16(57, 0x3bd0 + engine)
+		);
+		if (pPictures[1]) {
+			int first = *amiga_data(57, 0x3c3c + layout, 1);
+
+			garage__hoodPart(pPictures[1], 80, 76);
+			if (!layout && !engine) {
+				first = 4;
+			}
+			for (int slot = 2; slot < 5; slot++) {
+
+				if (pPictures[slot]) {
+					int at = 0x3bfe + (first + slot - 6) * 4;
+
+					garage__hoodPart(
+						pPictures[slot],
+						24 + amiga_readU16(57, at),
+						amiga_readU16(57, at + 2)
+					);
+				}
+			}
+		}
+	}
+	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(296)), 224, 0);
+	plat_copyRect(0, 2, 24, 4, 200, 181);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Remove a released part and check the part below it.
+ *
+ * \param	car				Active car record.
+ * \param	pPictures		Engine, intake and three carburetors.
+ * \param	layout			Intake subtype.
+ * \param	slot			Part released by the bolt or wires.
+ *
+ * \details	Removal loop of PC_1000_81ab (Amiga 0030081a). RemovePart
+ *			(00300000) uses the fitted price and prepends to spares.
+ *
+ ******************************************************************************/
+static void garage__hoodRemove(
+	uint16_t car,
+	int *	 pPictures,
+	int		 layout,
+	int		 slot
+) {
+	uint8_t * pCar = exe_data(car);
+
+	while (pPictures[slot]) {
+		if (slot == 0) {
+			if (pPictures[1] || *garage__hoodLevel(car, 0) ||
+				(int8_t)pCar[STATE_CAR_UNKNOWN_1F] != -1) {
+				return;
+			}
+			pCar[STATE_CAR_UNKNOWN_1F] = 0;
+			globals_gameTime += 900;
+		} else if (slot == 1) {
+			if (pPictures[2] || pPictures[3] || pPictures[4] ||
+				*garage__hoodLevel(car, 1) || *garage__hoodLevel(car, 2)) {
+				return;
+			}
+			globals_gameTime += 450;
+		} else {
+			globals_gameTime += 225;
+		}
+
+		cars_removePart((uint16_t)(car + STATE_CAR_ENGINE + slot * 2));
+		pPictures[slot] = 0;
+		garage__hoodBay(pPictures, layout);
+		garage__hoodBolts(car, pPictures, layout, -1);
+		pCar[STATE_CAR_UNKNOWN_20] = (uint8_t)(random_next(13) - 8);
+
+		/* Preserve the two sound draws in FUN_00110d30 until A9. */
+		random_next(100);
+		random_next(100);
+		if (!slot) {
+			return;
+		}
+		slot = slot == 1 ? 0 : 1;
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Inspect the installed engine and return to the garage.
  *
  * \param	car				Active car record.
  *
- * \details	Opening of PC_1000_81ab (Amiga 0030081a), PC_1f38_3e35
- *			(00200a8c) and PC_1f38_3f2d (00200b70). Draw directly onto
- *			the panel until parts can move independently.
+ * \details	Opening and controls of PC_1000_81ab (Amiga 0030081a).
  *
  ******************************************************************************/
 void garage_amigaHood(
@@ -632,7 +734,6 @@ void garage_amigaHood(
 	int	 layout = 0;
 	bool small = false;
 	bool loosen[6];
-	int	 moving = -1;
 
 	for (int bolt = 0; bolt < 6; bolt++) {
 		loosen[bolt] = *garage__hoodLevel(car, bolt) > 1;
@@ -655,43 +756,12 @@ void garage_amigaHood(
 		}
 	}
 	plat_copyRect(0, 3, 0, 0, 320, 190);
-	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(289)), 24, 0);
-	if (pictures[0]) {
-		int engine = (pictures[0] - 290) * 4;
-
-		garage__hoodPart(
-			pictures[0],
-			24 + amiga_readU16(57, 0x3bce + engine),
-			amiga_readU16(57, 0x3bd0 + engine)
-		);
-		if (pictures[1]) {
-			int first = *amiga_data(57, 0x3c3c + layout, 1);
-
-			garage__hoodPart(pictures[1], 80, 76);
-			if (!layout && !engine) {
-				first = 4;
-			}
-			for (int slot = 2; slot < 5; slot++) {
-
-				if (pictures[slot]) {
-					int at = 0x3bfe + (first + slot - 6) * 4;
-
-					garage__hoodPart(
-						pictures[slot],
-						24 + amiga_readU16(57, at),
-						amiga_readU16(57, at + 2)
-					);
-				}
-			}
-		}
-	}
-	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(296)), 224, 0);
-	plat_copyRect(0, 2, 24, 4, 200, 181);
+	garage__hoodBay(pictures, layout);
+	garage__hoodBolts(car, pictures, layout, -1);
 	for (;;) {
-		plat_copyRect(2, 0, 24, 4, 200, 181);
-		garage__hoodBolts(car, pictures, layout, moving);
-		moving = -1;
 		int action = screen_amigaSelect(15);
+		int moving = -1;
+		int released = -1;
 
 		if (action == -1) {
 			break;
@@ -701,6 +771,9 @@ void garage_amigaHood(
 
 			*pWires = (uint8_t)(-*pWires);
 			globals_gameTime += 59;
+			if ((int8_t)*pWires == -1) {
+				released = 0;
+			}
 		} else if (action >= 1 && action <= 6) {
 			int		  bolt = action - 1;
 			uint8_t * pLevel = garage__hoodLevel(car, bolt);
@@ -713,13 +786,29 @@ void garage_amigaHood(
 				}
 			} else if (*pLevel == 3) {
 				loosen[bolt] = true;
+				continue;
 			} else {
 				(*pLevel)++;
 			}
 			if (bolt >= 3) {
 				pLevel[1] = *pLevel;
 			}
+			/* BoltSound (001901ec) uses the runtime generator. */
+			if (*pLevel != 1) {
+				random_amigaRuntime();
+			}
 			moving = bolt;
+			if (!*pLevel) {
+				released = bolt < 3 ? (bolt != 0) : bolt - 1;
+			}
+		} else {
+			continue;
+		}
+
+		plat_copyRect(2, 0, 24, 4, 200, 181);
+		garage__hoodBolts(car, pictures, layout, moving);
+		if (released >= 0) {
+			garage__hoodRemove(car, pictures, layout, released);
 		}
 	}
 	plat_copyRect(3, 0, 0, 0, 320, 190);
