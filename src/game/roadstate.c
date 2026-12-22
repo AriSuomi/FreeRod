@@ -32,6 +32,7 @@
 #include "game/random.h"
 #include "game/roaddraw.h"
 #include "game/road.h"
+#include "game/road_amiga.h"
 #include "game/roadview.h"
 #include "platform/platform.h"
 
@@ -907,6 +908,7 @@ static void roadstate__show(void) {
 	if (amiga_active()) {
 		uint32_t blank = input_amigaFrames() + ROADSTATE_AMIGA_BLANKS;
 
+		road_amigaNewView();
 		roadview_draw();
 
 		while ((int32_t)(input_amigaFrames() - blank) < 0) {

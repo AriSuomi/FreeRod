@@ -23,6 +23,8 @@
 #include <stdint.h>
 
 #include "game/amiga.h"
+#include "game/drive.h"
+#include "game/driving.h"
 #include "game/exe.h"
 #include "game/globals.h"
 #include "game/random.h"
@@ -299,13 +301,26 @@ static int16_t challenge__amigaAsk(
  *
  * \return	2.
  *
- * \details	The end of PC_1000_9d6d (Amiga 43:0b94, two copies). Its
- *			call of PC_1000_d031 (52:0334) comes with the road, so its
- *			random draws and the wear of the car are missing. The game
- *			clock moves on as in the original.
+ * \details	The end of PC_1000_9d6d (Amiga 43:0b94, two copies) with
+ *			PC_1000_d031 (52:0334): both cars are set to the start, the
+ *			race is driven and the car wears. The game clock moves on by
+ *			600 for a drag race or 0x41a for a road race. The police car
+ *			replaces the driver's record 57:99ce during the race, but
+ *			not the ad 57:99d2; the port has one record for both
+ *			(DS:0x7d84) and puts it back.
  *
  ******************************************************************************/
 static int16_t challenge__amigaBegin(void) {
+	uint16_t adAt = exe_readU16(DRIVING_RIVAL_AD);
+
+	driving_reset(DRIVING_PLAYER);
+	driving_setupOpponent();
+	challenge_callPolice();
+	exe_writeU16(DRIVE_STATE, 0);
+	*exe_data(DRIVE_RACING) = 1;
+	(void)drive_amigaRun();
+	exe_writeU16(DRIVING_RIVAL_AD, adAt);
+	challenge_wearCar();
 	globals_gameTime += exe_readS16(CHALLENGE_KIND) == CHALLENGE_DRAG
 		? CHALLENGE_AMIGA_DRAG_TIME
 		: CHALLENGE_AMIGA_ROAD_TIME;

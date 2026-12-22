@@ -279,6 +279,31 @@ void screen_amigaMessage(
 	int amount
 );
 
+void screen_amigaMessageAt(
+	int number,
+	int top
+);
+
+void screen_amigaOpen(
+	int					 screen,
+	const char * const * pTexts,
+	int					 skipped
+);
+
+int16_t screen_amigaTow(
+	int					 screen,
+	const char * const * pTexts,
+	bool				 canPay
+);
+
+void screen_amigaWaitStatus(
+	int units
+);
+
+void screen_amigaPointer(
+	int number
+);
+
 void screen_amigaPanel(
 	int16_t	 colors,
 	int		 left,

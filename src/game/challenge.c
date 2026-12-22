@@ -24,6 +24,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "game/amiga.h"
 #include "game/cursor.h"
 #include "game/driving.h"
 #include "game/event.h"
@@ -105,6 +106,7 @@
 #define CHALLENGE_WEAR_ROAD_OTHER 400
 #define CHALLENGE_WEAR_RANDOM	  300
 #define CHALLENGE_WEAR_MAX		  10000
+#define CHALLENGE_WEAR_AMIGA	  9900 /**< The same in Amiga mode. */
 
 /*******************************************************************************
 ;
@@ -142,6 +144,10 @@ static int16_t challenge__classGroup(
 );
 
 static void challenge__prepare(void);
+
+static void challenge__limitWear(
+	uint16_t slotAt
+);
 
 static int16_t challenge__begin(void);
 
@@ -535,10 +541,7 @@ bool challenge_accepts(
  * \details	Port of FUN_1000_d031. Both cars are set to the start
  * 			(driving_reset, driving_setupOpponent) and the race is
  * 			driven (driving_run); FUN_1000_1b27 after it is not ported.
- * 			A road race with a driver brings the police with a
- * 			chance of 1 in 4 (DS:0x7f88, DS:0x755a). After a drive longer
- * 			than 200 (DS:0x7d30, set by driving) STATE_CAR_UNKNOWN_20 may
- * 			change and the tires wear.
+ * 			challenge_callPolice comes before it, challenge_wearCar after.
  *
  ******************************************************************************/
 static void challenge__prepare(void) {
@@ -548,6 +551,27 @@ static void challenge__prepare(void) {
 	driving_reset(DRIVING_PLAYER);
 	driving_setupOpponent();
 
+	challenge_callPolice();
+	exe_writeU16(CHALLENGE_DRIVE_A, 0);
+	*exe_data(CHALLENGE_DRIVE_B) = 1;
+	driving_run();
+	globals_timeout = 0;
+	input_flush();
+	ui_statusTitle(exe_text(exe_readU16(STATE_STATUS_TITLE)));
+
+	challenge_wearCar();
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Decide whether the police wait on the road.
+ *
+ * \details	Part of FUN_1000_d031 and of PC_1000_d031 (Amiga 52:0334):
+ * 			a road race with a driver brings the police with a chance of
+ * 			1 in 4 (DS:0x7f88), somewhere from tile 0x1fe on (DS:0x755a).
+ *
+ ******************************************************************************/
+void challenge_callPolice(void) {
 	int16_t kind = exe_readS16(CHALLENGE_KIND);
 
 	if (kind == CHALLENGE_ROAD && exe_readS16(CHALLENGE_NO_DRIVER) == 0) {
@@ -564,18 +588,26 @@ static void challenge__prepare(void) {
 	} else {
 		exe_writeU16(CHALLENGE_POLICE, 0);
 	}
+}
 
-	exe_writeU16(CHALLENGE_DRIVE_A, 0);
-	*exe_data(CHALLENGE_DRIVE_B) = 1;
-	driving_run();
-	globals_timeout = 0;
-	input_flush();
-	ui_statusTitle(exe_text(exe_readU16(STATE_STATUS_TITLE)));
-
+/** ****************************************************************************
+ *
+ * \brief	Wear the car down after a race.
+ *
+ * \details	Part of FUN_1000_d031 and of PC_1000_d031 (Amiga 52:0334).
+ * 			After a drive longer than 200 tiles STATE_CAR_UNKNOWN_20 may
+ * 			change and the tires wear, to at most 10000. The Amiga stops
+ * 			at 9900 for the tires, the transmission and the engine, and
+ * 			draws a new negative STATE_CAR_UNKNOWN_20 also when the old
+ * 			one equals the limit drawn first.
+ *
+ ******************************************************************************/
+void challenge_wearCar(void) {
 	if (exe_readS16(CHALLENGE_DISTANCE) <= CHALLENGE_FAR) {
 		return;
 	}
 
+	bool	  amiga = amiga_active();
 	uint16_t  car = exe_readU16(STATE_CAR);
 	uint8_t * pTuning = exe_data((uint16_t)(car + STATE_CAR_UNKNOWN_20));
 
@@ -586,7 +618,10 @@ static void challenge__prepare(void) {
 		if (tuning >= 1) {
 			next = tuning < random_next(4) ? (int8_t)random_next(4) : tuning;
 		} else if (tuning < 0) {
-			next = tuning <= -random_next(8) ? tuning : (int8_t)-random_next(8);
+			int16_t limit = (int16_t)-random_next(8);
+			bool	keep = tuning < limit || (!amiga && tuning == limit);
+
+			next = keep ? tuning : (int8_t)-random_next(8);
 		} else {
 			next = (int8_t)(random_next(8) - 4);
 		}
@@ -595,6 +630,7 @@ static void challenge__prepare(void) {
 	}
 
 	uint16_t tires = exe_readU16((uint16_t)(car + STATE_CAR_TIRES));
+	int16_t	 kind = exe_readS16(CHALLENGE_KIND);
 	int16_t	 extra = random_next(CHALLENGE_WEAR_RANDOM);
 	int16_t	 tirePart = exe_readS16((uint16_t)(tires + STATE_PART_VALUE));
 	int8_t	 subtype = (int8_t)*exe_data(
@@ -614,11 +650,34 @@ static void challenge__prepare(void) {
 
 	wear = (int16_t)(exe_readS16(wearAt) + wear + extra);
 
-	if (wear > CHALLENGE_WEAR_MAX) {
-		wear = CHALLENGE_WEAR_MAX;
-	}
+	int16_t most = amiga ? CHALLENGE_WEAR_AMIGA : CHALLENGE_WEAR_MAX;
 
-	exe_writeU16(wearAt, (uint16_t)wear);
+	exe_writeU16(wearAt, (uint16_t)(wear > most ? most : wear));
+
+	if (amiga) {
+		challenge__limitWear((uint16_t)(car + STATE_CAR_GEARBOX));
+		challenge__limitWear((uint16_t)(car + STATE_CAR_ENGINE));
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Keep the wear of a part at most 9900.
+ *
+ * \param	slotAt			DS offset of the car record's slot.
+ *
+ * \details	Part of PC_1000_d031 (Amiga 52:0334), the partner of
+ * 			race__limitUse, which the PC does later.
+ *
+ ******************************************************************************/
+static void challenge__limitWear(
+	uint16_t slotAt
+) {
+	uint16_t wearAt = (uint16_t)(exe_readU16(slotAt) + STATE_PART_KIND);
+
+	if (exe_readS16(wearAt) > CHALLENGE_WEAR_AMIGA) {
+		exe_writeU16(wearAt, CHALLENGE_WEAR_AMIGA);
+	}
 }
 
 /** ****************************************************************************

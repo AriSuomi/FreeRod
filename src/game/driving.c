@@ -67,6 +67,7 @@
 #define DRIVING_FLAG_LOST	 0x01	/**< Race flag: crossed too late. */
 #define DRIVING_FLAG_CRASH	 0x03	/**< Race flag: crashed + lost. */
 #define DRIVING_FLAG_POLICE	 0x41	/**< Race flag: stopped by police. */
+#define DRIVING_AMIGA_BUMP	 40		/**< Random pitches of the bump sound. */
 #define DRIVING_SCREECH_ON	 12		/**< |wheel| from it: tire screech. */
 #define DRIVING_SCREECH_OFF	 10		/**< |wheel| below it: screech stops. */
 #define DRIVING_LANE_LEFT	 1500	/**< Wide road left edge. */
@@ -120,7 +121,6 @@
 #define DRIVING_CAR_GAP		   0x7d7c /**< s16: 3645 opponent Z gap slot. */
 #define DRIVING_RIVAL_ATTACK   0x7d7e /**< s16: 1 when rival may ram. */
 #define DRIVING_ROAD_LEFT	   0x7d82 /**< s16: road left edge at player. */
-#define DRIVING_RIVAL_AD	   0x7d84 /**< u16: DS offset of the ad record. */
 #define DRIVING_RIVAL_AD_SKILL 1	  /**< Ad record: s8 skill factor. */
 #define DRIVING_RIVAL_AD_CURVE 2	  /**< Ad record: s8 corner speed drop. */
 #define DRIVING_OPP_STEP	   0x7e8e /**< s16: opponent's speed step. */
@@ -494,12 +494,20 @@ void driving_reset(
  * 			(DS:0x6cb4). The opponent starts at the mean of DS:0x70c0
  * 			and DS:0x7d2e less 200 (DS:0x7e90, DS:0x6cb6). The original
  * 			divides 1500 by the revs per mph without a check; the port
- * 			leaves the speed 0 when they are 0.
+ * 			leaves the speed 0 when they are 0. The Amiga (52:0234) sets
+ * 			the road's edges to the wide road first.
  *
  ******************************************************************************/
 void driving_setupOpponent(void) {
 	uint16_t rival = DRIVING_OPPONENT;
 	uint16_t adAt = exe_readU16(DRIVING_RIVAL_AD);
+
+	if (amiga_active()) {
+		driving__writeS16(DRIVING_UNKNOWN_70C0, DRIVING_LANE_LEFT);
+		driving__writeS16(DRIVING_ROAD_LEFT, DRIVING_LANE_LEFT);
+		driving__writeS16(DRIVING_UNKNOWN_7D2E, DRIVING_LANE_RIGHT);
+		driving__writeS16(DRIVING_ROAD_RIGHT, DRIVING_LANE_RIGHT);
+	}
 
 	driving_prepare(exe_readS16(DRIVING_RIVAL_MODEL), rival);
 
@@ -1547,7 +1555,12 @@ static void driving__spawnPolice(void) {
 		)
 	);
 	driving__matchGear(speed, DRIVING_OPPONENT);
-	driving_setRaceColors(DRIVING_POLICE_COLOR);
+
+	if (amiga_active()) {
+		video_amigaGreyColors8And9();
+	} else {
+		driving_setRaceColors(DRIVING_POLICE_COLOR);
+	}
 
 	for (int position = 0; position < DRIVING_POLICE_CARS; position++) {
 		roadpic_set.pOpponent[position] = roadpic_set.pPolice[position];
@@ -1826,8 +1839,18 @@ static void driving__checkProximity(void) {
  *
  * \brief	Sound the bump of two cars (BumpSound, 1f38:790f).
  *
+ * \details	In Amiga mode (24:01e6, sound 16:0c5e) only the two random
+ * 			pitches are drawn; the sound itself comes with A9.
+ *
  ******************************************************************************/
 static void driving__bumpSound(void) {
+	if (amiga_active()) {
+		(void)random_next(DRIVING_AMIGA_BUMP);
+		(void)random_next(DRIVING_AMIGA_BUMP);
+
+		return;
+	}
+
 	effects_bump();
 }
 

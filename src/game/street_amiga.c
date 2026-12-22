@@ -39,6 +39,7 @@
 #include "game/hotdata.h"
 #include "game/input.h"
 #include "game/lib.h"
+#include "game/race.h"
 #include "game/random.h"
 #include "game/screen.h"
 #include "game/state.h"
@@ -127,6 +128,12 @@
 #define STREET_AMIGA_OUT  2 /**< It drives off. */
 #define STREET_AMIGA_PASS 3 /**< It drives by. */
 
+/*
+ * What a challenge ended with.
+ */
+#define STREET_AMIGA_RACE_BACK 1 /**< The player stays on the street. */
+#define STREET_AMIGA_RACE_LEFT 2 /**< The visit is over. */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -187,6 +194,8 @@ static void street__amigaUnderHood(void);
 
 static bool street__amigaChoose(void);
 
+static int street__amigaChallenge(void);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -198,6 +207,69 @@ static bool street__amigaChoose(void);
 ;	F U N C T I O N   D E F I N I T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+/** ****************************************************************************
+ *
+ * \brief	Meet the driver and race until no race is agreed.
+ *
+ * \return	0 without a race, STREET_AMIGA_RACE_BACK on the empty street
+ *			after one or STREET_AMIGA_RACE_LEFT when the visit is over.
+ *
+ * \details	Part of PC_1000_ab8b (Amiga 43:18d8). The results change the
+ *			counts as on the PC (street_countRace). The King's road race
+ *			follows the drag race the player won. With --race-result the
+ *			outcome is replaced after the drive.
+ *
+ ******************************************************************************/
+static int street__amigaChallenge(void) {
+	bool raced = false;
+
+	for (;;) {
+		screen_amigaShowStatus(NULL);
+
+		if (challenge_amigaMeet(exe_readS16(STREET_NO_DRIVER)) == 0) {
+			if (raced) {
+				street__amigaCar(STREET_AMIGA_OUT);
+			}
+
+			return raced ? STREET_AMIGA_RACE_BACK : 0;
+		}
+
+		(void)race_testOutcome();
+
+		int16_t result = race_amigaResult();
+		int16_t end = street_countRace(result);
+
+		screen_amigaPointer(2);
+		video_amigaFadeToBlack();
+
+		if (end != 0) {
+			plat_log("Amiga ending not ported: %d", end);
+			globals_endFlags |= end;
+
+			return STREET_AMIGA_RACE_LEFT;
+		}
+
+		if (result == RACE_HOME || result == RACE_TOWED) {
+			globals_place = result == RACE_HOME ? STREET_HOME : 0;
+			game_amigaDrive();
+
+			return STREET_AMIGA_RACE_LEFT;
+		}
+
+		raced = true;
+		street__amigaDraw();
+		exe_writeU16(STREET_HERE, 0);
+		exe_writeU16(STREET_CALLED, 0);
+		exe_writeU16(STREET_WAITRESS, 0);
+
+		if (exe_readS16(STREET_ROAD_NEXT) == 0) {
+			return STREET_AMIGA_RACE_BACK;
+		}
+
+		street__amigaShowCar(STREET_NOBODY, 0);
+	}
+}
 
 /** ****************************************************************************
  *
@@ -213,9 +285,7 @@ static bool street__amigaChoose(void);
  *			opponents met before; the sign (5) calls the waitress. The
  *			chance of a car without a driver (43:03a8) is worked out on
  *			every pass. 57:99c8 (set to 1 here) has an unknown meaning.
- *			The race is not ported: a fade and the empty street, as
- *			after a race that lets the player stay, stand in for it, and
- *			the race counts, records and money do not change.
+ *			A race can end the visit (street__amigaChallenge).
  *
  ******************************************************************************/
 void street_amigaVisit(void) {
@@ -266,22 +336,22 @@ void street_amigaVisit(void) {
 					}
 				}
 				if (here) {
-					int16_t noDriver = exe_readS16(STREET_NO_DRIVER);
-
-					screen_amigaShowStatus(NULL);
 					looks = 0;
-					if (event == 0 || challenge_amigaMeet(noDriver) == 0) {
-						street__amigaCar(STREET_AMIGA_OUT);
-						break;
+
+					switch (event == 0 ? 0 : street__amigaChallenge()) {
+						case STREET_AMIGA_RACE_LEFT:
+							return;
+
+						case STREET_AMIGA_RACE_BACK:
+							first = true;
+							break;
+
+						default:
+							screen_amigaShowStatus(NULL);
+							street__amigaCar(STREET_AMIGA_OUT);
+							break;
 					}
 
-					plat_log("Amiga race not ported: back to the street");
-					video_amigaFadeToBlack();
-					street__amigaDraw();
-					first = true;
-					exe_writeU16(STREET_HERE, 0);
-					exe_writeU16(STREET_CALLED, 0);
-					exe_writeU16(STREET_WAITRESS, 0);
 					break;
 				}
 				street__amigaShowCar(street_pickOpponent(chance, 0), 2);

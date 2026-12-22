@@ -20,7 +20,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "game/amiga.h"
 #include "game/cursor.h"
+#include "game/drive.h"
 #include "game/effects.h"
 #include "game/event.h"
 #include "game/exe.h"
@@ -1372,12 +1374,19 @@ void ui_addMoney(
  * \details	Port of FUN_1f38_22e9. Writes the entry from the table of DS
  * 			text pointers at DS:0x482 using ui_status at
  * 			globals_statusValueLeft (width 8), with globals_statusShown
- * 			set to 1 while drawing so it shows over any message.
+ * 			set to 1 while drawing so it shows over any message. Amiga
+ * 			mode: drive_amigaShowGear.
  *
  ******************************************************************************/
 void ui_statusGear(
 	int16_t index
 ) {
+	if (amiga_active()) {
+		drive_amigaShowGear(index);
+
+		return;
+	}
+
 	int16_t savedShown = globals_statusShown;
 
 	globals_statusShown = 1;

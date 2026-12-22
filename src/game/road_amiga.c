@@ -78,6 +78,7 @@
  * Places on the screen.
  */
 #define ROAD_AMIGA_TOWN_LEFT	0x30 /**< Picture 0x52 on picture 0xe. */
+#define ROAD_AMIGA_VIEW_TOP		0x12 /**< First row drawn each frame. */
 #define ROAD_AMIGA_TOWN_TOP		12
 #define ROAD_AMIGA_MIRROR_LEFT	0xf0 /**< The mirror's frame. */
 #define ROAD_AMIGA_FRAME_TOP	0x13
@@ -732,6 +733,26 @@ void road_amigaStartLights(void) {
 	};
 
 	road_amigaBlit(pLights, &rect);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Empty the view before a frame is drawn.
+ *
+ * \details	Not in the original, which draws over the old frame. The
+ *			platform keeps a list of the pictures on a page; a picture
+ *			across the edge of two fills would stay in it for ever.
+ *
+ ******************************************************************************/
+void road_amigaNewView(void) {
+	plat_selectPage(roaddraw_view);
+	plat_fillRect(
+		0,
+		ROAD_AMIGA_VIEW_TOP,
+		PLAT_WIDTH,
+		ROAD_AMIGA_ROWS - ROAD_AMIGA_VIEW_TOP,
+		0
+	);
 }
 
 /** ****************************************************************************

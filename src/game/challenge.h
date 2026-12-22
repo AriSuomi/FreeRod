@@ -97,6 +97,10 @@ bool challenge_accepts(
 	int16_t bet
 );
 
+void challenge_callPolice(void);
+
+void challenge_wearCar(void);
+
 /* Amiga mode (challenge_amiga.c). */
 int16_t challenge_amigaMeet(
 	int16_t noDriver

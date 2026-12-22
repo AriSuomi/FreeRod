@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "game/lib.h"
+#include "game/race.h"
 #include "game/amigads.h"
 #include "game/exe.h"
 #include "game/state.h"
@@ -43,6 +44,11 @@
 #define SCREEN_POINTER_X	 8			/**< Record: hot spot column. */
 #define SCREEN_POINTER_Y	 10			/**< Record: hot spot row. */
 #define SCREEN_STATION		 23			/**< Gas station hotspots. */
+#define SCREEN_SCRAP		 0x5c		/**< Message with a sum. */
+#define SCREEN_FLAG_PANEL	 0x48		/**< Record: a panel. */
+#define SCREEN_FLAG_BUTTON	 0x10		/**< Record: a button. */
+#define SCREEN_FLAG_TEXT	 0x180		/**< Record: a text. */
+#define SCREEN_FLAG_CENTERED 0x100		/**< Record: in its middle. */
 #define SCREEN_STREET		 21			/**< Street hotspots. */
 #define SCREEN_SPOTS		 7			/**< Station events 1..6 plus one. */
 #define SCREEN_NAMES		 17			/**< List of opponents. */
@@ -113,6 +119,8 @@ static int16_t screen__amigaSpotEvent(
 static int	screen__statusLeft = 88;
 static int	screen__statusWidth = 160;
 static bool screen__seeCar;
+static bool screen__noFix;		 /**< No Fix it button on 25 and 26. */
+static int	screen__pointer = 2; /**< Pointer record of the screens. */
 static int	screen__timeout;
 static int	screen__hood[7][4];
 static int	screen__rows[SCREEN_AD_ROWS][3];
@@ -447,6 +455,9 @@ static int16_t screen__amigaEvent(
 		if (screen == 5 && slot == 1 && !screen__seeCar) {
 			continue;
 		}
+		if (screen__noFix && slot == 1) {
+			continue;
+		}
 		if (screen == 4 && slot >= 1 && slot <= SCREEN_AD_ROWS) {
 			const int * pRow = screen__rows[slot - 1];
 			if (!key && pMessage->mouseLeft >= 64 &&
@@ -657,7 +668,7 @@ int16_t screen_amigaSelect(
 		screen__amigaStatus(0);
 	}
 	uint32_t		 hover = 0;
-	int				 number = screen == 0 ? 1 : 2;
+	int				 number = screen == 0 ? 1 : screen__pointer;
 	plat_ImageHandle pointer = screen__amigaPointer(number);
 	int16_t			 event =
 		screen__amigaWait(screen, pointer, number, &hover, NULL);
@@ -1180,9 +1191,11 @@ void screen_amigaWaitKey(
  *
  * \brief	Show a message over the current screen.
  *
- * \param	number			Message index in hunk 57.
+ * \param	number			Message index in hunk 57; negative leaves the
+ *							bubble on the screen.
  * \param	amount			Number to insert.
  * \param	pTitle			Selected item for offers, otherwise NULL.
+ * \param	row				First row of the bubble, -1 for its own.
  *
  * \return Button action or zero for a timed message.
  *
@@ -1193,15 +1206,20 @@ void screen_amigaWaitKey(
 static int screen__amigaBubble(
 	const char * pTitle,
 	int			 number,
-	int			 amount
+	int			 amount,
+	int			 row
 ) {
+	bool kept = number < 0;
+
+	number = kept ? -number : number;
+
 	int entry = 0x0bec + number * 10;
 	int bubble = amiga_readU16(SCREEN_DATA, entry);
 	int base = 0x002a + 18 * bubble;
 	int picture = amiga_readU16(SCREEN_DATA, base);
 	int lines = amiga_readU16(SCREEN_DATA, base + 2);
 	int left = amiga_readU16(SCREEN_DATA, base + 4);
-	int top = amiga_readU16(SCREEN_DATA, base + 6);
+	int top = row >= 0 ? row : amiga_readU16(SCREEN_DATA, base + 6);
 	int width = amiga_readU16(SCREEN_DATA, base + 8);
 	int height = amiga_readU16(SCREEN_DATA, base + 10);
 
@@ -1214,7 +1232,7 @@ static int screen__amigaBubble(
 	plat_imageDestroy(sprite);
 	video_amigaUiColors(12);
 	int origin = left + (int16_t)amiga_readU16(SCREEN_DATA, base + 12);
-	int row = top + amiga_readU16(SCREEN_DATA, base + 14);
+	int first = top + amiga_readU16(SCREEN_DATA, base + 14);
 
 	for (int line = 0; line < lines; line++) {
 		uint32_t	 label = amiga_readU32(SCREEN_DATA, entry + 2 + line * 4);
@@ -1245,8 +1263,12 @@ static int screen__amigaBubble(
 				pText = buffer;
 			}
 		}
+		if (number == SCREEN_SCRAP && line == 1) {
+			race_amigaAmount(pText, amount, buffer, sizeof buffer);
+			pText = buffer;
+		}
 		int column = origin + (width - screen_amigaText(-1, 0, pText, 0)) / 2;
-		screen_amigaText(column, row + 9 * line, pText, globals_textColor);
+		screen_amigaText(column, first + 9 * line, pText, globals_textColor);
 	}
 	int action = 0;
 	if (pTitle) {
@@ -1271,7 +1293,9 @@ static int screen__amigaBubble(
 	} else {
 		screen_amigaWaitKey(50);
 	}
-	plat_copyRect(1, 0, left, top, width, height);
+	if (!kept) {
+		plat_copyRect(1, 0, left, top, width, height);
+	}
 	return action;
 }
 
@@ -1395,14 +1419,170 @@ void screen_amigaButtons(
  * \param	number			Message index.
  * \param	amount			Number to insert.
  *
- * \details	ShowMessage (Amiga 19:03ee).
+ * \details	ShowMessage (Amiga 19:03ee). A negative number leaves the
+ *			bubble on the screen.
  *
  ******************************************************************************/
 void screen_amigaMessage(
 	int number,
 	int amount
 ) {
-	screen__amigaBubble(NULL, number, amount);
+	screen__amigaBubble(NULL, number, amount, -1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Display a timed message at another row.
+ *
+ * \param	number			Message index.
+ * \param	top				First row of the bubble.
+ *
+ * \details	ShowBubbleAt (Amiga 2:06da) as PC_1000_4ffa (Amiga 53:0316)
+ *			calls it, with its wait of 50 units.
+ *
+ ******************************************************************************/
+void screen_amigaMessageAt(
+	int number,
+	int top
+) {
+	screen__amigaBubble(NULL, number, 0, top);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the panels, buttons and texts of a screen.
+ *
+ * \param	screen			Screen number (57:30cc).
+ * \param	pTexts			A text for each text record, NULL for the
+ *							record's own.
+ * \param	skipped			Event of a record left out, 0 for none.
+ *
+ * \details	Loop of OpenScreen (Amiga 4:0510) over the records with bit
+ *			3 or 6 (a panel), 4 (a button), 7 (a text at the left) or 8
+ *			(a centered text) of the flags, drawn by 4:02ca.
+ *
+ ******************************************************************************/
+void screen_amigaOpen(
+	int					 screen,
+	const char * const * pTexts,
+	int					 skipped
+) {
+	uint32_t entry = SCREEN_SCREENS + (uint32_t)screen * 4;
+	uint32_t item = amiga_readU32(SCREEN_DATA, entry) & 0xffff;
+	uint16_t flags;
+	int		 texts = 0;
+
+	do {
+		uint32_t label = amiga_readU32(SCREEN_DATA, item + 2);
+		int16_t	 colors = (int16_t)amiga_readU16(SCREEN_DATA, item + 6);
+		int		 action = (int16_t)amiga_readU16(SCREEN_DATA, item + 8);
+		int		 left = amiga_readU16(SCREEN_DATA, item + 10);
+		int		 top = amiga_readU16(SCREEN_DATA, item + 12);
+		int		 width = amiga_readU16(SCREEN_DATA, item + 14) - left;
+		int		 height = amiga_readU16(SCREEN_DATA, item + 16) - top;
+
+		flags = amiga_readU16(SCREEN_DATA, item);
+
+		if (flags & SCREEN_FLAG_PANEL) {
+			screen_amigaPanel(colors, left, top, width, height, label);
+		} else if (flags & SCREEN_FLAG_BUTTON) {
+			if (action != skipped) {
+				screen__amigaButton(item, 0);
+			}
+		} else if (flags & SCREEN_FLAG_TEXT) {
+			const char * pText = pTexts ? pTexts[texts] : NULL;
+
+			texts++;
+			pText = pText ? pText : amigads_text(label);
+
+			if (pText) {
+				if (flags & SCREEN_FLAG_CENTERED) {
+					left += (width - screen_amigaText(-1, 0, pText, 0)) / 2;
+					top += (height - 8) / 2;
+				}
+
+				video_amigaUiColors(colors);
+				screen_amigaText(left, top, pText, globals_textColor);
+			}
+		}
+
+		item += SCREEN_RECORD;
+	} while (!(flags & 2));
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Ask what to do with the wrecked car.
+ *
+ * \param	screen			25 or 26.
+ * \param	pTexts			Its texts, as in screen_amigaOpen.
+ * \param	canPay			The player can pay: there is a Fix it button.
+ *
+ * \return	1 to fix the car, 2 to junk it.
+ *
+ * \details	RunScreen (Amiga 4:06f8) in PC_1000_c613 (Amiga 53:047e),
+ *			which clears the flags of the first button without money.
+ *			The panel stays on the screen.
+ *
+ ******************************************************************************/
+int16_t screen_amigaTow(
+	int					 screen,
+	const char * const * pTexts,
+	bool				 canPay
+) {
+	int16_t event;
+
+	screen__noFix = !canPay;
+	screen_amigaOpen(screen, pTexts, canPay ? 0 : 1);
+
+	do {
+		event = screen_amigaSelect(screen);
+	} while (event == 0);
+
+	screen__noFix = false;
+
+	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wait for a key or click and leave the status line alone.
+ *
+ * \param	units			Longest wait.
+ *
+ * \details	WaitEvent(0) and WaitAnyKey (Amiga 19:03d2) on screen 6: the
+ *			first call uses up the change of the status text.
+ *
+ ******************************************************************************/
+void screen_amigaWaitStatus(
+	int units
+) {
+	uint32_t		 entry = SCREEN_SCREENS + 6 * 4;
+	uint32_t		 item = amiga_readU32(SCREEN_DATA, entry) & 0xffff;
+	uint32_t		 hover = amiga_readU32(SCREEN_DATA, item + 2);
+	plat_ImageHandle pointer = screen__amigaPointer(screen__pointer);
+
+	screen__timeout = units;
+	(void)screen__amigaWait(6, pointer, screen__pointer, &hover, NULL);
+	screen__timeout = 0;
+	input_amigaModifyIdcmp(0);
+	plat_setCursor(0, 0, 0, 0, 0);
+	plat_imageDestroy(pointer);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Choose the pointer shape of the screens that follow.
+ *
+ * \param	number			Pointer record (57:19d0), 1 to 6; usually 2.
+ *
+ * \details	Shape part of AmigaSetPointer (Amiga 8:0b82).
+ *
+ ******************************************************************************/
+void screen_amigaPointer(
+	int number
+) {
+	screen__pointer = number;
 }
 
 /** ****************************************************************************
@@ -1423,7 +1603,7 @@ bool screen_amigaOffer(
 	int			 number,
 	int			 amount
 ) {
-	return screen__amigaBubble(pTitle, number, amount) == -20;
+	return screen__amigaBubble(pTitle, number, amount, -1) == -20;
 }
 
 /** ****************************************************************************

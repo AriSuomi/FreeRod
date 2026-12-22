@@ -98,6 +98,7 @@
 #define DRIVING_UNKNOWN_53E6  0x53e6 /**< s16: 1 after finish recorded. */
 #define DRIVING_UNKNOWN_54D2  0x54d2 /**< s16: player ram toggle. */
 #define DRIVING_LENGTH		  0x6caa /**< s16: 380 drag race, else 1020. */
+#define DRIVING_RIVAL_AD	  0x7d84 /**< u16: DS offset of the ad record. */
 #define DRIVING_RIVAL_SPEED	  0x6cac /**< s16: top speed of DS:0x7648. */
 #define DRIVING_UNKNOWN_6CAE  0x6cae /**< s16: 10 slow machine, else 16. */
 #define DRIVING_RIVAL_FAST	  0x6cb0 /**< s16: 0.8 of that top speed. */

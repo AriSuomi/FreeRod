@@ -23,14 +23,17 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define STREET_PLACE	  2	   /**< globals_place on the street. */
-#define STREET_CAR_BOTTOM 0xa3 /**< Row of the bottom of a car. */
-#define STREET_HOME		  1	   /**< globals_place in the garage. */
-#define STREET_ARRIVAL	  25   /**< Percent: the event on arriving. */
-#define STREET_NOBODY	  21   /**< Index of the car without a driver. */
-#define STREET_LISTED	  22   /**< Records the list of opponents shows. */
-#define STREET_AD_STATE	  11   /**< s8: -1 gone, 1 met, else not met yet. */
-#define STREET_MET		  1	   /**< STREET_AD_STATE: met. */
+#define STREET_PLACE	  2		 /**< globals_place on the street. */
+#define STREET_CAR_BOTTOM 0xa3	 /**< Row of the bottom of a car. */
+#define STREET_HOME		  1		 /**< globals_place in the garage. */
+#define STREET_ARRIVAL	  25	 /**< Percent: the event on arriving. */
+#define STREET_END_WINNER 2		 /**< globals_endFlags: won the game. */
+#define STREET_END_JAILED 4		 /**< globals_endFlags: sentenced. */
+#define STREET_ROAD_NEXT  0x4976 /**< s16: the last race is a road race. */
+#define STREET_NOBODY	  21	 /**< Index of the car without a driver. */
+#define STREET_LISTED	  22	 /**< Records the list of opponents shows. */
+#define STREET_AD_STATE	  11	 /**< s8: -1 gone, 1 met, else not met yet. */
+#define STREET_MET		  1		 /**< STREET_AD_STATE: met. */
 
 /*
  * Events of the street screen (PC 0x25, Amiga 21).
@@ -91,6 +94,10 @@ void street_trimWord(
 );
 
 void street_visit(void);
+
+int16_t street_countRace(
+	int16_t result
+);
 
 /* Amiga mode (street_amiga.c) */
 

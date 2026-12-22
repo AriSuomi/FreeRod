@@ -105,6 +105,8 @@ void road_amigaOverlays(void);
 
 void road_amigaStartLights(void);
 
+void road_amigaNewView(void);
+
 void road_amigaShow(void);
 
 #endif // GAME_ROAD_AMIGA_H_INCLUDED

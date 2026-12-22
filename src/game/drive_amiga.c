@@ -33,6 +33,7 @@
 #include "game/globals.h"
 #include "game/input.h"
 #include "game/lib.h"
+#include "game/race.h"
 #include "game/random.h"
 #include "game/road.h"
 #include "game/road_amiga.h"
@@ -55,6 +56,7 @@
 #define DRIVE_AMIGA_VIEW	 1	 /**< Page the road is drawn on. */
 #define DRIVE_AMIGA_GAUGES	 9	 /**< Page: dashboard under the needles. */
 #define DRIVE_AMIGA_UNDER	 10	 /**< Page: wheel under its mark. */
+#define DRIVE_AMIGA_STATUS	 191 /**< Screen row of the status text. */
 #define DRIVE_AMIGA_TOP		 100 /**< Screen row of the dashboard. */
 #define DRIVE_AMIGA_ROWS	 90	 /**< Rows above its status line. */
 
@@ -75,6 +77,7 @@
 #define DRIVE_AMIGA_STEPS	   0x4100 /**< 57: revs a step adds, by gear. */
 #define DRIVE_AMIGA_REVS	   0x410a /**< 57: revs per mph, by gear. */
 #define DRIVE_AMIGA_TITLE	   0x15ec /**< 57: pointer, title of a race. */
+#define DRIVE_AMIGA_GEARS	   0x0072 /**< 57: 7 pointers, 0..4, N, D. */
 #define DRIVE_AMIGA_READY	   0x4114 /**< 57: "Get ready !". */
 #define DRIVE_AMIGA_GO		   0x4120 /**< 57: "Go !". */
 #define DRIVE_AMIGA_BLANK	   0x4126 /**< 57: 4 spaces. */
@@ -185,6 +188,10 @@ static void drive__amigaSetPlayer(
 
 static int16_t drive__amigaWord(
 	int		 hunk,
+	uint32_t offset
+);
+
+static const char * drive__amigaPointed(
 	uint32_t offset
 );
 
@@ -391,6 +398,40 @@ int16_t drive_amigaRun(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Show the gear in the status line of a race.
+ *
+ * \param	index			0..4 gear, 5 "N", 6 "D".
+ *
+ * \details	Port of PC_1f38_22e9 (Amiga 2:0792), the partner of
+ *			ui_statusGear. ShowStatus(57:155a) clears the line from the
+ *			first multiple of 8 after the title on, so a message there
+ *			goes too.
+ *
+ ******************************************************************************/
+void drive_amigaShowGear(
+	int16_t index
+) {
+	const char * pTitle = drive__amigaPointed(DRIVE_AMIGA_TITLE);
+	int			 left = (screen_amigaText(-1, 0, pTitle, 0) + 7) & ~7;
+
+	plat_selectPage(0);
+	plat_fillRect(
+		left,
+		DRIVE_AMIGA_STATUS,
+		PLAT_WIDTH - left,
+		8,
+		video_amigaStatusColors[1]
+	);
+	screen_amigaText(
+		left,
+		DRIVE_AMIGA_STATUS,
+		drive__amigaPointed(DRIVE_AMIGA_GEARS + 4 * (uint32_t)index),
+		video_amigaStatusColors[0]
+	);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Read a word of the player's driving record.
  *
  * \param	offset			Offset of the word (DRIVING_...).
@@ -434,6 +475,26 @@ static int16_t drive__amigaWord(
 	uint32_t offset
 ) {
 	return (int16_t)amiga_readU16(hunk, offset);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The text a pointer of the data hunk leads to.
+ *
+ * \param	offset			Offset of the pointer in hunk 57.
+ *
+ * \return	The text, "" if there is none.
+ *
+ ******************************************************************************/
+static const char * drive__amigaPointed(
+	uint32_t offset
+) {
+	uint32_t	 address = amiga_readU32(DRIVE_AMIGA_DATA, offset);
+	const char * pText = (const char *)amiga_data(
+		(int)(address >> 16) - 1, address & 0xffff, 1
+	);
+
+	return pText ? pText : "";
 }
 
 /** ****************************************************************************
@@ -568,14 +629,12 @@ static void drive__amigaShow(void) {
 	screen_amigaInitStatus();
 
 	if (*exe_data(DRIVE_RACING) != 0) {
-		uint32_t	 title = amiga_readU32(DRIVE_AMIGA_DATA, DRIVE_AMIGA_TITLE);
-		const char * pTitle = (const char *)amiga_data(
-			(int)(title >> 16) - 1, title & 0xffff, 1
+		screen_amigaText(
+			0,
+			DRIVE_AMIGA_STATUS,
+			drive__amigaPointed(DRIVE_AMIGA_TITLE),
+			video_amigaStatusColors[0]
 		);
-
-		if (pTitle) {
-			screen_amigaText(0, 191, pTitle, video_amigaStatusColors[0]);
-		}
 	}
 
 	video_amigaFadeIn(1);
@@ -1278,6 +1337,10 @@ static int16_t drive__amigaRace(void) {
 			break;
 
 		case 2:
+			if (race_testFlags != RACE_NO_TEST) {
+				return 1;
+			}
+
 			driving_move();
 
 			if (drive__amigaOver()) {

@@ -57,75 +57,6 @@
 ;-----------------------------------------------------------------------------*/
 
 /*
- * The outcome of driving (DS:0x799c).
- */
-#define RACE_FLAGS	 0x799c /**< u16: what went wrong; 0 if nothing. */
-#define RACE_LOST	 0x01	/**< The opponent was first. */
-#define RACE_ENGINE	 0x04	/**< The engine blew. */
-#define RACE_TIRES	 0x08	/**< The tires blew. */
-#define RACE_GEARBOX 0x10	/**< The transmission dropped. */
-#define RACE_POLICE	 0x40	/**< Stopped by the police. */
-#define RACE_JUMPED	 0x81	/**< The whole value: jumped the light. */
-
-/*
- * Flag values that mean the car broke down (engine, transmission or both),
- * not a crash.
- */
-#define RACE_BROKE_ENGINE  0x05
-#define RACE_BROKE_GEARBOX 0x11
-#define RACE_BROKE_BOTH	   0x15
-
-/*
- * Other DS variables written by driving (or cleared here for it).
- */
-#define RACE_WON_FLAGS	 0x7a9e	  /**< u16: bit 0, the player won. */
-#define RACE_SPEED		 0x78e0	  /**< s16: speed (mph) at the end. */
-#define RACE_TIRES_BLOWN 0x787c	  /**< u8: the tires blew (DS:0x78ea). */
-#define RACE_TIME		 0x8bc4	  /**< float: seconds driven. */
-#define RACE_AVERAGE	 0x7644	  /**< s16: average speed (mph). */
-#define RACE_COVERED	 0x82c8	  /**< s16: percent of the distance. */
-#define RACE_CLEARED_A	 0x53e6	  /**< s16: cleared (driving; unknown). */
-#define RACE_CLEARED_B	 0x82be	  /**< s16: cleared (driving; unknown). */
-#define RACE_CLEARED_C	 0x82bc	  /**< s16: cleared (driving; unknown). */
-#define RACE_VIEW_SET	 0x7900	  /**< s16: unknown; if set ... */
-#define RACE_VIEW		 0x7904	  /**< s16: ... this becomes 1. */
-#define RACE_SIREN		 0x58dc	  /**< s16: set by FUN_1f38_7728. */
-#define RACE_WHEEL		 0x82c2	  /**< s16: steering wheel's position. */
-#define RACE_UNKNOWN_254 0x254	  /**< s16: 0: crash picture 1 row lower. */
-#define RACE_SALE_FACTOR 0x6964	  /**< 8-byte real 0.4: sale factor. */
-#define RACE_PART_USE	 2		  /**< Part record: word that grows with \
-									 driving (STATE_PART_KIND). */
-#define RACE_USE_MAX	   0x26ac /**< Most RACE_PART_USE keeps. */
-#define RACE_CAR_WEAR_FROM 0x14	  /**< Car record: first wear byte. */
-#define RACE_ENGINE_WEAR   0x16	  /**< Car record: engine wear bytes ... */
-#define RACE_ENGINE_WEAR_N 10	  /**< ... 0x16..0x1f cleared. */
-
-/*
- * The bet and the opponent (set by challenge.c and the street).
- */
-#define RACE_KIND		0x7ec0 /**< s16: 0 drag race, 1 road race. */
-#define RACE_BET		0x79a2 /**< s16: the bet taken. */
-#define RACE_STAKE		0x79a4 /**< u16: dollars bet. */
-#define RACE_BET_PINK	5	   /**< Bet: pink slips. */
-#define RACE_NO_DRIVER	0x7d40 /**< s16: the car has no driver. */
-#define RACE_AD			0x7d84 /**< u16: DS offset of the opponent's ad. */
-#define RACE_AD_INDEX	0x7f82 /**< s16: index of the opponent's ad. */
-#define RACE_MODEL		0x7648 /**< s16: the opponent's car model. */
-#define RACE_MODEL_AT	0x7d7a /**< u16: DS offset of that model. */
-#define RACE_AD_PAINT	10	   /**< Ad record: u8 paint. */
-#define RACE_AD_STATE	11	   /**< Ad record: s8, -1 gone. */
-#define RACE_AD_BODY	14	   /**< Ad record: u8, bits 0..2 body mods. */
-#define RACE_AD_STICKER 15	   /**< Ad record: u8, bits 0..4 sticker. */
-#define RACE_AD_NEW_CAR 16	   /**< Ad record: u8, got a new car. */
-#define RACE_GONE		0xff   /**< RACE_AD_STATE: gone. */
-
-/*
- * Gas a race uses.
- */
-#define RACE_GAS_DRAG 5
-#define RACE_GAS_ROAD 15
-
-/*
  * Screens.
  */
 #define RACE_SCREEN		   1	  /**< Open while the result shows. */
@@ -191,23 +122,6 @@
 #define RACE_MSG_ENGINE		 0x1634	   /**< "Blew your engine again, huh" */
 
 /*
- * Speeds (mph) at the end of a race.
- */
-#define RACE_FINE_HIGH	 0x51 /**< From here the fine is RACE_FINE_3. */
-#define RACE_FINE_MID	 0x33 /**< From here RACE_FINE_2, else _1. */
-#define RACE_FINE_1		 20
-#define RACE_FINE_2		 50
-#define RACE_FINE_3		 75
-#define RACE_SLOW_CRASH	 0x1f /**< Below: only a scratch. */
-#define RACE_MID_CRASH	 0x3d /**< Below: RACE_FIX_SCREEN. */
-#define RACE_BAD_CRASH	 0x5b /**< Below: RACE_PARTS_SCREEN; else junk. */
-#define RACE_FAST_CRASH	 0x5a /**< Above: the crash is animated. */
-#define RACE_FIX_RANGE	 0x14 /**< Random part of the cost to fix. */
-#define RACE_PARTS_RANGE 0x28 /**< Random part of the cost of parts. */
-#define RACE_TOW_BASE	 100  /**< Fixed part of both. */
-#define RACE_JUNK_BASE	 0x13 /**< Junk value: body value / 10 + this. */
-
-/*
  * Pictures and timing.
  */
 #define RACE_TICKET			0x456  /**< Resource: the ticket. */
@@ -257,8 +171,6 @@ static int16_t race__won(
 	uint16_t stake
 );
 
-static void race__takeCar(void);
-
 static int16_t race__fined(void);
 
 static int16_t race__crashed(
@@ -276,8 +188,6 @@ static void race__putAmount(
 	uint16_t textAt,
 	int16_t	 amount
 );
-
-static int16_t race__newTires(void);
 
 static void race__ticket(void);
 
@@ -332,7 +242,7 @@ int16_t race_testSpeed; /**< Test speed at the end (DS:0x78e0). */
 /** Part records found by garage_listSpares (index 1 is the first). */
 static uint16_t race__parts[STATE_PART_MAX + 1];
 
-/** Their wear, which race__newTires does not use. */
+/** Their wear, which race_newTires does not use. */
 static int8_t race__percents[STATE_PART_MAX + 1];
 
 /*******************************************************************************
@@ -543,12 +453,12 @@ static int16_t race__won(
 	ui_addMoney((int16_t)stake);
 
 	if (bet == RACE_BET_PINK) {
-		race__takeCar();
+		race_takeCar();
 	}
 
 	ui_close(1);
 
-	if ((exe_readU16(RACE_FLAGS) & RACE_TIRES) != 0 && race__newTires() != 0) {
+	if ((exe_readU16(RACE_FLAGS) & RACE_TIRES) != 0 && race_newTires() != 0) {
 		return RACE_TOWED;
 	}
 
@@ -568,7 +478,7 @@ static int16_t race__won(
  * 			is gone.
  *
  ******************************************************************************/
-static void race__takeCar(void) {
+void race_takeCar(void) {
 	uint16_t adAt = exe_readU16(RACE_AD);
 	uint16_t modelAt = exe_readU16(RACE_MODEL_AT);
 	uint16_t wonAt = cars_create(
@@ -668,7 +578,7 @@ static int16_t race__fined(void) {
 	int16_t fine = 0;
 
 	if ((exe_readU16(RACE_FLAGS) & RACE_TIRES) != 0) {
-		fine = race__newTires();
+		fine = race_newTires();
 	}
 
 	int16_t speed = exe_readS16(RACE_SPEED);
@@ -746,7 +656,7 @@ static int16_t race__crashed(
 	if (bet == RACE_BET_PINK) {
 		if (tires) {
 			game_message(RACE_MSG_PINK_TIRES);
-			race__newTires();
+			race_newTires();
 		} else {
 			game_message(RACE_MSG_PINK_LOST);
 		}
@@ -787,7 +697,7 @@ static int16_t race__crashed(
 
 	if (tires) {
 		game_message(RACE_MSG_SLOW_TIRES);
-		race__newTires();
+		race_newTires();
 		ui_close(1);
 
 		return RACE_TOWED;
@@ -869,7 +779,7 @@ static int16_t race__tow(
 		ui_addMoney((int16_t)-cost);
 
 		if (tires) {
-			race__newTires();
+			race_newTires();
 		}
 
 		ui_close(1);
@@ -939,7 +849,7 @@ static void race__putAmount(
  * 			even below 0, which is then set to 0).
  *
  ******************************************************************************/
-static int16_t race__newTires(void) {
+int16_t race_newTires(void) {
 	uint16_t carAt = exe_readU16(STATE_CAR);
 	int16_t	 owed = 0;
 
@@ -1301,25 +1211,7 @@ static void race__printTime(
 static void race__engine(
 	int16_t message
 ) {
-	uint16_t carAt = exe_readU16(STATE_CAR);
-
-	if (carAt != 0) {
-		for (int slot = STATE_CAR_ENGINE; slot < STATE_CAR_TIRES;
-			 slot += 2) {
-			uint16_t slotAt = (uint16_t)(carAt + slot);
-			uint16_t price = cars_disposePart(exe_readU16(slotAt), 0);
-
-			exe_writeU16(carAt, (uint16_t)(exe_readU16(carAt) - price));
-			exe_writeU16(slotAt, 0);
-		}
-
-		memset(
-			exe_data((uint16_t)(carAt + RACE_ENGINE_WEAR)),
-			0,
-			RACE_ENGINE_WEAR_N
-		);
-	}
-
+	race_dropEngine();
 	input_flush();
 	effects_noise7841();
 	race__bubble(message);
@@ -1340,6 +1232,48 @@ static void race__engine(
 static void race__gearbox(
 	int16_t message
 ) {
+	race_dropGearbox();
+	input_flush();
+	effects_noise7841();
+	race__bubble(message);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Take the broken engine out of the car.
+ *
+ * \details	Part of FUN_1000_c52c and PC_1000_c52c (Amiga 53:0344).
+ *
+ ******************************************************************************/
+void race_dropEngine(void) {
+	uint16_t carAt = exe_readU16(STATE_CAR);
+
+	if (carAt != 0) {
+		for (int slot = STATE_CAR_ENGINE; slot < STATE_CAR_TIRES;
+			 slot += 2) {
+			uint16_t slotAt = (uint16_t)(carAt + slot);
+			uint16_t price = cars_disposePart(exe_readU16(slotAt), 0);
+
+			exe_writeU16(carAt, (uint16_t)(exe_readU16(carAt) - price));
+			exe_writeU16(slotAt, 0);
+		}
+
+		memset(
+			exe_data((uint16_t)(carAt + RACE_ENGINE_WEAR)),
+			0,
+			RACE_ENGINE_WEAR_N
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Take the broken transmission out of the car.
+ *
+ * \details	Part of FUN_1000_c5ac and PC_1000_c5ac (Amiga 53:03c6).
+ *
+ ******************************************************************************/
+void race_dropGearbox(void) {
 	uint16_t carAt = exe_readU16(STATE_CAR);
 
 	if (carAt != 0) {
@@ -1350,10 +1284,6 @@ static void race__gearbox(
 		exe_writeU16(slotAt, 0);
 		exe_writeU16((uint16_t)(carAt + RACE_CAR_WEAR_FROM), 0);
 	}
-
-	input_flush();
-	effects_noise7841();
-	race__bubble(message);
 }
 
 /** ****************************************************************************

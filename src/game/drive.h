@@ -75,4 +75,8 @@ void drive_stopCar(
 
 int16_t drive_amigaRun(void);
 
+void drive_amigaShowGear(
+	int16_t index
+);
+
 #endif // GAME_DRIVE_H_INCLUDED

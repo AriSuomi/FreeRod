@@ -70,13 +70,11 @@
 /*
  * What street__challenge returns.
  */
-#define STREET_RACE_NONE  0 /**< No race: the opponent drives off. */
-#define STREET_RACE_BACK  1 /**< Raced; back on the empty street. */
-#define STREET_RACE_LEFT  2 /**< Raced; the street is left. */
+#define STREET_RACE_NONE 0 /**< No race: the opponent drives off. */
+#define STREET_RACE_BACK 1 /**< Raced; back on the empty street. */
+#define STREET_RACE_LEFT 2 /**< Raced; the street is left. */
 
-#define STREET_UNCOUNTED  1 /**< STREET_BET_EVENT of a race not counted. */
-#define STREET_END_WINNER 2 /**< globals_endFlags: won the game. */
-#define STREET_END_JAILED 4 /**< globals_endFlags: sentenced. */
+#define STREET_UNCOUNTED 1 /**< STREET_BET_EVENT of a race not counted. */
 
 /*
  * Ticks until the next car: after arriving, after a car, and after the
@@ -173,7 +171,6 @@
 #define STREET_LIST			0x49e0 /**< DS: list (count and items). */
 #define STREET_KIND			0x7ec0 /**< s16: kind of race, 0 drag. */
 #define STREET_BET_EVENT	0x8278 /**< s16: the last bet event. */
-#define STREET_ROAD_NEXT	0x4976 /**< s16: the last race is a road race. */
 #define STREET_UNKNOWN_817D 0x817d /**< u8: cleared after a loss. */
 #define STREET_DRIVE_HOME	0x51ec /**< s16: 1 while driving home after \
 										 a race (unknown). */
@@ -1315,59 +1312,30 @@ static int16_t street__challenge(void) {
 		race_testOutcome();
 
 		int16_t result = race_result();
-		bool	won = exe_readS16(RACE_WON) != 0;
-		bool	counted = exe_readS16(STREET_BET_EVENT) != STREET_UNCOUNTED;
-		bool	drag = exe_readS16(STREET_KIND) == 0;
 
 		video_blankPalette();
 		driving_setRaceColors(-1);
 
-		if (counted) {
-			exe_writeU16(STREET_TALLY, exe_readU16(STREET_TALLY) + 1);
-		}
-
-		if (exe_readS16(STREET_NO_DRIVER) != 0) {
-			if (!won) {
-				exe_writeU16(STREET_ROAD_NEXT, 0);
-				*exe_data(STREET_UNKNOWN_817D) = 0;
-				exe_writeU16(STREET_TALLY_A, exe_readU16(STREET_TALLY_A) - 3);
-				exe_writeU16(STREET_TALLY_B, exe_readU16(STREET_TALLY_B) - 2);
-			} else if (!drag) {
+		switch (street_countRace(result)) {
+			case STREET_END_WINNER:
 				music_pause(0);
 				ui_close(1);
 				street__win();
 				globals_endFlags |= STREET_END_WINNER;
 
 				return STREET_RACE_LEFT;
-			} else {
-				exe_writeU16(STREET_ROAD_NEXT, 1);
-			}
-		}
 
-		if (result == RACE_JAILED) {
-			music_pause(0);
-			ui_close(1);
-			street__sentence();
-			cursor_set(CURSOR_HIDE_NOW);
-			globals_endFlags |= STREET_END_JAILED;
+			case STREET_END_JAILED:
+				music_pause(0);
+				ui_close(1);
+				street__sentence();
+				cursor_set(CURSOR_HIDE_NOW);
+				globals_endFlags |= STREET_END_JAILED;
 
-			return STREET_RACE_LEFT;
-		}
+				return STREET_RACE_LEFT;
 
-		if (won && counted) {
-			uint16_t tallyAt = drag ? STREET_TALLY_A : STREET_TALLY_B;
-
-			exe_writeU16(tallyAt, exe_readU16(tallyAt) + 1);
-		}
-
-		if (counted) {
-			uint8_t * pAd = exe_data(exe_readU16(STREET_RECORD));
-
-			pAd[STREET_AD_RACES]++;
-
-			if (!won) {
-				pAd[STREET_AD_WINS]++;
-			}
+			default:
+				break;
 		}
 
 		if (result == RACE_HOME || result == RACE_TOWED) {
@@ -1398,6 +1366,66 @@ static int16_t street__challenge(void) {
 
 		street__showCar(STREET_NOBODY, CARS_DRAW_DRIVE_IN, 0);
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Count a race in the records.
+ *
+ * \param	result			What race_result returned.
+ *
+ * \return	STREET_END_WINNER when the player beat the car without a
+ * 			driver on the road, STREET_END_JAILED after a sentence, else
+ * 			0. The first two leave the counts of the opponent alone.
+ *
+ * \details	Part of FUN_1000_ab8b and of PC_1000_ab8b (Amiga 43:18d8).
+ *
+ ******************************************************************************/
+int16_t street_countRace(
+	int16_t result
+) {
+	bool won = exe_readS16(RACE_WON) != 0;
+	bool counted = exe_readS16(STREET_BET_EVENT) != STREET_UNCOUNTED;
+	bool drag = exe_readS16(STREET_KIND) == 0;
+
+	if (counted) {
+		exe_writeU16(STREET_TALLY, exe_readU16(STREET_TALLY) + 1);
+	}
+
+	if (exe_readS16(STREET_NO_DRIVER) != 0) {
+		if (!won) {
+			exe_writeU16(STREET_ROAD_NEXT, 0);
+			*exe_data(STREET_UNKNOWN_817D) = 0;
+			exe_writeU16(STREET_TALLY_A, exe_readU16(STREET_TALLY_A) - 3);
+			exe_writeU16(STREET_TALLY_B, exe_readU16(STREET_TALLY_B) - 2);
+		} else if (!drag) {
+			return STREET_END_WINNER;
+		} else {
+			exe_writeU16(STREET_ROAD_NEXT, 1);
+		}
+	}
+
+	if (result == RACE_JAILED) {
+		return STREET_END_JAILED;
+	}
+
+	if (won && counted) {
+		uint16_t tallyAt = drag ? STREET_TALLY_A : STREET_TALLY_B;
+
+		exe_writeU16(tallyAt, exe_readU16(tallyAt) + 1);
+	}
+
+	if (counted) {
+		uint8_t * pAd = exe_data(exe_readU16(STREET_RECORD));
+
+		pAd[STREET_AD_RACES]++;
+
+		if (!won) {
+			pAd[STREET_AD_WINS]++;
+		}
+	}
+
+	return 0;
 }
 
 /** ****************************************************************************
