@@ -1055,7 +1055,8 @@ static int game__amigaWarning(
  *
  * \brief	Enter the Amiga game after the manual question.
  *
- * \return	Zero for a new game or the pending menu action.
+ * \return	Zero when the player quit, or the pending menu action: load
+ *			(-2) or save (-23) a game, which are not ported yet.
  *
  * \details	Garage dispatch of MainLoop (Amiga 48:09ae). Resume
  *			screen zero after overlays without repeating the fade.
@@ -1229,7 +1230,8 @@ int16_t game_amigaRun(void) {
 					break;
 
 				default:
-					return 0;
+					/* MainLoop ignores other events. */
+					break;
 			}
 			if (!revisit) {
 				break;

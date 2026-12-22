@@ -7,7 +7,9 @@
  * \details	Phase 4 (in progress): the start of the original main
  * 			(1000:066f), the opening (logo, title, credits), the manual
  * 			question and the loading of the game data (FUN_1000_39c0),
- * 			then the resource viewer.
+ * 			then the game. Quit ends the program. The resource viewer
+ * 			opens with --viewer, and in Amiga mode where loading or
+ * 			saving a game is not ported yet.
  *
  * 			Opening: Enter, Esc, Space or a mouse click skips a screen.
  * 			Viewer: Right/Left (or PageDown/PageUp) = next/previous
@@ -334,7 +336,7 @@ static char main__amigaSaveDir[512]; /**< The saves of the Amiga mode. */
  * 							comment.
  *
  * \return	0 on success, 1 when loading or setup fails, 2 for a bad
- * 			option.
+ * 			option, 5 when the PC game ends.
  *
  * \details	Port of the start of main (1000:066f). Not ported: the
  * 			memory check (FUN_1000_05c6), the video adapter detection
@@ -342,6 +344,12 @@ static char main__amigaSaveDir[512]; /**< The saves of the Amiga mode. */
  * 			EGA/VGA), and the steps after OpenLibraries. The opening is
  * 			reached in the original through FUN_1000_503f and
  * 			FUN_1000_39c0, which also start the music (Phase 5).
+ *
+ * 			When the main loop returns, the player has quit and ExitGame
+ * 			follows: exit code 5 on the PC (1000:0fea), 0 on the Amiga
+ * 			(19:0000, called by main at 1:032e). Not ported: the
+ * 			Amiga's change to screen colors 3 and its two delays before
+ * 			the screen closes.
  *
  ******************************************************************************/
 int main(
@@ -539,6 +547,8 @@ int main(
 		dos_setServiceHook(main__testHook);
 	}
 
+	bool quit = false;
+
 	if (options.amiga && !options.viewerOnly) {
 		random_next(-1);
 
@@ -572,25 +582,21 @@ int main(
 			int16_t result = game_amigaRun();
 
 			if (options.fixedClock) {
-				plat_log("Amiga name screen result %d", (int)result);
+				plat_log("Amiga game result %d", (int)result);
 			}
+
+			/* Other results load or save a game, which is A8. */
+			quit = result == 0;
 		}
 	} else if (!options.viewerOnly) {
 		game_skipOpening = options.skipOpening;
 		game_run();
+		quit = true;
 	}
 
-	/* From here on the port's resource viewer, not the game. */
 	dos_setServiceHook(NULL);
 	plat_setCursor(0, 0, 0, 0, 0);
 	input_shutdown();
-	plat_selectPage(0);
-
-	if (options.show < 0 || options.show >= lib_count()) {
-		options.show = 0;
-	}
-
-	main__showResource(options.show);
 
 	int exitCode = 0;
 
@@ -598,20 +604,32 @@ int main(
 		(options.fixedClock && !options.viewerOnly && options.shotAt >= 0)) {
 		plat_log("game ended before --shot-at %ld", options.shotAt);
 		exitCode = 1;
-	} else if (options.pScreenshot) {
-		plat_present();
-
-		bool saved = plat_saveSceneScreenshot(options.pScreenshot);
-
-		plat_log(
-			"%s %s",
-			saved ? "saved" : "failed to save",
-			options.pScreenshot
-		);
-		exitCode = saved ? 0 : 1;
-
+	} else if (quit) {
+		exitCode = options.amiga ? 0 : MAIN_EXIT_CODE;
 	} else {
-		main__runViewer(options.show, options.maxFrames);
+		/* From here on the port's resource viewer, not the game. */
+		plat_selectPage(0);
+
+		if (options.show < 0 || options.show >= lib_count()) {
+			options.show = 0;
+		}
+
+		main__showResource(options.show);
+
+		if (options.pScreenshot) {
+			plat_present();
+
+			bool saved = plat_saveSceneScreenshot(options.pScreenshot);
+
+			plat_log(
+				"%s %s",
+				saved ? "saved" : "failed to save",
+				options.pScreenshot
+			);
+			exitCode = saved ? 0 : 1;
+		} else {
+			main__runViewer(options.show, options.maxFrames);
+		}
 	}
 
 	plat_shutdown();
