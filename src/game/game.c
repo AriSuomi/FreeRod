@@ -88,6 +88,7 @@
 #define GAME_QUIT_SAVE		  (-3)	 /**< Quit dialog: save the game. */
 #define GAME_QUIT_CANCEL	  (-4)	 /**< Quit dialog: back to the garage. */
 #define GAME_QUIT_ESCAPE	  (-22)	 /**< Quit dialog: Esc. */
+#define GAME_END_BROKE		  0x10	 /**< globals_endFlags: broke. */
 
 /* Results of garage_show: what the player chose. */
 #define GAME_CHOICE_PAPER		 1	   /**< Garage: the newspaper. */
@@ -140,6 +141,8 @@ static int16_t game__quitDialog(void);
 static int16_t game__newGame(void);
 
 static int16_t game__amigaNewGame(void);
+
+static int16_t game__amigaEnd(void);
 
 static void game__makeAds(void);
 
@@ -1054,8 +1057,10 @@ static int game__amigaWarning(
  *			units, clears 57:3673 (meaning unknown) and runs
  *			PC_1000_b8a1 (Amiga 54:0656); another 300 units later the
  *			garage comes back with mode 1. The street (2) works the
- *			same with 57:451c = 2 and PC_1000_ab8b (Amiga 43:18d8). The
- *			end of the summer there still ends the preview.
+ *			same with 57:451c = 2 and PC_1000_ab8b (Amiga 43:18d8).
+ *			ShowGarage returns at once when globals_endFlags is set; the
+ *			message and the calendar at the end of the summer are not
+ *			ported.
  *			After the newspaper a car that was there stays parked (mode
  *			2) and a car bought into an empty garage drives in (mode 1).
  *
@@ -1084,6 +1089,15 @@ int16_t game_amigaRun(void) {
 		revisit = true;
 
 		for (;;) {
+			if (globals_endFlags) {
+				result = game__amigaEnd();
+				if (result == FAME_END_QUIT) {
+					return 0;
+				}
+				revisit = false;
+				break;
+			}
+
 			int		 choice;
 			uint16_t car = exe_readU16(STATE_CAR);
 			int		 warning = game__amigaFull(true);
@@ -1096,7 +1110,8 @@ int16_t game_amigaRun(void) {
 				!exe_readU16(STATE_SPARE_PARTS) &&
 				exe_readU32(STATE_MONEY) < 400) {
 				screen_amigaMessage(21, 0);
-				return 0;
+				globals_endFlags = GAME_END_BROKE;
+				continue;
 			}
 			choice = screen_amigaSelect(0);
 			warning = game__amigaWarning(choice, car);
@@ -1129,11 +1144,10 @@ int16_t game_amigaRun(void) {
 					game_amigaDrive();
 					globals_gameTime += 300;
 					street_amigaVisit();
-					if (globals_endFlags) {
-						return 0;
-					}
 					globals_gameTime += 300;
-					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
+					if (!globals_endFlags) {
+						garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
+					}
 					break;
 
 				case GAME_CHOICE_SELL_PARTS:
@@ -1213,6 +1227,28 @@ int16_t game_amigaRun(void) {
 		}
 	}
 	return result;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Show the hall of fame and ask how to go on.
+ *
+ * \return	Zero when a new game started, FAME_END_QUIT to end the program
+ *			or the pending menu action (-2: load a game).
+ *
+ * \details	End of the game in MainLoop (Amiga 48:0a34). A new game keeps
+ *			the player's name on the license. Not ported: the message and
+ *			the calendar at the end of the summer (PC_1f38_0d62), and
+ *			FUN_0011124e (17:124e, sound, A9).
+ *
+ ******************************************************************************/
+static int16_t game__amigaEnd(void) {
+	fame_amigaShow((globals_endFlags & FAME_END_WON) != 0);
+	globals_endFlags = 0;
+
+	int16_t result = fame_amigaDialog();
+
+	return result == GAME_NEW ? game__amigaNewGame() : result;
 }
 
 /** ****************************************************************************

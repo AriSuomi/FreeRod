@@ -404,6 +404,13 @@ int16_t screen_amigaInput(
 	int	   limit
 );
 
+void screen_amigaEdit(
+	int	   left,
+	int	   top,
+	char * pText,
+	int	   limit
+);
+
 int screen_amigaText(
 	int			 left,
 	int			 top,

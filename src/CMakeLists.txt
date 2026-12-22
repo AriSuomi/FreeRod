@@ -23,6 +23,7 @@ add_library(freerod_core STATIC
     game/driving_amiga.c
     game/event.c
     game/exe.c
+    game/fame_amiga.c
     game/game.c
     game/garage.c
     game/garage_amiga.c

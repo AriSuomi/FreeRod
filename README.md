@@ -92,7 +92,7 @@ freerod --data original --saves saves
 Common options:
 
 - `--data DIR` — directory containing the original game files (default: `original`)
-- `--saves DIR` — directory for saved games and `Hall_dat` (default: `saves`)
+- `--saves DIR` — directory for saved games and `Hall_dat` (default: `saves`); the Amiga mode uses its `amiga` subfolder
 - `--mod DIR` — directory with hi-res replacement PNGs (e.g. `lib1/000.png`, `lib2/...`)
 - `--scale N` — initial window scale multiplier (default: `3`)
 - `--render-scale N` — internal scene resolution multiplier (default: `4`)

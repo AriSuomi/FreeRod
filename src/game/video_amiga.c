@@ -733,6 +733,8 @@ void video_amigaShowPalette(
 void video_amigaSetScreen(
 	uint16_t flags
 ) {
+	uint16_t palette = flags & VIDEO_AMIGA_SCREEN_PALETTE_BITS;
+
 	video_amigaResetColor31();
 
 	switch (flags & VIDEO_AMIGA_SCREEN_PALETTE_BITS) {
@@ -789,6 +791,14 @@ void video_amigaSetScreen(
 
 		default:
 			break;
+	}
+
+	/* InitStatusLine leaves its colors as the text and fill colors. */
+	if ((palette != 0 && palette != 0x100 && palette != 0x200 &&
+		 palette != 0x800 && palette != 0x4000) ||
+		(flags & VIDEO_AMIGA_SCREEN_RESET_BITS) != 0) {
+		globals_textColor = video_amigaStatusColors[0];
+		globals_fillColor = video_amigaStatusColors[1];
 	}
 
 	if ((flags & VIDEO_AMIGA_SCREEN_RESET_BITS) != 0 &&

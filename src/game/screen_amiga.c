@@ -59,6 +59,7 @@
 #define SCREEN_AD_ROWS		 24
 #define SCREEN_STICKERS		 12	   /**< Sticker sheet hotspots. */
 #define SCREEN_STICKER_EVENT (-30) /**< Minus the sticker number. */
+#define SCREEN_NONE			 (-1)  /**< Text input without a screen. */
 #define SCREEN_DATA			 57
 #define SCREEN_FONT_BITMAP	 0x1138
 #define SCREEN_FONT_LOCATION 0x12d8
@@ -109,6 +110,15 @@ static int16_t screen__amigaSpotEvent(
 	const input_AmigaMessage * pMessage,
 	uint32_t *				   pLabel,
 	bool *					   pKeyed
+);
+
+static int16_t screen__amigaEdit(
+	int	   screen,
+	int	   number,
+	int	   left,
+	int	   top,
+	char * pText,
+	int	   limit
 );
 
 /*******************************************************************************
@@ -426,6 +436,13 @@ static int16_t screen__amigaEvent(
 	const input_AmigaMessage * pMessage,
 	uint32_t *				   pHover
 ) {
+	if (screen == SCREEN_NONE) {
+		bool click = pMessage->messageClass == INPUT_AMIGA_IDCMP_MOUSEBUTTONS &&
+			pMessage->code == INPUT_AMIGA_SELECTDOWN;
+
+		return click ? 1003 : 0;
+	}
+
 	uint32_t entry = SCREEN_SCREENS + screen * 4;
 	uint32_t list = amiga_readU32(SCREEN_DATA, entry);
 	int		 hunk = (int)(list >> 16) - 1;
@@ -1086,11 +1103,7 @@ void screen_amigaBuy(
  *
  * \return	Negative button event or zero for Return.
  *
- * \details	Port of InputScreen (Amiga 28:0460), TextInput (Amiga
- * 			28:036a), HUNK_28 (Amiga 28:0000), TextInputKey (Amiga
- * 			28:0108), FUN_001d027c (Amiga 28:027c) and FUN_001d02f0
- * 			(Amiga 28:02f0) for a nonnumeric field. Restore the field
- * 			from a spare page before redrawing its proportional text.
+ * \details	Port of InputScreen (Amiga 28:0460).
  *
  ******************************************************************************/
 int16_t screen_amigaInput(
@@ -1103,12 +1116,8 @@ int16_t screen_amigaInput(
 	if (screen == 10) {
 		offset += 5 * SCREEN_RECORD;
 	}
-	int		left = amiga_readU16(SCREEN_DATA, offset + 10);
-	int		top = amiga_readU16(SCREEN_DATA, offset + 12);
-	int		width = limit * 6 + 1;
-	int		length = (int)strlen(pText);
-	bool	caret = true;
-	int16_t event;
+	int left = amiga_readU16(SCREEN_DATA, offset + 10);
+	int top = amiga_readU16(SCREEN_DATA, offset + 12);
 
 	for (uint32_t item = field & 0xffff;; item += SCREEN_RECORD) {
 		uint16_t flags = amiga_readU16(SCREEN_DATA, item);
@@ -1122,9 +1131,71 @@ int16_t screen_amigaInput(
 	}
 
 	video_amigaUiColors((int16_t)amiga_readU16(SCREEN_DATA, offset + 6));
-	uint32_t		 hover = 0;
-	plat_ImageHandle pointer = screen__amigaPointer(2);
 
+	return screen__amigaEdit(screen, 2, left, top, pText, limit);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Edit a text at a place without a screen.
+ *
+ * \param	left			First column.
+ * \param	top				First row.
+ * \param	pText			Text buffer, limit + 1 bytes.
+ * \param	limit			Maximum number of characters.
+ *
+ * \details	TextInput (Amiga 28:036a) as the hall of fame (47:0214) calls
+ *			it: no hotspots, only Return ends it. It keeps the colors
+ *			and uses the pointer of screen_amigaPointer.
+ *
+ ******************************************************************************/
+void screen_amigaEdit(
+	int	   left,
+	int	   top,
+	char * pText,
+	int	   limit
+) {
+	(void)screen__amigaEdit(
+		SCREEN_NONE, screen__pointer, left, top, pText, limit
+	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Edit a text until Return or a button.
+ *
+ * \param	screen			Descriptor table index or SCREEN_NONE.
+ * \param	number			Pointer record (57:19d0).
+ * \param	left			First column.
+ * \param	top				First row.
+ * \param	pText			Text buffer, limit + 1 bytes.
+ * \param	limit			Maximum number of characters.
+ *
+ * \return	Negative button event or zero for Return.
+ *
+ * \details	Port of TextInput (Amiga 28:036a), HUNK_28 (Amiga 28:0000),
+ * 			TextInputKey (Amiga 28:0108), FUN_001d027c (Amiga 28:027c)
+ * 			and FUN_001d02f0 (Amiga 28:02f0). Restore the field from a
+ * 			spare page before redrawing its proportional text. As in
+ * 			HUNK_28 the line color becomes the text color for good.
+ *
+ ******************************************************************************/
+static int16_t screen__amigaEdit(
+	int	   screen,
+	int	   number,
+	int	   left,
+	int	   top,
+	char * pText,
+	int	   limit
+) {
+	int				 width = limit * 6 + 1;
+	int				 length = (int)strlen(pText);
+	bool			 caret = true;
+	int16_t			 event;
+	uint32_t		 hover = 0;
+	plat_ImageHandle pointer = screen__amigaPointer(number);
+
+	video_amigaUiColor3 = globals_textColor;
 	plat_copyRect(0, 1, left, top, width, 8);
 	input_amigaSetTextInput(true);
 	uint32_t mouse =
@@ -1140,7 +1211,7 @@ int16_t screen_amigaInput(
 		if (caret) {
 			plat_fillRect(left + advance, top, 1, 8, globals_textColor);
 		}
-		event = screen__amigaWait(screen, pointer, 2, &hover, &key);
+		event = screen__amigaWait(screen, pointer, number, &hover, &key);
 		if (event < 0 || key == 13) {
 			break;
 		}

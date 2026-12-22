@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "game/amiga.h"
 #include "game/calendar.h"
 #include "game/cursor.h"
 #include "game/event.h"
@@ -50,12 +51,11 @@
 ;-----------------------------------------------------------------------------*/
 
 #define FAME_FILE		   "Hall_dat" /**< The hall of fame file. */
+#define FAME_AMIGA_FILE	   "hall_dat" /**< Its name on the Amiga. */
 #define FAME_COUNT		   0x7646	  /**< DS offset: number of entries. */
 #define FAME_ENTRIES	   0x82ca	  /**< DS offset: the entries. */
 #define FAME_ENTRY		   0x17		  /**< Bytes of an entry. */
-#define FAME_SCORE		   0x10		  /**< Offset of the score text. */
 #define FAME_MAX		   10		  /**< Entries of the table. */
-#define FAME_NAME_LENGTH   15		  /**< Characters of a name at most. */
 #define FAME_FILE_SCRAMBLE 0x80		  /**< Bit set in each file byte. */
 
 #define FAME_ROWS		   0x4bca /**< DS: int16[10], row of each entry. */
@@ -71,10 +71,8 @@
 #define FAME_STYLE_7	   0x23 /**< Offset of style 7 in the table. */
 #define FAME_STYLE_8	   0x28 /**< Offset of style 8 in the table. */
 #define FAME_STYLE_SIZE	   5	/**< Bytes of a style. */
-#define FAME_NAME_LEFT	   0x2e /**< Column of the names. */
 #define FAME_SCORE_LEFT	   0xa1 /**< Column of a 4-digit score. */
 #define FAME_DIGIT_WIDTH   6	/**< Width of a digit. */
-#define FAME_HOURS_LEFT	   0xbf /**< Column of "hr". */
 #define FAME_RIGHT		   0xd3 /**< Right edge copied to the display. */
 #define FAME_TEXT_COLOR	   4	/**< Text color of the entries (EGA). */
 #define FAME_TEXT_BACK	   0	/**< Background of the entries (EGA). */
@@ -114,10 +112,6 @@
 
 static bool fame__isEga(void);
 
-static uint8_t * fame__entry(
-	int16_t index
-);
-
 static bool fame__beats(
 	int16_t index
 );
@@ -131,8 +125,6 @@ static int16_t fame__playerScore(void);
 static void fame__swapPalette(void);
 
 static void fame__drawEntries(void);
-
-static void fame__save(void);
 
 static void fame__box(
 	int16_t inset
@@ -224,26 +216,7 @@ void fame_show(
 	video_showPalette();
 
 	if (won != 0) {
-		int16_t count = exe_readS16(FAME_COUNT);
-
-		fame__score = fame__playerScore();
-
-		for (int16_t index = 0; index < count; index++) {
-			if (fame__beats(index)) {
-				slot = index;
-				break;
-			}
-		}
-
-		if (count < FAME_MAX) {
-			if (slot < 0) {
-				slot = count;
-			}
-
-			exe_writeU16(FAME_COUNT, (uint16_t)(count + 1));
-		}
-
-		fame__insert(slot);
+		slot = fame_enter();
 	}
 
 	if (fame__isEga()) {
@@ -266,7 +239,7 @@ void fame_show(
 		input_waitTicks(FAME_WAIT_TICKS);
 	} else {
 		char	  name[FAME_NAME_LENGTH + 1];
-		uint8_t * pEntry = fame__entry(slot);
+		uint8_t * pEntry = fame_entry(slot);
 
 		memcpy(name, pEntry, sizeof name);
 		name[FAME_NAME_LENGTH] = '\0';
@@ -277,12 +250,85 @@ void fame_show(
 			FAME_NAME_LENGTH
 		);
 		memcpy(pEntry, name, strlen(name) + 1);
-		fame__save();
+		fame_save();
 	}
 
 	video_blankPalette();
 	memcpy(pStyles + FAME_STYLE_7, savedStyles, sizeof savedStyles);
 	fame__swapPalette();
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Give the player a place in the hall of fame.
+ *
+ * \return	Number of the new entry, or -1 when the score is too low.
+ *
+ * \details	Part of FUN_1000_339f, the same on the Amiga (47:0214): the
+ * 			first entry with more hours gives way. A table with room
+ * 			takes any score at its end.
+ *
+ ******************************************************************************/
+int16_t fame_enter(void) {
+	int16_t count = exe_readS16(FAME_COUNT);
+	int16_t slot = -1;
+
+	fame__score = fame__playerScore();
+
+	for (int16_t index = 0; index < count; index++) {
+		if (fame__beats(index)) {
+			slot = index;
+			break;
+		}
+	}
+
+	if (count < FAME_MAX) {
+		if (slot < 0) {
+			slot = count;
+		}
+
+		exe_writeU16(FAME_COUNT, (uint16_t)(count + 1));
+	}
+
+	fame__insert(slot);
+
+	return slot;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The number of entries in the hall of fame.
+ *
+ * \return	0..10.
+ *
+ ******************************************************************************/
+int16_t fame_count(void) {
+	return exe_readS16(FAME_COUNT);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The column of a right-aligned score of up to 4 digits.
+ *
+ * \param	pScore			The score as decimal text.
+ *
+ * \return	Column of its first digit.
+ *
+ * \details	Part of FUN_1000_339f and of the Amiga's 47:0214. Both loop
+ * 			forever on a score of 0 or less; the port does not.
+ *
+ ******************************************************************************/
+int16_t fame_scoreLeft(
+	const char * pScore
+) {
+	int16_t left = FAME_SCORE_LEFT;
+
+	for (int16_t value = (int16_t)atoi(pScore); value > 0 && value < 1000;
+		 value = (int16_t)(value * 10)) {
+		left = (int16_t)(left + FAME_DIGIT_WIDTH);
+	}
+
+	return left;
 }
 
 /** ****************************************************************************
@@ -360,7 +406,7 @@ static bool fame__isEga(void) {
  * \return	The 23 bytes of the entry in the data segment image.
  *
  ******************************************************************************/
-static uint8_t * fame__entry(
+uint8_t * fame_entry(
 	int16_t index
 ) {
 	return exe_data((uint16_t)(FAME_ENTRIES + index * FAME_ENTRY));
@@ -381,7 +427,7 @@ static uint8_t * fame__entry(
 static bool fame__beats(
 	int16_t index
 ) {
-	const char * pScore = (const char *)fame__entry(index) + FAME_SCORE;
+	const char * pScore = (const char *)fame_entry(index) + FAME_SCORE;
 
 	return fame__score < (int16_t)atoi(pScore);
 }
@@ -407,7 +453,7 @@ static void fame__insert(
 		return;
 	}
 
-	uint8_t * pEntry = fame__entry(index);
+	uint8_t * pEntry = fame_entry(index);
 
 	if (moved > 0) {
 		memmove(pEntry + FAME_ENTRY, pEntry, (size_t)moved * FAME_ENTRY);
@@ -479,19 +525,15 @@ static void fame__drawEntries(void) {
 
 	for (int16_t index = 0; index < count; index++) {
 		int16_t		 top = exe_readS16((uint16_t)(FAME_ROWS + 2 * index));
-		const char * pEntry = (const char *)fame__entry(index);
-		int16_t		 left = FAME_SCORE_LEFT;
+		const char * pEntry = (const char *)fame_entry(index);
 
 		text_draw(globals_workSurface, FAME_NAME_LEFT, top, pEntry);
-
-		/* The original loops forever on a score of 0 or less. */
-		for (int16_t value = (int16_t)atoi(pEntry + FAME_SCORE);
-			 value > 0 && value < 1000;
-			 value = (int16_t)(value * 10)) {
-			left = (int16_t)(left + FAME_DIGIT_WIDTH);
-		}
-
-		text_draw(globals_workSurface, left, top, pEntry + FAME_SCORE);
+		text_draw(
+			globals_workSurface,
+			fame_scoreLeft(pEntry + FAME_SCORE),
+			top,
+			pEntry + FAME_SCORE
+		);
 		text_draw(
 			globals_workSurface,
 			FAME_HOURS_LEFT,
@@ -511,23 +553,27 @@ static void fame__drawEntries(void) {
  * 			directory, not to the game files; hotdata_loadHallOfFame
  * 			reads it from there first. The original asked for a disk and
  * 			ended the game when the file could not be written; the port
- * 			logs it.
+ * 			logs it. The Amiga (47:00cc) stores the count big-endian.
  *
  ******************************************************************************/
-static void fame__save(void) {
+void fame_save(void) {
 	int16_t			count = exe_readS16(FAME_COUNT);
 	size_t			size = (size_t)count * FAME_ENTRY;
 	const uint8_t * pEntries = exe_data(FAME_ENTRIES);
 
-	fame__file[0] = (uint8_t)(count & 0xff);
-	fame__file[1] = (uint8_t)((uint16_t)count >> 8);
+	bool		 amiga = amiga_active();
+	const char * pName = amiga ? FAME_AMIGA_FILE : FAME_FILE;
+
+	/* The 68000 writes the high byte first. */
+	fame__file[amiga ? 1 : 0] = (uint8_t)(count & 0xff);
+	fame__file[amiga ? 0 : 1] = (uint8_t)((uint16_t)count >> 8);
 
 	for (size_t index = 0; index < size; index++) {
 		fame__file[2 + index] = (uint8_t)(pEntries[index] | FAME_FILE_SCRAMBLE);
 	}
 
-	if (!plat_writeSave(FAME_FILE, fame__file, 2 + size)) {
-		plat_log("could not write %s", FAME_FILE);
+	if (!plat_writeSave(pName, fame__file, 2 + size)) {
+		plat_log("could not write %s", pName);
 	}
 }
 

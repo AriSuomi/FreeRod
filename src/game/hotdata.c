@@ -62,6 +62,7 @@
 #define HOTDATA_SIZES		  0x4ebe	 /**< DS offset: size of each. */
 
 #define HOTDATA_HALL_FILE	  "Hall_dat" /**< The hall of fame. */
+#define HOTDATA_AMIGA_HALL	  "hall_dat" /**< The Amiga's hall of fame. */
 #define HOTDATA_HALL_COUNT	  0x7646	 /**< DS offset: number of entries. */
 #define HOTDATA_HALL_ENTRIES  0x82ca	 /**< DS offset: the entries. */
 #define HOTDATA_HALL_ENTRY	  0x17		 /**< Bytes of an entry. */
@@ -165,14 +166,18 @@ bool hotdata_load(void) {
  * 			file the hall of fame is empty. Afterwards bit 7
  * 			of every byte of the table is cleared (FUN_1f38_6cec). The
  * 			original ended the game on a short file; the port then keeps
- * 			the entries that are complete.
+ * 			the entries that are complete. The Amiga (47:0046) stores the
+ * 			count big-endian; its disks hold no such file.
  *
  ******************************************************************************/
 void hotdata_loadHallOfFame(void) {
 	size_t			fileSize;
-	const uint8_t * pFile = plat_readSave(HOTDATA_HALL_FILE, &fileSize);
+	bool			amiga = amiga_active();
+	const uint8_t * pFile = plat_readSave(
+		amiga ? HOTDATA_AMIGA_HALL : HOTDATA_HALL_FILE, &fileSize
+	);
 
-	if (!pFile) {
+	if (!pFile && !amiga) {
 		pFile = plat_loadFile(HOTDATA_HALL_FILE, &fileSize);
 	}
 
@@ -185,7 +190,8 @@ void hotdata_loadHallOfFame(void) {
 	uint16_t count = 0;
 
 	if (fileSize >= 2) {
-		count = (uint16_t)(pFile[0] | (pFile[1] << 8));
+		count = amiga ? (uint16_t)(pFile[1] | (pFile[0] << 8))
+					  : (uint16_t)(pFile[0] | (pFile[1] << 8));
 	}
 
 	if (count > HOTDATA_HALL_MAX) {

@@ -49,7 +49,7 @@
  * 								(for automated runs; up to 16, in order)
  * 			--keys-at TICKS TEXT	type TEXT from that time on, one key per
  * 								pass; "<" is Backspace, "!" is Enter, "~"
- * 								waits 40 ticks
+ * 								waits 40 ticks (up to 4 texts, in order)
  * 			--joystick-at TICKS X Y BUTTONS	use a test joystick and
  * 								move it from that time on: X, Y -100
  * 								(left, up) .. 100 percent, BUTTONS bit 0
@@ -130,6 +130,7 @@
 #define MAIN_EXIT_CODE	5  /**< ExitGame ends the program with exit(5). */
 #define MAIN_KEY_PAUSE	40 /**< Ticks "~" waits in --keys-at. */
 #define MAIN_MAX_CLICKS 32 /**< Test clicks at most. */
+#define MAIN_MAX_KEYS	4  /**< Key texts at most. */
 #define MAIN_MAX_MOVES	16 /**< Test joystick moves at most. */
 
 /*******************************************************************************
@@ -159,8 +160,8 @@ typedef struct main__options_tag {
 	long		 shotAt;	  /**< Tick of the capture, or -1. */
 	int			 clickCount;  /**< Test clicks given. */
 	int			 clickNext;	  /**< Next test click to make. */
-	long		 keysAt;	  /**< Tick of the test keys, or -1. */
-	const char * pKeys;		  /**< Test keys still to type, or NULL. */
+	int			 keysCount;	  /**< Key texts given. */
+	int			 keysNext;	  /**< Key text being typed. */
 	int			 moveCount;	  /**< Test joystick moves given. */
 	int			 moveNext;	  /**< Next test joystick move to make. */
 	bool		 soundTest;	  /**< Play the test sounds and exit. */
@@ -182,6 +183,14 @@ typedef struct main__click_tag {
 	int	 column; /**< Column of the click. */
 	int	 row;	 /**< Row of the click. */
 } main__Click;
+
+/**
+ * Test keys (--keys-at).
+ */
+typedef struct main__keys_tag {
+	long		 tick;	/**< Tick of the game clock. */
+	const char * pText; /**< Keys still to type. */
+} main__Keys;
 
 /**
  * A move of the test joystick (--joystick-at).
@@ -282,6 +291,11 @@ static main__Options main__options;
 static main__Click main__clicks[MAIN_MAX_CLICKS];
 
 /**
+ * The test keys of the --keys-at options, in order.
+ */
+static main__Keys main__keys[MAIN_MAX_KEYS];
+
+/**
  * The test joystick moves of the --joystick-at options, in order.
  */
 static main__JoystickMove main__moves[MAIN_MAX_MOVES];
@@ -295,6 +309,7 @@ static int main__amigaPalette = -1;
  * Amiga mode: the replacement folder, the amiga subfolder of --mod.
  */
 static char main__amigaModDir[512];
+static char main__amigaSaveDir[512]; /**< The saves of the Amiga mode. */
 
 /*******************************************************************************
 ;
@@ -343,8 +358,8 @@ int main(
 		.shotAt = -1,
 		.clickCount = 0,
 		.clickNext = 0,
-		.keysAt = -1,
-		.pKeys = NULL,
+		.keysCount = 0,
+		.keysNext = 0,
 		.moveCount = 0,
 		.moveNext = 0,
 		.soundTest = false,
@@ -371,6 +386,17 @@ int main(
 	}
 
 	plat_setDataDir(options.pDataDir);
+
+	if (options.amiga) {
+		snprintf(
+			main__amigaSaveDir,
+			sizeof main__amigaSaveDir,
+			"%s/amiga",
+			options.pSaveDir
+		);
+		options.pSaveDir = main__amigaSaveDir;
+	}
+
 	plat_setSaveDir(options.pSaveDir);
 	plat_setTestClock(options.fixedClock, options.seed);
 
@@ -499,7 +525,7 @@ int main(
 	main__options = options;
 
 	bool testing = options.shotAt >= 0 || options.clickCount > 0 ||
-		options.pKeys || options.moveCount > 0;
+		options.keysCount > 0 || options.moveCount > 0;
 
 	if (testing) {
 		dos_setServiceHook(main__testHook);
@@ -513,6 +539,8 @@ int main(
 		}
 
 		bool models = hotdata_amigaLoadModels();
+
+		hotdata_loadHallOfFame();
 
 		road_init();
 		video_amigaFadeToBlack();
@@ -914,13 +942,17 @@ static bool main__parseOptions(
 				return false;
 			}
 		} else if (strcmp(pOption, "--keys-at") == 0) {
-			if (index + 1 >= argc) {
-				plat_log("--keys-at needs TICKS TEXT");
+			if (index + 1 >= argc || pOptions->keysCount == MAIN_MAX_KEYS) {
+				plat_log(
+					"--keys-at needs TICKS TEXT (at most %d)",
+					MAIN_MAX_KEYS
+				);
 				return false;
 			}
 
-			pOptions->keysAt = atol(pValue);
-			pOptions->pKeys = pArgv[++index];
+			main__keys[pOptions->keysCount].tick = atol(pValue);
+			main__keys[pOptions->keysCount].pText = pArgv[++index];
+			pOptions->keysCount++;
 		} else if (strcmp(pOption, "--race-result") == 0) {
 			if (index + 1 >= argc) {
 				plat_log("--race-result needs FLAGS SPEED");
@@ -1498,15 +1530,20 @@ static void main__testHook(void) {
 		);
 	}
 
-	bool keyDue = main__options.pKeys && main__options.pKeys[0] != '\0' &&
-		ticks >= (uint32_t)main__options.keysAt &&
-		globals_lastKey == 0;
+	while (main__options.keysNext < main__options.keysCount &&
+		   main__keys[main__options.keysNext].pText[0] == '\0') {
+		main__options.keysNext++;
+	}
+
+	int	 typed = main__options.keysNext;
+	bool keyDue = typed < main__options.keysCount &&
+		ticks >= (uint32_t)main__keys[typed].tick && globals_lastKey == 0;
 
 	if (keyDue) {
-		char key = *main__options.pKeys++;
+		char key = *main__keys[typed].pText++;
 
 		if (key == '~') {
-			main__options.keysAt = (long)ticks + MAIN_KEY_PAUSE;
+			main__keys[typed].tick = (long)ticks + MAIN_KEY_PAUSE;
 		} else if (key == '<') {
 			dos_pressKey(PLAT_KEY_BACKSPACE);
 		} else if (key == '!') {

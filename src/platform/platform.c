@@ -1195,7 +1195,7 @@ void plat_deleteSave(
 
 /** ****************************************************************************
  *
- * \brief	Create a folder if it does not exist.
+ * \brief	Create a folder and its parents if they do not exist.
  *
  * \param	pFolder			Path of the folder.
  *
@@ -1206,11 +1206,30 @@ void plat_deleteSave(
 static void plat__makeFolder(
 	const char * pFolder
 ) {
+	char path[512];
+
+	snprintf(path, sizeof path, "%s", pFolder);
+
+	/* Parents first: cut the path at each separator after the first. */
+	for (size_t index = 1; path[0] != '\0'; index++) {
+		char mark = path[index];
+
+		if (mark != '/' && mark != '\\' && mark != '\0') {
+			continue;
+		}
+
+		path[index] = '\0';
 #ifdef _WIN32
-	(void)_mkdir(pFolder);
+		(void)_mkdir(path);
 #else
-	(void)mkdir(pFolder, 0777);
+		(void)mkdir(path, 0777);
 #endif
+		path[index] = mark;
+
+		if (mark == '\0') {
+			break;
+		}
+	}
 }
 
 /** ****************************************************************************
