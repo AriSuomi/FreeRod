@@ -58,9 +58,14 @@
 #define CARS_AMIGA_WIPE_STEP	8	 /**< Columns per wipe step. */
 #define CARS_AMIGA_STICKER_BITS 0x1f /**< Sticker in the high byte of +0x24. */
 #define CARS_AMIGA_GARAGE		366	 /**< Garage picture (0x16e). */
-#define CARS_AMIGA_FLOOR		152	 /**< First row below a garage car. */
+#define CARS_AMIGA_LIFTED		6	 /**< Rows the jack lifts the car. */
+#define CARS_AMIGA_DROP			8	 /**< Rows from a hub to the floor. */
+#define CARS_AMIGA_JACK_LEVEL	32	 /**< Jack cell with a level handle. */
+#define CARS_AMIGA_JACK_TRAVEL	2	 /**< Retraces per row of the jack. */
+#define CARS_AMIGA_HANDLE_UP	12	 /**< Retraces with the handle up. */
+#define CARS_AMIGA_HANDLE_LEVEL 27	 /**< Retraces with it level. */
 #define CARS_AMIGA_GROUND		73	 /**< Top of the saved garage rows. */
-#define CARS_AMIGA_GROUND_ROWS	79	 /**< Rows down to the floor. */
+#define CARS_AMIGA_GROUND_ROWS	79	 /**< Rows down to DrawCar's 0x98. */
 #define CARS_AMIGA_TURN			4	 /**< Pixels per wheel cell. */
 #define CARS_AMIGA_FRONT_ROWS	64	 /**< Most rows a foreground masks. */
 #define CARS_AMIGA_LAST_SHIFT	14	 /**< Last shift of FUN_00010604. */
@@ -131,6 +136,14 @@ static bool cars__amigaCompose(
 	bool			   blower,
 	bool			   place,
 	int				   bottom
+);
+
+static void cars__amigaJack(
+	const cars__Sprite * pCar,
+	const int *			 pSets,
+	int					 lift,
+	int					 cell,
+	int					 top
 );
 
 static void cars__amigaDrawDriver(
@@ -928,7 +941,11 @@ void cars_amigaDraw(
  * \param	raising			True for the upward movement.
  *
  * \details	Port of TireChangeAnimation (Amiga 33:0d84), mover modes
- *			9 and 10 of ScrollCarFrame (Amiga 0:01e8).
+ *			9 and 10 of ScrollCarFrame (Amiga 0:01e8). FUN_00010b1c
+ *			and FUN_00010b56 (Amiga 0:0b1c, 0:0b56) draw seven steps,
+ *			the first or last one with the car on the floor. The code
+ *			waits 10 and 25 frames in a stroke; with the blits it takes
+ *			12 and 27, and the jack 2 a row (Copperline, A500, NTSC).
  *
  ******************************************************************************/
 static void cars__amigaLift(
@@ -938,24 +955,51 @@ static void cars__amigaLift(
 ) {
 	for (int step = 0; step <= 41; step++) {
 		int position = raising ? step : 41 - step;
-		int lift = position > 34 ? position - 34 : 0;
-		int top = lift ? 123 : 157 - position;
-		int frame = lift ? 0 : 32;
+		int lift = position > 35 ? position - 35 : 0;
+		int top = position > 34 ? 123 : 157 - position;
 
 		/* The jack travels before mode 9 and after mode 10. */
 		if (position == (raising ? 0 : 34)) {
 			garage_amigaBoltSound();
 		}
 
-		if (lift == 7) {
-			frame = 64;
+		/* Each row of the car is one stroke: handle up, then level. */
+		if (position > 34) {
+			cars__amigaJack(pCar, pSets, lift, 0, top);
+			screen_amigaWaitRetraces(CARS_AMIGA_HANDLE_UP);
 		}
-
-		plat_copyRect(1, 0, 0, 73, 320, 117);
-		cars__amigaLayers(pCar, 152, lift, pSets, 0, NULL);
-		plat_drawImagePart(pCar->jack, frame, 0, 32, 29, 138, top, NULL);
-		screen_amigaWaitRetraces(1);
+		cars__amigaJack(pCar, pSets, lift, CARS_AMIGA_JACK_LEVEL, top);
+		screen_amigaWaitRetraces(
+			position > 34 ? CARS_AMIGA_HANDLE_LEVEL : CARS_AMIGA_JACK_TRAVEL
+		);
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the car and the jack before the bare garage.
+ *
+ * \param	pCar			Car sprites.
+ * \param	pSets			Fitted wheel strips.
+ * \param	lift			Rows the car is off the floor.
+ * \param	cell			Column of the jack's cell in picture 367.
+ * \param	top				First row of the jack.
+ *
+ * \details	Composition of TireChangeAnimation (Amiga 33:0d84). The cells
+ *			0 and 1 have the handle up and level; the others are not used
+ *			for the raised car.
+ *
+ ******************************************************************************/
+static void cars__amigaJack(
+	const cars__Sprite * pCar,
+	const int *			 pSets,
+	int					 lift,
+	int					 cell,
+	int					 top
+) {
+	plat_copyRect(1, 0, 0, 73, 320, 117);
+	cars__amigaLayers(pCar, CARS_AMIGA_FLOOR, lift, pSets, 0, NULL);
+	plat_drawImagePart(pCar->jack, cell, 0, 32, 29, 138, top, NULL);
 }
 
 /** ****************************************************************************
@@ -968,7 +1012,10 @@ static void cars__amigaLift(
  * \param	incoming		True to install the new wheel.
  *
  * \details	Port of TireChangeAnimation (Amiga 33:0d84), mover modes
- *			11 through 14 of ScrollCarFrame (Amiga 0:01e8).
+ *			11 through 14 of ScrollCarFrame (Amiga 0:01e8). The spokes
+ *			(FUN_0001091a, Amiga 0:091a) turn every second step: from
+ *			the first one going out, from the second one coming in. The
+ *			tire has its own shadow as long as it rolls.
  *
  ******************************************************************************/
 static void cars__amigaRoll(
@@ -978,21 +1025,23 @@ static void cars__amigaRoll(
 	bool				 incoming
 ) {
 	int axle = pCar->left + pCar->pPos[side];
-	int steps = 9 + (axle + 33) / 2;
+	int steps = CARS_AMIGA_DROP + (axle + 33) / 2;
 	int height = pCar->tireHeight;
 
 	pSets[side] = 1;
 	for (int step = 0; step <= steps; step++) {
 		int distance = incoming ? steps - step : step;
-		int roll = distance > 9 ? distance - 9 : 0;
+		int roll =
+			distance > CARS_AMIGA_DROP ? distance - CARS_AMIGA_DROP : 0;
 		int left = axle - roll * 2;
-		int bottom = 145 + (roll ? 9 : distance);
-		int frame = (4 - (roll / 2) % 4) % 4;
+		int bottom = 145 + (roll ? CARS_AMIGA_DROP : distance);
+		int turns = (incoming ? roll : roll + 1) / 2;
+		int frame = (4 - turns % 4) % 4;
 
-		plat_copyRect(1, 0, 0, 73, 320, 117);
-		cars__amigaLayers(pCar, 152, 7, pSets, 0, NULL);
-		plat_drawImagePart(pCar->jack, 64, 0, 32, 29, 138, 123, NULL);
-		if (roll) {
+		cars__amigaJack(
+			pCar, pSets, CARS_AMIGA_LIFTED, CARS_AMIGA_JACK_LEVEL, 123
+		);
+		if (roll || (incoming && distance == CARS_AMIGA_DROP)) {
 			plat_drawImagePart(
 				pCar->shadow, 0, 0, 32, 4, left, bottom - 4, NULL
 			);
@@ -1030,7 +1079,7 @@ void cars_amigaChangeTires(
 	cars__Sprite car = { 0 };
 	int			 sets[] = { 0, 0 };
 
-	if (!cars__amigaPrepare(&car, -1, 152)) {
+	if (!cars__amigaPrepare(&car, -1, CARS_AMIGA_FLOOR)) {
 		return;
 	}
 	int wheel = cars__amigaWord(CARS_AMIGA_WHEELS + oldTires * 2);
@@ -1080,7 +1129,7 @@ void cars_amigaChangeTires(
 		157,
 		NULL
 	);
-	cars__amigaLayers(&car, 152, 0, sets, 0, NULL);
+	cars__amigaLayers(&car, CARS_AMIGA_FLOOR, 0, sets, 0, NULL);
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
 }

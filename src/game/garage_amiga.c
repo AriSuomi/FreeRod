@@ -221,7 +221,7 @@ void garage_amigaShow(
 
 		video_amigaSetCarPaint(video_amigaPaint);
 		if (mode == GARAGE_AMIGA_PARKED) {
-			cars_amigaDraw(-1, 152);
+			cars_amigaDraw(-1, CARS_AMIGA_FLOOR);
 			video_amigaSetScreen(8);
 		} else {
 			garage__paintSample(video_amigaPaint);
@@ -291,7 +291,7 @@ void garage_amigaModifyBody(
 		73,
 		NULL
 	);
-	cars_amigaDraw(-1, 152);
+	cars_amigaDraw(-1, CARS_AMIGA_FLOOR);
 	garage__removeSound();
 	globals_gameTime += roof ? 4800 : 1200;
 	exe_writeU32(STATE_MONEY, money - price);

@@ -54,6 +54,8 @@
 #define CARS_MOD_REAR		   0x4000 /**< Car +0x24: rear removed. */
 #define CARS_MOD_FRONT		   0x8000 /**< Car +0x24: front removed. */
 
+#define CARS_AMIGA_FLOOR	   151 /**< First row below an Amiga garage car. */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
