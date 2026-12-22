@@ -62,9 +62,7 @@ static int fame__amigaRow(
 	int16_t index
 );
 
-static void fame__amigaBox(
-	int inset
-);
+static void fame__amigaBox(void);
 
 /*******************************************************************************
 ;
@@ -147,7 +145,7 @@ void fame_amigaShow(
  *
  * \return	FAME_END_QUIT, GAME_NEW or -2 to load a game.
  *
- * \details	Port of PC_1000_315b (Amiga 47:03da). The boxes take the line
+ * \details	Port of PC_1000_315b (Amiga 47:03da). The box takes the line
  * 			color left behind (57:1547): after a name was typed the text
  * 			color. Hook: **looks**.
  *
@@ -158,8 +156,7 @@ int16_t fame_amigaDialog(void) {
 	video_amigaSetPointer(2);
 	screen_amigaInitStatus();
 	plat_fillRect(0, 0, PLAT_WIDTH, FAME_AMIGA_HEIGHT, 0);
-	fame__amigaBox(0);
-	fame__amigaBox(2);
+	fame__amigaBox();
 	screen_amigaOpen(FAME_AMIGA_DIALOG, NULL, 0);
 
 	do {
@@ -188,20 +185,18 @@ static int fame__amigaRow(
 
 /** ****************************************************************************
  *
- * \brief	Draw a box of the dialog.
+ * \brief	Draw the box of the dialog.
  *
- * \param	inset			Distance from the outer box.
- *
- * \details	DrawBox (Amiga 7:0276): lines just outside the rectangle.
+ * \details	DrawBox (Amiga 7:0276): lines just outside the rectangle. The
+ *			original draws a second box 2 pixels further out, but copies
+ *			only the rectangle inside its lines to the display.
  *
  ******************************************************************************/
-static void fame__amigaBox(
-	int inset
-) {
-	int left = FAME_AMIGA_LEFT + inset;
-	int top = FAME_AMIGA_TOP + inset;
-	int width = FAME_AMIGA_BOX_W - 2 * inset;
-	int height = FAME_AMIGA_BOX_H - 2 * inset;
+static void fame__amigaBox(void) {
+	int left = FAME_AMIGA_LEFT + 2;
+	int top = FAME_AMIGA_TOP + 2;
+	int width = FAME_AMIGA_BOX_W - 4;
+	int height = FAME_AMIGA_BOX_H - 4;
 
 	plat_fillRect(left - 1, top - 1, 1, height + 2, video_amigaUiColor3);
 	plat_fillRect(left + width, top - 1, 1, height + 2, video_amigaUiColor3);

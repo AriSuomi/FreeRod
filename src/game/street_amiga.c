@@ -127,6 +127,9 @@
 #define STREET_AMIGA_FENDER_ROW	  0x19	 /**< Its row in the rectangle. */
 #define STREET_AMIGA_WIN_FRAMES	  0x41f2 /**< 57: 20 frames of 6 bytes. */
 #define STREET_AMIGA_WIN_LAST	  19
+#define STREET_AMIGA_WIN_HOLD	  12	 /**< Retraces per pose. */
+#define STREET_AMIGA_WIN_LOAD	  36	 /**< Last pose, kiss loads. */
+#define STREET_AMIGA_KISS_HOLD	  6		 /**< Retraces per step of the kiss. */
 #define STREET_AMIGA_WIN_STOP	  13	 /**< Frame after a pause. */
 #define STREET_AMIGA_WIN_STEPS	  0x426a /**< 57: 9 steps of 6 bytes. */
 #define STREET_AMIGA_WIN_STEP_MAX 9
@@ -441,7 +444,10 @@ static void street__amigaJailFront(
  * \details	Port of PC_1000_a544 (Amiga 43:132e), the partner of
  *			street__win: a banner, then the King's girlfriend brings his
  *			car into the garage, stands up in it, kisses the player and
- *			says message 0x43. The music comes with A9. Hook: **looks**.
+ *			says message 0x43. The code waits 10 retraces a pose and 4 a
+ *			step of the kiss; the times here include the drawing and
+ *			loading (Copperline). The music comes with A9. Hook:
+ *			**looks**.
  *
  ******************************************************************************/
 static void street__amigaWin(void) {
@@ -489,7 +495,7 @@ static void street__amigaWin(void) {
 		street__amigaWinFrame(frame);
 
 		if (frame < STREET_AMIGA_WIN_LAST) {
-			screen_amigaWaitRetraces(10);
+			screen_amigaWaitRetraces(STREET_AMIGA_WIN_HOLD);
 			plat_copyRect(
 				STREET_AMIGA_SHOW_PAGE,
 				0,
@@ -512,6 +518,7 @@ static void street__amigaWin(void) {
 		}
 	}
 
+	screen_amigaWaitRetraces(STREET_AMIGA_WIN_LOAD);
 	street__amigaWinEnd();
 	screen_amigaWaitKey(50);
 	screen_amigaMessage(STREET_AMIGA_WON, 0);
@@ -641,7 +648,7 @@ static void street__amigaWinEnd(void) {
 			NULL
 		);
 		plat_selectPage(0);
-		screen_amigaWaitRetraces(4);
+		screen_amigaWaitRetraces(STREET_AMIGA_KISS_HOLD);
 		plat_copyRect(
 			STREET_AMIGA_STEP_PAGE, 0, left, top, right - left, bottom - top
 		);
