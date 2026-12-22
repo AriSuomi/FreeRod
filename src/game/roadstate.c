@@ -85,11 +85,13 @@
 #define ROADSTATE_ROAD_END	   0x3fc /**< Last tile of a road race. */
 #define ROADSTATE_WHEEL_LIMIT  0x18	 /**< Most the wheel turns in a bend. */
 /**
- * Amiga: vertical blanks of a frame. The original draws as fast as it can;
- * HUNK_52 (52:0000) turns the steps of a race into time as 6 a second, which
- * at 60 blanks a second makes 10. Not measured. Hook: **rules**.
+ * Amiga: vertical blanks of a frame. The original draws as fast as it can.
+ * Measured in Copperline (A500, NTSC): 12.5 to 14 in town, 8 to 9.5 in a
+ * race. The race clock (HUNK_52, 52:0000) counts 6 steps as a second at any
+ * speed. Hook: **rules**.
  */
-#define ROADSTATE_AMIGA_BLANKS 10
+#define ROADSTATE_AMIGA_CRUISE 13
+#define ROADSTATE_AMIGA_RACE   9
 
 #define ROADSTATE_FRAME_TICKS  9	 /**< Timer ticks of a frame. */
 #define ROADSTATE_BLOWN_DRIFT  0x19	 /**< X added a frame, blown tires. */
@@ -899,21 +901,29 @@ static void roadstate__setUp(void) {
  * \details	Port of FUN_3645_1e9e. The rows are projected
  * 			(roadstate__setUp), the view is drawn (roadview_draw,
  * 			FUN_3645_4b8c) and the frame waits until 9 timer
- * 			ticks have passed since the projection.
+ * 			ticks have passed since the projection. The Amiga draws off
+ * 			screen and swaps at the end, so here the time passes first
+ * 			and the dashboard follows the view it belongs to.
  *
  ******************************************************************************/
 static void roadstate__show(void) {
 	roadstate__setUp();
 
 	if (amiga_active()) {
-		uint32_t blank = input_amigaFrames() + ROADSTATE_AMIGA_BLANKS;
+		uint32_t blank = input_amigaFrames();
 
-		road_amigaNewView();
-		roadview_draw();
+		if (*exe_data(ROADSTATE_RACING) != 0) {
+			blank += ROADSTATE_AMIGA_RACE;
+		} else {
+			blank += ROADSTATE_AMIGA_CRUISE;
+		}
 
 		while ((int32_t)(input_amigaFrames() - blank) < 0) {
 			input_amigaWaitFrame();
 		}
+
+		road_amigaNewView();
+		roadview_draw();
 
 		return;
 	}

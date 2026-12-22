@@ -76,6 +76,8 @@
 #define DRIVE_AMIGA_MARK_ROWS  0x14c  /**< 30: row by |position|, words. */
 #define DRIVE_AMIGA_STEPS	   0x4100 /**< 57: revs a step adds, by gear. */
 #define DRIVE_AMIGA_REVS	   0x410a /**< 57: revs per mph, by gear. */
+#define DRIVE_AMIGA_RIM_LEFT   0x48	  /**< Left part of the rim, column. */
+#define DRIVE_AMIGA_RIM_TOP	   0x2c	  /**< Its row on the dashboard. */
 #define DRIVE_AMIGA_TITLE	   0x15ec /**< 57: pointer, title of a race. */
 #define DRIVE_AMIGA_GEARS	   0x0072 /**< 57: 7 pointers, 0..4, N, D. */
 #define DRIVE_AMIGA_READY	   0x4114 /**< 57: "Get ready !". */
@@ -218,6 +220,8 @@ static void drive__amigaPiece(
 	int				  column
 );
 
+static void drive__amigaLetGo(void);
+
 static int16_t drive__amigaWheel(
 	int16_t position,
 	int16_t shown
@@ -318,9 +322,10 @@ static uint32_t drive__amigaStartAt;
  *			After the set-up (drive__amigaSetUp) every pass makes a frame
  *			of the road and a step, then the gear knob, the needles and
  *			the wheel follow. At the end the picture fades out, but for
- *			the split's colors, and the screen is cleared. The start and
- *			end of the engine's sound (hunk 24) and of the siren are not
- *			ported.
+ *			the split's colors, and the hands leave the wheel. The scene
+ *			stays: the results of a race show in front of it. The start
+ *			and end of the engine's sound (hunk 24) and of the siren are
+ *			not ported.
  *
  ******************************************************************************/
 int16_t drive_amigaRun(void) {
@@ -388,8 +393,7 @@ int16_t drive_amigaRun(void) {
 
 	input_amigaEndDriving();
 	video_amigaFadeToBlack();
-	plat_selectPage(0);
-	plat_fillRect(0, 0, PLAT_WIDTH, PLAT_HEIGHT, 0);
+	drive__amigaLetGo();
 	plat_setSplit(PLAT_HEIGHT);
 	road_amigaUnload();
 
@@ -719,6 +723,30 @@ static void drive__amigaPiece(
 			false
 		);
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw the straight steering wheel without hands.
+ *
+ * \details	Port of FUN_00230160 (Amiga 34:0160). Column 2 of the hand's
+ *			row is the left part of the rim.
+ *
+ ******************************************************************************/
+static void drive__amigaLetGo(void) {
+	drive__amigaPiece(DRIVE_AMIGA_UPPER_LEFT, 0);
+	drive__amigaPiece(DRIVE_AMIGA_UPPER_RIGHT, 0);
+	drive__amigaPiece(DRIVE_AMIGA_FAR_LEFT, 0);
+	drive__amigaPicture(
+		drive__amigaWord(DRIVE_AMIGA_PICTURES, DRIVE_AMIGA_HAND_ROW + 4),
+		0,
+		DRIVE_AMIGA_RIM_LEFT,
+		DRIVE_AMIGA_TOP + DRIVE_AMIGA_RIM_TOP,
+		false
+	);
+	drive__amigaPiece(DRIVE_AMIGA_MIDDLE, 2);
+	drive__amigaPiece(DRIVE_AMIGA_ONE_HAND, 1);
+	drive__amigaPiece(DRIVE_AMIGA_FAR_RIGHT, 0);
 }
 
 /** ****************************************************************************

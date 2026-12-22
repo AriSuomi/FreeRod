@@ -60,6 +60,10 @@
  * 								DS:0x799c, 0x100 won, 0x200 against
  * 								the King) and the speed
  * 								at the end (mph); C notation (0x41)
+ * 			--random-state A B C	Amiga mode: set the three words of the
+ * 								random generator once the road is made
+ * 								(1..30000), so that captures do not
+ * 								depend on what the road used
  * 			--accept-bets		the opponent on the street takes every
  * 								bet (for automated runs)
  * 			--sound-test		play test tones and noise on the speaker
@@ -150,6 +154,7 @@ typedef struct main__options_tag {
 	const char * pScreenshot; /**< Screenshot file, or NULL. */
 	const char * pStateDump;  /**< Test state file, or NULL. */
 	int			 seed;		  /**< Seed time, or -1 for default. */
+	int			 random[3];	  /**< Generator words, or 0 to leave them. */
 	bool		 fixedClock;  /**< Simulate one ms per poll. */
 	bool		 viewerOnly;  /**< Skip the opening. */
 	int			 show;		  /**< Resource shown first. */
@@ -543,6 +548,13 @@ int main(
 		hotdata_loadHallOfFame();
 
 		road_init();
+
+		if (options.random[0] != 0) {
+			globals_randomSeed1 = (int16_t)options.random[0];
+			globals_randomSeed2 = (int16_t)options.random[1];
+			globals_randomSeed3 = (int16_t)options.random[2];
+		}
+
 		video_amigaFadeToBlack();
 
 		/* Amiga main (1:032e) tests the result, then always continues. */
@@ -953,6 +965,26 @@ static bool main__parseOptions(
 			main__keys[pOptions->keysCount].tick = atol(pValue);
 			main__keys[pOptions->keysCount].pText = pArgv[++index];
 			pOptions->keysCount++;
+		} else if (strcmp(pOption, "--random-state") == 0) {
+			if (index + 2 >= argc) {
+				plat_log("--random-state needs A B C");
+				return false;
+			}
+
+			for (int word = 0; word < 3; word++) {
+				const char * pWord = word == 0 ? pValue : pArgv[++index];
+				int			 state = atoi(pWord);
+
+				if (state < 1 || state > RANDOM_SEED_RANGE) {
+					plat_log(
+						"--random-state needs three numbers in 1..%d",
+						RANDOM_SEED_RANGE
+					);
+					return false;
+				}
+
+				pOptions->random[word] = state;
+			}
 		} else if (strcmp(pOption, "--race-result") == 0) {
 			if (index + 1 >= argc) {
 				plat_log("--race-result needs FLAGS SPEED");

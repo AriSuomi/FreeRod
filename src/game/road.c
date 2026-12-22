@@ -51,6 +51,9 @@
 #define ROAD_PLAIN_SIDE	  0x1801 /**< Side flags kept at a marked tile. */
 #define ROAD_NO_CROSS	  0x0ff7 /**< Road flags without 0xf000 and 8. */
 
+#define ROAD_AMIGA_DATA	  57	 /**< Hunk of the Amiga's data. */
+#define ROAD_AMIGA_SPARSE 0x403c /**< 57: s16, 1: a sparse road (constant). */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -134,6 +137,22 @@ static int16_t road__step;	 /**< DS:0x6e02: change of the curve per tile. */
 
 /** ****************************************************************************
  *
+ * \brief	Tell how sparse the lane dashes and the roadside are.
+ *
+ * \return	globals_slowMachine; on the Amiga the word 57:403c, which is 1
+ * 			in the file and never changed.
+ *
+ ******************************************************************************/
+static int16_t road__sparse(void) {
+	if (amiga_active()) {
+		return (int16_t)amiga_readU16(ROAD_AMIGA_DATA, ROAD_AMIGA_SPARSE);
+	}
+
+	return globals_slowMachine;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Make the road tables at start-up.
  *
  * \details	Port of FUN_3645_0d48 without its surface pointers (the
@@ -149,7 +168,7 @@ static int16_t road__step;	 /**< DS:0x6e02: change of the curve per tile. */
  *
  ******************************************************************************/
 void road_init(void) {
-	int16_t slow = globals_slowMachine;
+	int16_t slow = road__sparse();
 	int16_t tile;
 
 	for (tile = 0; tile < ROAD_TOWN_TILES; tile++) {
@@ -259,13 +278,13 @@ void road_init(void) {
  * 			is removed; the center line is marked again. Then the pieces
  * 			of the route are laid one after the other from tile 0x186,
  * 			and the rest of the road is straight at the last curve value.
- * 			The step of a bend is 3, or 2 on a slow machine.
+ * 			The step of a bend is 3, or 2 on a slow PC.
  *
  ******************************************************************************/
 void road_build(
 	int16_t route
 ) {
-	int16_t line = (int16_t)(globals_slowMachine * 4 + 4);
+	int16_t line = (int16_t)(road__sparse() * 4 + 4);
 	int16_t tile;
 
 	road__cursor = ROAD_ROUTE_START;
@@ -353,7 +372,7 @@ void road_build(
  * \brief	Give a tile of the town its roadside.
  *
  * \param	tile			The tile (not one of a cross street).
- * \param	slow			globals_slowMachine.
+ * \param	slow			road__sparse().
  *
  * \details	Part of FUN_3645_0d48. At three places of a block of 16
  * 			tiles each side gets flags 4 (at random also 8) on two or
@@ -452,10 +471,12 @@ static void road__townTile(
  * \brief	Clear a tile outside the town and give it its roadside.
  *
  * \param	tile			The tile (0xb4 and up).
- * \param	slow			globals_slowMachine: makes the roadside sparser.
+ * \param	slow			road__sparse(): makes the roadside sparser.
  *
  * \details	Part of FUN_3645_0d48: the center line, side flag 1 and
- * 			road flag 2 at fixed distances, the rest at random.
+ * 			road flag 2 at fixed distances, the rest at random. The
+ * 			Amiga (40:08e8) thins the objects out less than the PC does
+ * 			on a slow machine.
  *
  ******************************************************************************/
 static void road__countryTile(
@@ -465,7 +486,11 @@ static void road__countryTile(
 	uint16_t * pLeft = &road_table[ROAD_LEFT + tile];
 	uint16_t * pRight = &road_table[ROAD_RIGHT + tile];
 	uint16_t * pFlags = &road_table[ROAD_FLAGS + tile];
-	int16_t	   odds = (int16_t)(slow * 100);
+	bool	   amiga = amiga_active();
+	int16_t	   trees = (int16_t)(slow * (amiga ? 100 : 200));
+	int16_t	   posts = (int16_t)(slow * (amiga ? 50 : 100));
+	int16_t	   odds = (int16_t)(slow * (amiga ? 75 : 100));
+	int16_t	   rest = (int16_t)(slow * (amiga ? 30 : 50));
 
 	road_table[ROAD_SLOPE + tile] = 0;
 	road_table[ROAD_CURVE + tile] = 0;
@@ -473,7 +498,7 @@ static void road__countryTile(
 	*pLeft = 0;
 	*pRight = 0;
 
-	if ((tile + 1) % (globals_slowMachine * 4 + 4) == 0) {
+	if ((tile + 1) % (slow * 4 + 4) == 0) {
 		*pFlags |= 0x0008;
 	}
 
@@ -486,11 +511,11 @@ static void road__countryTile(
 		*pFlags |= 0x0002;
 	}
 
-	if (random_next((int16_t)(slow * 200 + 7)) == 0) {
+	if (random_next((int16_t)(trees + 7)) == 0) {
 		*pLeft |= 0x0020;
 	}
 
-	if (random_next((int16_t)(slow * 200 + 9)) == 0) {
+	if (random_next((int16_t)(trees + 9)) == 0) {
 		*pRight |= 0x0020;
 	}
 
@@ -515,11 +540,11 @@ static void road__countryTile(
 		}
 	}
 
-	if (random_next((int16_t)(odds + 7)) == 0 && (*pLeft & 0x0080) == 0) {
+	if (random_next((int16_t)(posts + 7)) == 0 && (*pLeft & 0x0080) == 0) {
 		*pLeft |= 0x0080;
 	}
 
-	if (random_next((int16_t)(odds + 9)) == 0 && (*pRight & 0x0080) == 0) {
+	if (random_next((int16_t)(posts + 9)) == 0 && (*pRight & 0x0080) == 0) {
 		*pRight |= 0x0080;
 	}
 
@@ -539,7 +564,7 @@ static void road__countryTile(
 		*pRight |= 0x0008;
 	}
 
-	if (random_next((int16_t)(slow * 0x32 + 4)) == 0) {
+	if (random_next((int16_t)(rest + 4)) == 0) {
 		*pLeft |= 0x0100;
 
 		if (random_next(2) == 0) {
@@ -547,7 +572,7 @@ static void road__countryTile(
 		}
 	}
 
-	if (random_next((int16_t)(slow * 0x32 + 4)) == 0) {
+	if (random_next((int16_t)(rest + 4)) == 0) {
 		*pRight |= 0x0100;
 
 		if (random_next(2) == 0) {
