@@ -76,6 +76,8 @@ void fame_save(void);
 
 /* Amiga mode (fame_amiga.c) */
 
+void fame_amigaSummerOver(void);
+
 void fame_amigaShow(
 	bool won
 );

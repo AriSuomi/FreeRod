@@ -92,7 +92,9 @@ void garage_amigaShow(
 	int16_t mode
 );
 
-void garage_amigaCalendar(void);
+void garage_amigaCalendar(
+	bool keepOpen
+);
 
 void garage_amigaInfo(
 	uint16_t car

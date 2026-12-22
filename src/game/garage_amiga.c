@@ -170,7 +170,8 @@ uint16_t garage_amigaPartPrice(
  * \param	mode			GARAGE_AMIGA_DRIVE_IN, GARAGE_AMIGA_PARKED or
  *							GARAGE_SWITCH_CAR (no fade, car drives in).
  *
- * \details	Entry of ShowGarage (Amiga 45:060c). Mode 2 without a car
+ * \details	Entry of ShowGarage (Amiga 45:060c). It draws nothing when
+ *			the summer is over or the game has ended. Mode 2 without a car
  *			takes the first stored car and lets it drive in. Modes 1
  *			and 3 call DrawCar mode 1 (cars_amigaDriveIn) after the
  *			screen is shown; mode 2 draws the car at rest first. The
@@ -181,6 +182,12 @@ uint16_t garage_amigaPartPrice(
 void garage_amigaShow(
 	int16_t mode
 ) {
+	calendar_checkEnd();
+
+	if (globals_endFlags) {
+		return;
+	}
+
 	uint16_t car = exe_readU16(STATE_CAR);
 	uint16_t stored = exe_readU16(STATE_STORED_CARS);
 	bool	 fade =
@@ -373,16 +380,23 @@ void garage_amigaSticker(
  *
  * \brief	Display the wall calendar with the current day marked.
  *
- * \details	Port of ShowCalendar (Amiga 45:0172), garage case.
+ * \param	keepOpen		False: wait for a key or click and restore the
+ *							garage. True: leave the calendar on the screen.
+ *
+ * \details	Port of ShowCalendar (Amiga 45:0172). From the garage it
+ *			does not open once the game has ended.
  *
  ******************************************************************************/
-void garage_amigaCalendar(void) {
-	int day = (int)(globals_gameTime / 3600);
+void garage_amigaCalendar(
+	bool keepOpen
+) {
+	calendar_checkEnd();
 
-	if (day > 91) {
-		day = 91;
+	if (!keepOpen && globals_endFlags) {
+		return;
 	}
 
+	int		day = calendar_day();
 	int16_t date;
 	int		month = calendar_date((int16_t)day, &date);
 	int		week = (day + 21) / 7 - amiga_readU16(57, 0x432a + month * 2);
@@ -392,12 +406,18 @@ void garage_amigaCalendar(void) {
 
 	plat_ImageHandle mark = screen_amigaMasked(lib_indexFromAmigaId(280));
 
-	plat_copyRect(0, 1, 0, 0, 320, 200);
+	if (!keepOpen) {
+		plat_copyRect(0, 1, 0, 0, 320, 200);
+	}
+
 	plat_drawImage(screen_resourceImage(sheet), 80, 4);
 	plat_drawImage(mark, 80 + left, 4 + top);
 	plat_imageDestroy(mark);
-	screen_amigaWaitKey(250);
-	plat_copyRect(1, 0, 0, 0, 320, 200);
+
+	if (!keepOpen) {
+		screen_amigaWaitKey(250);
+		plat_copyRect(1, 0, 0, 0, 320, 200);
+	}
 }
 
 /** ****************************************************************************

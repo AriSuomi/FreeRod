@@ -4,8 +4,9 @@
  *
  * \brief	Amiga mode: the hall of fame and the dialog that follows.
  *
- * \details	Port of PC_1000_339f (Amiga 47:0214) and PC_1000_315b (Amiga
- * 			47:03da). The table and its file are shared with fame.c.
+ * \details	Port of PC_1f38_0d62 (Amiga 48:096e, the summer is over),
+ * 			PC_1000_339f (47:0214) and PC_1000_315b (47:03da). The table
+ * 			and its file are shared with fame.c.
  *
  ******************************************************************************/
 
@@ -22,6 +23,7 @@
 #include <string.h>
 
 #include "game/amiga.h"
+#include "game/garage.h"
 #include "game/globals.h"
 #include "game/lib.h"
 #include "game/screen.h"
@@ -39,6 +41,8 @@
 #define FAME_AMIGA_HOURS   0x445e /**< 57: "hr" after each score. */
 #define FAME_AMIGA_PICTURE 297	  /**< Picture of the hall of fame. */
 #define FAME_AMIGA_WAIT	   100	  /**< Units shown without a new entry. */
+#define FAME_AMIGA_SUMMER  95	  /**< Message at the summer's end. */
+#define FAME_AMIGA_DATE	   50	  /**< Units the calendar shows. */
 #define FAME_AMIGA_DIALOG  33	  /**< Screen of the dialog. */
 #define FAME_AMIGA_HEIGHT  190	  /**< Rows above the status line. */
 #define FAME_AMIGA_LEFT	   100	  /**< Outer box of the dialog. */
@@ -75,6 +79,23 @@ static void fame__amigaBox(void);
 ;	F U N C T I O N   D E F I N I T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+/** ****************************************************************************
+ *
+ * \brief	Tell the player that the summer is over and show the calendar.
+ *
+ * \details	Port of PC_1f38_0d62 (Amiga 48:096e): message 95 over the
+ * 			last scene, then the calendar on black in that scene's
+ * 			colors until a key, a click or 50 units (PC: 300 ticks).
+ * 			Hook: **looks**.
+ *
+ ******************************************************************************/
+void fame_amigaSummerOver(void) {
+	screen_amigaMessage(FAME_AMIGA_SUMMER, 0);
+	plat_fillRect(0, 0, PLAT_WIDTH, PLAT_HEIGHT, 0);
+	garage_amigaCalendar(true);
+	screen_amigaWaitStatus(FAME_AMIGA_DATE);
+}
 
 /** ****************************************************************************
  *

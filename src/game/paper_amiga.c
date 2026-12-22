@@ -377,8 +377,7 @@ static void paper__showAds(
  *
  ******************************************************************************/
 void paper_amigaShow(void) {
-	int16_t day =
-		globals_gameTime / 3600 > 91 ? 91 : (int16_t)(globals_gameTime / 3600);
+	int16_t		 day = calendar_day();
 	int16_t		 date;
 	int			 month = calendar_date(day, &date);
 	const char * pMonth =

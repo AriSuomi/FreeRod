@@ -60,6 +60,9 @@
  * 								DS:0x799c, 0x100 won, 0x200 against
  * 								the King) and the speed
  * 								at the end (mph); C notation (0x41)
+ * 			--game-time UNITS	the first new game starts this long after
+ * 								June 16 (PC: 6552 ticks a day, Amiga:
+ * 								3600 units; the summer has 91 days)
  * 			--random-state A B C	Amiga mode: set the three words of the
  * 								random generator once the road is made
  * 								(1..30000), so that captures do not
@@ -985,6 +988,15 @@ static bool main__parseOptions(
 
 				pOptions->random[word] = state;
 			}
+		} else if (strcmp(pOption, "--game-time") == 0) {
+			long units = main__testNumber(pValue, INT32_MAX);
+
+			if (units < 0) {
+				plat_log("--game-time needs a nonnegative number");
+				return false;
+			}
+
+			game_testTime = (uint32_t)units;
 		} else if (strcmp(pOption, "--race-result") == 0) {
 			if (index + 1 >= argc) {
 				plat_log("--race-result needs FLAGS SPEED");
