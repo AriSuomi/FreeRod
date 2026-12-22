@@ -47,6 +47,8 @@ extern const uint8_t video_questionPalette[16];
 
 extern int16_t video_amigaPaint;
 
+extern int16_t video_amigaPointer;
+
 extern uint8_t video_amigaStatusColors[2];
 
 extern uint8_t video_amigaUiColor3;

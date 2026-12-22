@@ -329,7 +329,7 @@ void station_amigaVisit(void) {
 
 	visit.hand = STATION_AMIGA_HAND;
 	video_amigaSetPointer(STATION_AMIGA_HAND);
-	screen_amigaPollPointer(STATION_AMIGA_HAND);
+	screen_amigaPollPointer();
 	plat_copyRect(
 		0,
 		STATION_AMIGA_BUCKET_PAGE,
@@ -999,7 +999,7 @@ static void station__amigaPointer(
 ) {
 	pVisit->hand = number;
 	video_amigaSetPointer(number);
-	screen_amigaPollPointer(number);
+	screen_amigaPollPointer();
 }
 
 /** ****************************************************************************

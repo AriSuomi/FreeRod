@@ -303,7 +303,6 @@ static int street__amigaChallenge(void) {
 		int16_t result = race_amigaResult();
 		int16_t end = street_countRace(result);
 
-		screen_amigaPointer(2);
 		video_amigaFadeToBlack();
 
 		if (end != 0) {
@@ -484,6 +483,7 @@ static void street__amigaWin(void) {
 	scene.bottom = STREET_AMIGA_WIN_BOTTOM;
 	scene.gap = 0;
 	cars_amigaSceneIn(&scene);
+	video_amigaSetPointer(2);
 	plat_copyRect(0, STREET_AMIGA_BACK_PAGE, 0, 0, PLAT_WIDTH, PLAT_HEIGHT);
 	screen_amigaWaitKey(10);
 

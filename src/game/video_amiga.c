@@ -99,6 +99,9 @@
 /** 57:0x9aee: the paint of the car shown (set by 2c:06b0). */
 int16_t video_amigaPaint;
 
+/** Pointer record (57:0x19d0) of the last video_amigaSetPointer. */
+int16_t video_amigaPointer = 2;
+
 /** 57:0x1556..0x1557: status line colors (AmigaStatusColors). */
 uint8_t video_amigaStatusColors[2];
 
@@ -816,13 +819,16 @@ void video_amigaSetScreen(
  *
  * \details	Part of AmigaSetPointer (Amiga 8:0b82): the colors, which
  * 			are words +0xc..+0x10 of the 18-byte record at 57:0x19d0 +
- * 			number * 18. The pointer shape (Intuition SetPointer with the
- * 			record's image, size and hot spot) comes with A6.
+ * 			number * 18. The waits of screen_amiga.c draw the shape
+ * 			(Intuition SetPointer) of the record chosen here. It stays
+ * 			for every message and menu until the next call.
  *
  ******************************************************************************/
 void video_amigaSetPointer(
 	int16_t number
 ) {
+	video_amigaPointer = number;
+
 	if (number != 0) {
 		input_amigaCenterPointer();
 	}

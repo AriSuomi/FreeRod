@@ -415,6 +415,7 @@ void garage_amigaCalendar(
 	plat_imageDestroy(mark);
 
 	if (!keepOpen) {
+		screen_amigaShowStatus(NULL);
 		screen_amigaWaitKey(250);
 		plat_copyRect(1, 0, 0, 0, 320, 200);
 	}

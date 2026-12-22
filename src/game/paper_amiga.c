@@ -264,7 +264,9 @@ static void paper__preview(
  *
  * \return	True to leave the classifieds.
  *
- * \details	Port of the purchase loop of ShowAds (Amiga 41:07aa).
+ * \details	Port of the purchase loop of ShowAds (Amiga 41:07aa). The box
+ *			stays under both messages. A bought car leaves it and the bubble
+ *			on the screen, also under the end of the summer.
  *
  ******************************************************************************/
 static bool paper__buy(
@@ -292,10 +294,10 @@ static bool paper__buy(
 	for (;;) {
 		screen_amigaBuy(pTitle, question, pAd->car);
 		int event = screen_amigaSelect(5);
-		plat_copyRect(1, 0, 0, 0, 320, 190);
 		if (event == -20) {
 			break;
 		}
+		plat_copyRect(1, 0, 0, 0, 320, 190);
 		if (event != -25 || !pAd->car) {
 			return false;
 		}
@@ -308,7 +310,8 @@ static bool paper__buy(
 	}
 	int money = (int)exe_readU32(STATE_MONEY);
 	if (money < pAd->price) {
-		screen_amigaMessage(1, pAd->price - money);
+		screen_amigaMessage(-1, pAd->price - money);
+		plat_copyRect(1, 0, 0, 0, 320, 190);
 		return false;
 	}
 	exe_writeU32(STATE_MONEY, (uint32_t)(money - pAd->price));
@@ -319,10 +322,11 @@ static bool paper__buy(
 			paint = random_next(13);
 		}
 		*exe_data((uint16_t)(car + STATE_CAR_PAINT)) = (uint8_t)paint;
-		screen_amigaMessage(2, 0);
+		screen_amigaMessage(-2, 0);
 		globals_gameTime += 600;
 		return true;
 	}
+	plat_copyRect(1, 0, 0, 0, 320, 190);
 	cars_addSparePart(pAd->index, pAd->price);
 	globals_gameTime += 300;
 	return exe_readS16(STATE_PART_COUNT) > 130;

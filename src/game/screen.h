@@ -300,10 +300,6 @@ void screen_amigaWaitStatus(
 	int units
 );
 
-void screen_amigaPointer(
-	int number
-);
-
 void screen_amigaPanel(
 	int16_t	 colors,
 	int		 left,
@@ -384,9 +380,7 @@ int screen_amigaNames(
 	int *				 pSelected
 );
 
-void screen_amigaPollPointer(
-	int number
-);
+void screen_amigaPollPointer(void);
 
 void screen_amigaSpotsOff(void);
 

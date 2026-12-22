@@ -116,7 +116,6 @@ void fame_amigaShow(
 		(const char *)amiga_data(FAME_AMIGA_DATA, FAME_AMIGA_HOURS, 3);
 
 	video_amigaSetPointer(0);
-	screen_amigaPointer(0);
 	plat_selectPage(0);
 	plat_drawImage(
 		screen_resourceImage(lib_indexFromAmigaId(FAME_AMIGA_PICTURE)), 0, 0
@@ -156,8 +155,6 @@ void fame_amigaShow(
 		memcpy(pEntry, name, strlen(name) + 1);
 		fame_save();
 	}
-
-	screen_amigaPointer(2);
 }
 
 /** ****************************************************************************

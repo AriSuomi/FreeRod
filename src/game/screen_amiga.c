@@ -129,17 +129,13 @@ static int16_t screen__amigaEdit(
 static int	screen__statusLeft = 88;
 static int	screen__statusWidth = 160;
 static bool screen__seeCar;
-static bool screen__noFix;		 /**< No Fix it button on 25 and 26. */
-static int	screen__pointer = 2; /**< Pointer record of the screens. */
+static bool screen__noFix; /**< No Fix it button on 25 and 26. */
 static int	screen__timeout;
 static int	screen__hood[7][4];
 static int	screen__rows[SCREEN_AD_ROWS][3];
 
 static plat_ImageHandle screen__pollPointer; /**< Pointer kept by polls. */
 static uint32_t			screen__pollHover;	 /**< Status label of polls. */
-
-/** Pointer record of the polls. */
-static int screen__pollNumber = 2;
 
 /** Station or street records by event: on, left, top, right, bottom. */
 static int screen__spots[SCREEN_SPOTS][5];
@@ -673,6 +669,9 @@ static int16_t screen__amigaWait(
  *
  * \return	Selected event.
  *
+ * \details	OpenScreen (Amiga 4:05bc) sets 57:496e to 32000, so an old
+ *			label stays on the status line until the first message.
+ *
  ******************************************************************************/
 int16_t screen_amigaSelect(
 	int screen
@@ -681,11 +680,12 @@ int16_t screen_amigaSelect(
 		screen__statusLeft = 88;
 		screen__statusWidth = 160;
 	}
-	if (screen == 4 || screen == 0) {
-		screen__amigaStatus(0);
-	}
-	uint32_t		 hover = 0;
-	int				 number = screen == 0 ? 1 : screen__pointer;
+
+	/* List screens keep the marked row here, the others the label. */
+	bool rows = screen == 7 || screen == 9 || screen == SCREEN_NAMES;
+
+	uint32_t		 hover = rows ? 0 : SCREEN_UNSET;
+	int				 number = video_amigaPointer;
 	plat_ImageHandle pointer = screen__amigaPointer(number);
 	int16_t			 event =
 		screen__amigaWait(screen, pointer, number, &hover, NULL);
@@ -716,7 +716,7 @@ int16_t screen_amigaPoll(
 	int units
 ) {
 	if (!screen__pollPointer) {
-		screen__pollPointer = screen__amigaPointer(screen__pollNumber);
+		screen__pollPointer = screen__amigaPointer(video_amigaPointer);
 		screen__pollHover = 0;
 	}
 	screen__timeout = units;
@@ -724,7 +724,7 @@ int16_t screen_amigaPoll(
 	int16_t event = screen__amigaWait(
 		screen,
 		screen__pollPointer,
-		screen__pollNumber,
+		video_amigaPointer,
 		&screen__pollHover,
 		NULL
 	);
@@ -754,11 +754,12 @@ int16_t screen_amigaWaitOnce(
 	int units
 ) {
 	uint32_t		 hover = SCREEN_UNSET;
-	plat_ImageHandle pointer = screen__amigaPointer(2);
+	int				 number = video_amigaPointer;
+	plat_ImageHandle pointer = screen__amigaPointer(number);
 
 	screen__timeout = units;
 
-	int16_t event = screen__amigaWait(screen, pointer, 2, &hover, NULL);
+	int16_t event = screen__amigaWait(screen, pointer, number, &hover, NULL);
 
 	screen__timeout = 0;
 	input_amigaModifyIdcmp(0);
@@ -780,26 +781,19 @@ void screen_amigaPollEnd(void) {
 	plat_setCursor(0, 0, 0, 0, 0);
 	plat_imageDestroy(screen__pollPointer);
 	screen__pollPointer = 0;
-	screen__pollNumber = 2;
 }
 
 /** ****************************************************************************
  *
- * \brief	Choose the pointer shape of the next polls.
- *
- * \param	number			Pointer record (57:19d0), 1 to 5.
+ * \brief	Load the pointer of the next polls after a change.
  *
  * \details	Shape part of AmigaSetPointer (Amiga 8:0b82) for screens
- *			that change the pointer between polls; the colors and the
- *			centering are video_amigaSetPointer.
+ *			that call video_amigaSetPointer between polls.
  *
  ******************************************************************************/
-void screen_amigaPollPointer(
-	int number
-) {
+void screen_amigaPollPointer(void) {
 	plat_imageDestroy(screen__pollPointer);
-	screen__pollNumber = number;
-	screen__pollPointer = screen__amigaPointer(number);
+	screen__pollPointer = screen__amigaPointer(video_amigaPointer);
 }
 
 /** ****************************************************************************
@@ -1146,7 +1140,7 @@ int16_t screen_amigaInput(
  *
  * \details	TextInput (Amiga 28:036a) as the hall of fame (47:0214) calls
  *			it: no hotspots, only Return ends it. It keeps the colors
- *			and uses the pointer of screen_amigaPointer.
+ *			and the pointer of video_amigaSetPointer.
  *
  ******************************************************************************/
 void screen_amigaEdit(
@@ -1156,7 +1150,7 @@ void screen_amigaEdit(
 	int	   limit
 ) {
 	(void)screen__amigaEdit(
-		SCREEN_NONE, screen__pointer, left, top, pText, limit
+		SCREEN_NONE, video_amigaPointer, left, top, pText, limit
 	);
 }
 
@@ -1631,29 +1625,14 @@ void screen_amigaWaitStatus(
 	uint32_t		 entry = SCREEN_SCREENS + 6 * 4;
 	uint32_t		 item = amiga_readU32(SCREEN_DATA, entry) & 0xffff;
 	uint32_t		 hover = amiga_readU32(SCREEN_DATA, item + 2);
-	plat_ImageHandle pointer = screen__amigaPointer(screen__pointer);
+	plat_ImageHandle pointer = screen__amigaPointer(video_amigaPointer);
 
 	screen__timeout = units;
-	(void)screen__amigaWait(6, pointer, screen__pointer, &hover, NULL);
+	(void)screen__amigaWait(6, pointer, video_amigaPointer, &hover, NULL);
 	screen__timeout = 0;
 	input_amigaModifyIdcmp(0);
 	plat_setCursor(0, 0, 0, 0, 0);
 	plat_imageDestroy(pointer);
-}
-
-/** ****************************************************************************
- *
- * \brief	Choose the pointer shape of the screens that follow.
- *
- * \param	number			Pointer record (57:19d0), 1 to 6; usually 2.
- *
- * \details	Shape part of AmigaSetPointer (Amiga 8:0b82).
- *
- ******************************************************************************/
-void screen_amigaPointer(
-	int number
-) {
-	screen__pointer = number;
 }
 
 /** ****************************************************************************

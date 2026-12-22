@@ -217,7 +217,6 @@ int16_t race_amigaResult(void) {
 	}
 
 	video_amigaSetPointer(6);
-	screen_amigaPointer(6);
 
 	if ((exe_readU16(RACE_FLAGS) & RACE_POLICE) != 0) {
 		return race__amigaFined();
@@ -310,7 +309,6 @@ static int16_t race__amigaWon(
 
 	exe_writeU16(RACE_WON, 1);
 	video_amigaSetPointer(5);
-	screen_amigaPointer(5);
 	race_amigaShowTimes();
 
 	if (exe_readS16(RACE_NO_DRIVER) == 0) {
