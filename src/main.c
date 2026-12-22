@@ -57,7 +57,8 @@
  * 								order)
  * 			--race-result FLAGS SPEED	ends every race at "Go !" with
  * 								this outcome (bits 0..7 for
- * 								DS:0x799c, 0x100 won) and the speed
+ * 								DS:0x799c, 0x100 won, 0x200 against
+ * 								the King) and the speed
  * 								at the end (mph); C notation (0x41)
  * 			--accept-bets		the opponent on the street takes every
  * 								bet (for automated runs)

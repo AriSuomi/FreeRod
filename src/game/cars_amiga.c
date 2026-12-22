@@ -1533,7 +1533,7 @@ static void cars__amigaRollOut(
 ) {
 	int words = (pCar->width + 12) / 16;
 	int column = (20 - words) >> 1;
-	int span = PLAT_WIDTH - 16 * column - pCar->width;
+	int span = PLAT_WIDTH - pScene->margin - 16 * column - pCar->width;
 	int full = span >> 4;
 	int rest = span & 15;
 

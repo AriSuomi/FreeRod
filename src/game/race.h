@@ -28,12 +28,14 @@
 /*
  * What race_result returns: how the player leaves the race.
  */
-#define RACE_HOME	1 /**< Drives home. */
-#define RACE_TOWED	2 /**< Goes home without driving (no car or broken). */
-#define RACE_STREET 3 /**< Back on the street. */
-#define RACE_JAILED 4 /**< Sentenced for debts. */
+#define RACE_HOME	   1 /**< Drives home. */
+#define RACE_TOWED	   2 /**< Goes home without driving (no car or broken). */
+#define RACE_STREET	   3 /**< Back on the street. */
+#define RACE_JAILED	   4 /**< Sentenced for debts. */
 
-#define RACE_WON	0x7676 /**< s16 DS offset: 1 when the player won. */
+#define RACE_WON	   0x7676 /**< s16 DS offset: 1 when the player won. */
+
+#define RACE_TEST_KING 0x200 /**< race_testFlags: a car without a driver. */
 
 /*
  * The outcome of driving (DS:0x799c).

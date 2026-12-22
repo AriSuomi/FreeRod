@@ -272,6 +272,11 @@ bool race_testOutcome(void) {
 	exe_writeU16(RACE_FLAGS, (uint16_t)(race_testFlags & 0xff));
 	exe_writeU16(RACE_WON_FLAGS, (uint16_t)((race_testFlags >> 8) & 1));
 	exe_writeU16(RACE_SPEED, (uint16_t)race_testSpeed);
+
+	if ((race_testFlags & RACE_TEST_KING) != 0) {
+		exe_writeU16(RACE_NO_DRIVER, 1);
+	}
+
 	plat_log(
 		"overriding race outcome: 0x%x at %d mph (--race-result)",
 		(unsigned)race_testFlags,

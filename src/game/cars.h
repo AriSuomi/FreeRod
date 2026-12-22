@@ -110,6 +110,7 @@ typedef struct cars_amiga_scene_tag {
 	plat_ImageHandle front;		/**< Floor seen through the mask, or 0. */
 	int				 frontRows; /**< Rows of the front image. */
 	int				 gap;		/**< Car rows below the front (57:6970). */
+	int				 margin;	/**< Columns it leaves the screen early. */
 	bool			 pauses;	/**< Keep the dos.library Delays. */
 
 	const cars_AmigaOpponent * pOpponent; /**< NULL for the car in use. */

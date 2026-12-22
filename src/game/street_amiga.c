@@ -64,10 +64,18 @@
 /*
  * Pictures (resource numbers).
  */
-#define STREET_AMIGA_SCENE	306 /**< 0x132: the street. */
-#define STREET_AMIGA_MAN	316 /**< 0x13c: the man, frames 0 to 9. */
-#define STREET_AMIGA_MAN_ON 375 /**< 0x177: the man, frames 10 on. */
-#define STREET_AMIGA_COVER	335 /**< 0x14f: what hides the waitress. */
+#define STREET_AMIGA_SCENE	306	  /**< 0x132: the street. */
+#define STREET_AMIGA_MAN	316	  /**< 0x13c: the man, frames 0 to 9. */
+#define STREET_AMIGA_MAN_ON 375	  /**< 0x177: the man, frames 10 on. */
+#define STREET_AMIGA_COVER	335	  /**< 0x14f: what hides the waitress. */
+#define STREET_AMIGA_BANNER 300	  /**< 0x12c: the player won. */
+#define STREET_AMIGA_GARAGE 366	  /**< 0x16e: the garage. */
+#define STREET_AMIGA_EMPTY	0x16c /**< The driver who comes. */
+#define STREET_AMIGA_WALKER 0x12a /**< The King's girlfriend. */
+#define STREET_AMIGA_FENDER 0x111 /**< The car's part before her. */
+#define STREET_AMIGA_KISS	299	  /**< 0x12b: the kiss. */
+#define STREET_AMIGA_DARK	0x170 /**< Jail: the bars before a car. */
+#define STREET_AMIGA_BARS	0x171 /**< Jail: the bars. */
 
 /*
  * Places on the screen.
@@ -94,6 +102,37 @@
 #define STREET_AMIGA_ASK_BOTTOM 0x77
 
 /*
+ * The jail (43:1bd0).
+ */
+#define STREET_AMIGA_JAIL	   6  /**< 57:451c: the street from the jail. */
+#define STREET_AMIGA_JAIL_ROAD 22 /**< Screen: "Wanna quit ?". */
+#define STREET_AMIGA_JAIL_GAP  8  /**< 57:6970: rows below the bars. */
+#define STREET_AMIGA_JAIL_WALL 16 /**< Columns of the wall at the right. */
+#define STREET_AMIGA_JAIL_MAN  6  /**< Percent: the man moves. */
+
+/*
+ * The winner's scene (43:132e).
+ */
+#define STREET_AMIGA_BANNER_X	  8
+#define STREET_AMIGA_BANNER_Y	  0x14
+#define STREET_AMIGA_BANNER_FILL  0x2c /**< Color around it. */
+#define STREET_AMIGA_WIN_BOTTOM	  0x98 /**< First row below the car. */
+#define STREET_AMIGA_WIN_FLOOR	  73   /**< Floor: first row. */
+#define STREET_AMIGA_WIN_X		  0x67 /**< Where she stands up. */
+#define STREET_AMIGA_WIN_Y		  0x43
+#define STREET_AMIGA_WIN_W		  0x50
+#define STREET_AMIGA_WIN_H		  0x2c
+#define STREET_AMIGA_FENDER_FROM  0x45	 /**< Its column in the picture. */
+#define STREET_AMIGA_FENDER_ROW	  0x19	 /**< Its row in the rectangle. */
+#define STREET_AMIGA_WIN_FRAMES	  0x41f2 /**< 57: 20 frames of 6 bytes. */
+#define STREET_AMIGA_WIN_LAST	  19
+#define STREET_AMIGA_WIN_STOP	  13	 /**< Frame after a pause. */
+#define STREET_AMIGA_WIN_STEPS	  0x426a /**< 57: 9 steps of 6 bytes. */
+#define STREET_AMIGA_WIN_STEP_MAX 9
+#define STREET_AMIGA_WIN_START	  40   /**< First "last" step: empty. */
+#define STREET_AMIGA_WON		  0x43 /**< Message: the end. */
+
+/*
  * Pages that stand for the saved rectangles. The list and the messages
  * use pages 1 to 3.
  */
@@ -103,6 +142,12 @@
 #define STREET_AMIGA_LANE_PAGE	6 /**< 57:6af8, the waitress' strip. */
 #define STREET_AMIGA_STAND_PAGE 7 /**< 57:6af4, where she stands. */
 #define STREET_AMIGA_MASK_PAGE	8 /**< Scratch: finding the car. */
+
+/* The winner's scene. */
+#define STREET_AMIGA_PLAIN_PAGE 5 /**< The garage without the car. */
+#define STREET_AMIGA_SHOW_PAGE	7 /**< The frame. */
+#define STREET_AMIGA_BACK_PAGE	8 /**< 57:1538. */
+#define STREET_AMIGA_STEP_PAGE	9 /**< A step of the kiss. */
 
 /*
  * Tables and texts of hunk 57.
@@ -196,6 +241,20 @@ static bool street__amigaChoose(void);
 
 static int street__amigaChallenge(void);
 
+static void street__amigaJail(void);
+
+static void street__amigaJailFront(
+	cars_AmigaScene * pScene
+);
+
+static void street__amigaWin(void);
+
+static void street__amigaWinFrame(
+	int number
+);
+
+static void street__amigaWinEnd(void);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -244,7 +303,12 @@ static int street__amigaChallenge(void) {
 		video_amigaFadeToBlack();
 
 		if (end != 0) {
-			plat_log("Amiga ending not ported: %d", end);
+			if (end == STREET_END_WINNER) {
+				street__amigaWin();
+			} else {
+				street__amigaJail();
+			}
+
 			globals_endFlags |= end;
 
 			return STREET_AMIGA_RACE_LEFT;
@@ -269,6 +333,337 @@ static int street__amigaChallenge(void) {
 
 		street__amigaShowCar(STREET_NOBODY, 0);
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Watch the street from the jail until the player gives up.
+ *
+ * \details	Port of PC_1000_b08c (Amiga 43:1bd0), the partner of
+ *			street__sentence. Every 20, then 40 units a car drives by;
+ *			before it the man moves with a chance of 6 percent. The road
+ *			is the way out ("Wanna quit ?").
+ *
+ ******************************************************************************/
+static void street__amigaJail(void) {
+	int16_t chance = 0;
+	int		wait = STREET_AMIGA_FIRST;
+
+	globals_place = STREET_AMIGA_JAIL;
+	street__amigaDraw();
+	exe_writeU16(STREET_HERE, 0);
+	exe_writeU16(STREET_CALLED, 0);
+	exe_writeU16(STREET_WAITRESS, 0);
+
+	for (;;) {
+		int16_t event = screen_amigaWaitOnce(STREET_AMIGA_JAIL_ROAD, wait);
+
+		wait = STREET_AMIGA_NEXT;
+
+		if (event == STREET_EVENT_HOME) {
+			break;
+		}
+
+		if (event == 0) {
+			if (random_next(100) < STREET_AMIGA_JAIL_MAN) {
+				screen_amigaShowStatus(NULL);
+				street__amigaFigure();
+			}
+
+			street__amigaShowCar(street_pickOpponent(chance, 1), 1);
+			screen_amigaShowStatus(NULL);
+		}
+
+		chance = street_strangerChance();
+	}
+
+	globals_place = STREET_HOME;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Put the bars before a passing car.
+ *
+ * \param	pScene			The car's scene; receives the image.
+ *
+ * \details	DrawCar parameter 6 (0x170): FUN_000405f4 (Amiga 3:05f4)
+ *			clears the car where the picture is set. The image holds the
+ *			floor there, as station__amigaFront's. Its last 8 rows of
+ *			the car stay before the wall. DrawCar lets the car leave 16
+ *			columns early when 57:451c is 6.
+ *
+ ******************************************************************************/
+static void street__amigaJailFront(
+	cars_AmigaScene * pScene
+) {
+	int					 index = lib_indexFromAmigaId(STREET_AMIGA_DARK);
+	const lib_Resource * pMask = lib_get(index);
+
+	pScene->gap = STREET_AMIGA_JAIL_GAP;
+	pScene->margin = STREET_AMIGA_JAIL_WALL;
+
+	if (!pMask) {
+		return;
+	}
+
+	int		  width = pMask->width;
+	int		  rows = pMask->height;
+	size_t	  size = (size_t)width * (size_t)rows;
+	uint8_t * pBits = malloc(size);
+	uint8_t * pFloor = malloc(size);
+
+	if (pBits && pFloor && lib_decodePixels(index, pBits)) {
+		int top = STREET_CAR_BOTTOM - STREET_AMIGA_JAIL_GAP - rows;
+
+		plat_readPixels(
+			STREET_AMIGA_FLOOR_PAGE, 0, top, width, rows, pFloor
+		);
+
+		for (size_t pixel = 0; pixel < size; pixel++) {
+			if (!pBits[pixel]) {
+				pFloor[pixel] = PLAT_TRANSPARENT;
+			}
+		}
+
+		pScene->front = plat_imageCreateOverlay(NULL, width, rows, pFloor);
+		pScene->frontRows = rows;
+	}
+
+	free(pBits);
+	free(pFloor);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The player beat the King on the road.
+ *
+ * \details	Port of PC_1000_a544 (Amiga 43:132e), the partner of
+ *			street__win: a banner, then the King's girlfriend brings his
+ *			car into the garage, stands up in it, kisses the player and
+ *			says message 0x43. The music comes with A9. Hook: **looks**.
+ *
+ ******************************************************************************/
+static void street__amigaWin(void) {
+	cars_AmigaOpponent opponent;
+	cars_AmigaScene	   scene;
+
+	plat_selectPage(0);
+	plat_fillRect(0, 0, PLAT_WIDTH, 190, STREET_AMIGA_BANNER_FILL);
+	plat_drawImage(
+		screen_resourceImage(lib_indexFromAmigaId(STREET_AMIGA_BANNER)),
+		STREET_AMIGA_BANNER_X,
+		STREET_AMIGA_BANNER_Y
+	);
+	video_amigaSetStatusColors(0);
+	screen_amigaBankroll();
+	video_amigaSetScreen(8);
+	screen_amigaWaitKey(STREET_AMIGA_BAY);
+	plat_drawImage(
+		screen_resourceImage(lib_indexFromAmigaId(STREET_AMIGA_GARAGE)), 0, 0
+	);
+	plat_copyRect(0, STREET_AMIGA_PLAIN_PAGE, 0, 0, PLAT_WIDTH, PLAT_HEIGHT);
+	plat_copyRect(
+		0,
+		STREET_AMIGA_FLOOR_PAGE,
+		0,
+		STREET_AMIGA_WIN_FLOOR,
+		PLAT_WIDTH,
+		STREET_AMIGA_FLOOR_ROWS
+	);
+	globals_place = 0;
+	street_select(STREET_NOBODY);
+	street__amigaScene(&opponent, &scene);
+	opponent.driver = STREET_AMIGA_EMPTY;
+	scene.bottom = STREET_AMIGA_WIN_BOTTOM;
+	cars_amigaSceneIn(&scene);
+	plat_copyRect(0, STREET_AMIGA_BACK_PAGE, 0, 0, PLAT_WIDTH, PLAT_HEIGHT);
+	screen_amigaWaitKey(10);
+
+	for (int frame = 1; frame <= STREET_AMIGA_WIN_LAST; frame++) {
+		if (frame == STREET_AMIGA_WIN_STOP) {
+			screen_amigaWaitRetraces(20);
+		}
+
+		street__amigaWinFrame(frame);
+
+		if (frame < STREET_AMIGA_WIN_LAST) {
+			screen_amigaWaitRetraces(10);
+			plat_copyRect(
+				STREET_AMIGA_SHOW_PAGE,
+				0,
+				STREET_AMIGA_WIN_X,
+				STREET_AMIGA_WIN_Y,
+				STREET_AMIGA_WIN_W,
+				STREET_AMIGA_WIN_H
+			);
+		}
+
+		if (frame == STREET_AMIGA_WIN_LAST - 1) {
+			plat_copyRect(
+				STREET_AMIGA_SHOW_PAGE,
+				STREET_AMIGA_BACK_PAGE,
+				STREET_AMIGA_WIN_X,
+				STREET_AMIGA_WIN_Y,
+				STREET_AMIGA_WIN_W,
+				STREET_AMIGA_WIN_H
+			);
+		}
+	}
+
+	street__amigaWinEnd();
+	screen_amigaWaitKey(50);
+	screen_amigaMessage(STREET_AMIGA_WON, 0);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Build a frame of the King's girlfriend.
+ *
+ * \param	number			Frame, 1..19.
+ *
+ * \details	Part of PC_1000_a544 (Amiga 43:132e): the garage, the frame
+ *			of picture 298 and the car's part of picture 273 before it.
+ *
+ ******************************************************************************/
+static void street__amigaWinFrame(
+	int number
+) {
+	const uint8_t * pFrame = amiga_data(
+		STREET_AMIGA_HUNK, STREET_AMIGA_WIN_FRAMES + 6 * (uint32_t)number, 6
+	);
+	const int clip[4] = {
+		STREET_AMIGA_WIN_X,
+		STREET_AMIGA_WIN_Y,
+		STREET_AMIGA_WIN_W,
+		STREET_AMIGA_WIN_H,
+	};
+	plat_ImageHandle girl =
+		screen_amigaMasked(lib_indexFromAmigaId(STREET_AMIGA_WALKER));
+	plat_ImageHandle fender =
+		screen_amigaMasked(lib_indexFromAmigaId(STREET_AMIGA_FENDER));
+
+	plat_copyRect(
+		STREET_AMIGA_PLAIN_PAGE,
+		STREET_AMIGA_SHOW_PAGE,
+		clip[0],
+		clip[1],
+		clip[2],
+		clip[3]
+	);
+	plat_selectPage(STREET_AMIGA_SHOW_PAGE);
+
+	if (pFrame) {
+		plat_drawImagePart(
+			girl,
+			pFrame[0],
+			pFrame[1],
+			pFrame[2],
+			pFrame[3],
+			clip[0] + pFrame[4],
+			clip[1] + clip[3] - pFrame[3],
+			clip
+		);
+	}
+
+	plat_drawImagePart(
+		fender,
+		STREET_AMIGA_FENDER_FROM,
+		0,
+		clip[2],
+		clip[3],
+		clip[0],
+		clip[1] + STREET_AMIGA_FENDER_ROW,
+		clip
+	);
+	plat_selectPage(0);
+	plat_imageDestroy(girl);
+	plat_imageDestroy(fender);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Move the kiss (picture 299) closer and take it away.
+ *
+ * \details	Part of PC_1000_a544 (Amiga 43:132e). Each step redraws the
+ *			rectangle around the last step and its own. As on the PC the
+ *			lower edge uses the last width, not the last height.
+ *
+ ******************************************************************************/
+static void street__amigaWinEnd(void) {
+	int				 lastLeft = STREET_AMIGA_WIN_START;
+	int				 lastTop = STREET_AMIGA_WIN_START;
+	int				 lastWidth = -STREET_AMIGA_WIN_START;
+	int				 left = 0;
+	int				 top = 0;
+	int				 right = 0;
+	int				 bottom = 0;
+	plat_ImageHandle kiss =
+		screen_amigaMasked(lib_indexFromAmigaId(STREET_AMIGA_KISS));
+	const uint8_t * pStep = amiga_data(
+		STREET_AMIGA_HUNK,
+		STREET_AMIGA_WIN_STEPS,
+		6 * STREET_AMIGA_WIN_STEP_MAX
+	);
+
+	for (int step = 0; pStep && step < STREET_AMIGA_WIN_STEP_MAX; step++) {
+		left = pStep[4] < lastLeft ? pStep[4] : lastLeft;
+		top = pStep[5] < lastTop ? pStep[5] : lastTop;
+		right = pStep[4] + pStep[2];
+		bottom = pStep[5] + pStep[3];
+
+		if (right < lastLeft + lastWidth) {
+			right = lastLeft + lastWidth;
+		}
+
+		if (bottom < lastTop + lastWidth) {
+			bottom = lastTop + lastWidth;
+		}
+
+		plat_copyRect(
+			STREET_AMIGA_BACK_PAGE,
+			STREET_AMIGA_STEP_PAGE,
+			left,
+			top,
+			right - left,
+			bottom - top
+		);
+		plat_selectPage(STREET_AMIGA_STEP_PAGE);
+		plat_drawImagePart(
+			kiss,
+			pStep[0],
+			pStep[1],
+			pStep[2],
+			pStep[3],
+			pStep[4],
+			pStep[5],
+			NULL
+		);
+		plat_selectPage(0);
+		screen_amigaWaitRetraces(4);
+		plat_copyRect(
+			STREET_AMIGA_STEP_PAGE, 0, left, top, right - left, bottom - top
+		);
+		lastLeft = pStep[4];
+		lastTop = pStep[5];
+		lastWidth = pStep[2];
+		pStep += 6;
+	}
+
+	plat_imageDestroy(kiss);
+	screen_amigaWaitKey(80);
+	screen_amigaWaitRetraces(1);
+	plat_copyRect(
+		STREET_AMIGA_BACK_PAGE, 0, left, top, right - left, bottom - top
+	);
+	screen_amigaWaitRetraces(1);
+	plat_copyRect(
+		STREET_AMIGA_SHOW_PAGE,
+		0,
+		STREET_AMIGA_WIN_X,
+		STREET_AMIGA_WIN_Y,
+		STREET_AMIGA_WIN_W,
+		STREET_AMIGA_WIN_H
+	);
 }
 
 /** ****************************************************************************
@@ -403,11 +798,12 @@ void street_amigaVisit(void) {
  *
  * \brief	Draw the empty street and keep what moving things cover.
  *
- * \details	Port of FUN_002c17d4 (Amiga 43:17d4) for 57:451c = 2:
+ * \details	Port of FUN_002c17d4 (Amiga 43:17d4):
  *			picture 306, the man's first frame over the wall kept in
  *			57:99e6, the waitress' place 57:6af4 (36:04e6) and the floor
  *			57:3d20 (45:05c0). AmigaSetScreen(0x40) fades in palette 0
- *			with the status line.
+ *			with the status line. In jail (57:451c = 6) the bars stand
+ *			before all of it.
  *
  ******************************************************************************/
 static void street__amigaDraw(void) {
@@ -423,6 +819,15 @@ static void street__amigaDraw(void) {
 		STREET_AMIGA_MAN_H
 	);
 	street__amigaFigureFrame(0);
+
+	if (globals_place == STREET_AMIGA_JAIL) {
+		plat_ImageHandle bars =
+			screen_amigaMasked(lib_indexFromAmigaId(STREET_AMIGA_BARS));
+
+		plat_drawImage(bars, 0, 0);
+		plat_imageDestroy(bars);
+	}
+
 	plat_copyRect(
 		0,
 		STREET_AMIGA_STAND_PAGE,
@@ -453,7 +858,7 @@ static void street__amigaDraw(void) {
  *
  * \details	Port of PC_1000_a35c (Amiga 43:110c). Pictures 316 and 375
  *			hold ten frames each: five of 60 rows, then five of 64.
- *			All stand on row 125.
+ *			All stand on row 125. In jail the bars come back over them.
  *
  ******************************************************************************/
 static void street__amigaFigureFrame(
@@ -485,6 +890,23 @@ static void street__amigaFigureFrame(
 		NULL
 	);
 	plat_imageDestroy(man);
+
+	if (globals_place == STREET_AMIGA_JAIL) {
+		plat_ImageHandle bars =
+			screen_amigaMasked(lib_indexFromAmigaId(STREET_AMIGA_BARS));
+
+		plat_drawImagePart(
+			bars,
+			STREET_AMIGA_MAN_X,
+			STREET_AMIGA_MAN_Y,
+			STREET_AMIGA_MAN_W,
+			STREET_AMIGA_MAN_H,
+			STREET_AMIGA_MAN_X,
+			STREET_AMIGA_MAN_Y,
+			NULL
+		);
+		plat_imageDestroy(bars);
+	}
 }
 
 /** ****************************************************************************
@@ -628,7 +1050,8 @@ static void street__amigaScene(
  *			driver, 57:4144 and the car without its final dot; it loses
  *			words until it fits. The waitress may come or go before the
  *			car stops and after every move. A car that drives by counts
- *			as gone.
+ *			as gone. In jail she is 10 percent more likely to come, and
+ *			the car passes behind the bars.
  *
  ******************************************************************************/
 static void street__amigaCar(
@@ -660,10 +1083,12 @@ static void street__amigaCar(
 	text[length] = 0;
 
 	bool here = mode == STREET_AMIGA_OUT;
+	bool jail = globals_place == STREET_AMIGA_JAIL;
+	int	 more = jail ? 10 : 0;
 
 	exe_writeU16(STREET_HERE, here ? 1 : 0);
 	if (mode == STREET_AMIGA_IN &&
-		!street__amigaWaitress(false, here, (int16_t)(called + 5), 10)) {
+		!street__amigaWaitress(false, here, (int16_t)(called + more + 5), 10)) {
 		(void)street__amigaWaitress(true, here, 0x14, 0);
 	}
 
@@ -676,6 +1101,11 @@ static void street__amigaCar(
 	screen_amigaShowStatus(text);
 
 	street__amigaScene(&opponent, &scene);
+
+	if (jail) {
+		street__amigaJailFront(&scene);
+	}
+
 	if (mode == STREET_AMIGA_IN) {
 		cars_amigaSceneIn(&scene);
 	} else if (mode == STREET_AMIGA_OUT) {
@@ -683,6 +1113,8 @@ static void street__amigaCar(
 	} else {
 		cars_amigaScenePass(&scene);
 	}
+
+	plat_imageDestroy(scene.front);
 	video_amigaSetPointer(2);
 
 	here = mode == STREET_AMIGA_IN;
@@ -694,7 +1126,7 @@ static void street__amigaCar(
 
 	called = (int16_t)(exe_readS16(STREET_CALLED) * 0x4b);
 	if (!street__amigaWaitress(
-			false, here, (int16_t)(called + 0xd), here ? 0 : 8
+			false, here, (int16_t)(called + more + 0xd), here ? 0 : 8
 		)) {
 		(void)street__amigaWaitress(true, here, 0x28, 0);
 	}
@@ -928,10 +1360,11 @@ static void street__amigaWalk(
  * \return	Overlay for the strip.
  *
  * \details	Mask part of PC_1f38_99d9 (Amiga 36:01a0): picture 335,
- *			the man's outline (316 from row 3) and 17 rows of the car's
- *			outline. The original puts the car buffer's first row at the
- *			strip's row 24, one row higher than the car stands. The port
- *			finds the car by drawing it over two colors.
+ *			the man's outline (316 from row 3), in jail the bars (369),
+ *			and 17 rows of the car's outline. The original puts the car
+ *			buffer's first row at the strip's row 24, one row higher than
+ *			the car stands. The port finds the car by drawing it over two
+ *			colors.
  *
  ******************************************************************************/
 static plat_ImageHandle street__amigaCover(
@@ -953,10 +1386,13 @@ static plat_ImageHandle street__amigaCover(
 		return 0;
 	}
 
-	const int			 pictures[2] = { STREET_AMIGA_COVER, STREET_AMIGA_MAN };
+	const int pictures[3] = {
+		STREET_AMIGA_COVER, STREET_AMIGA_MAN, STREET_AMIGA_BARS
+	};
+	const int			 items = globals_place == STREET_AMIGA_JAIL ? 3 : 2;
 	const lib_Resource * pPicture;
 
-	for (int item = 0; item < 2; item++) {
+	for (int item = 0; item < items; item++) {
 		int index = lib_indexFromAmigaId(pictures[item]);
 
 		pPicture = lib_get(index);
@@ -966,9 +1402,14 @@ static plat_ImageHandle street__amigaCover(
 
 		uint8_t * pPixels =
 			malloc((size_t)pPicture->width * pPicture->height);
-		int width = item ? STREET_AMIGA_MAN_W : STREET_AMIGA_LANE_W;
-		int left = item ? STREET_AMIGA_MAN_X : 0;
-		int skip = item ? 3 : 0;
+		bool man = item == 1;
+		int	 width = man ? STREET_AMIGA_MAN_W : STREET_AMIGA_LANE_W;
+		int	 left = man ? STREET_AMIGA_MAN_X : 0;
+		int	 skip = man ? 3 : 0;
+
+		if (item == 2) {
+			skip = STREET_AMIGA_LANE_Y;
+		}
 
 		if (width > pPicture->width) {
 			width = pPicture->width;
