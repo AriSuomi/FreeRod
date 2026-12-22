@@ -106,7 +106,8 @@
  */
 #define STREET_AMIGA_JAIL	   6  /**< 57:451c: the street from the jail. */
 #define STREET_AMIGA_JAIL_ROAD 22 /**< Screen: "Wanna quit ?". */
-#define STREET_AMIGA_JAIL_GAP  8  /**< 57:6970: rows below the bars. */
+#define STREET_AMIGA_GAP	   7  /**< 57:6970: car rows not drawn. */
+#define STREET_AMIGA_JAIL_GAP  8  /**< The same behind the bars. */
 #define STREET_AMIGA_JAIL_WALL 16 /**< Columns of the wall at the right. */
 #define STREET_AMIGA_JAIL_MAN  6  /**< Percent: the man moves. */
 
@@ -388,9 +389,9 @@ static void street__amigaJail(void) {
  *
  * \details	DrawCar parameter 6 (0x170): FUN_000405f4 (Amiga 3:05f4)
  *			clears the car where the picture is set. The image holds the
- *			floor there, as station__amigaFront's. Its last 8 rows of
- *			the car stay before the wall. DrawCar lets the car leave 16
- *			columns early when 57:451c is 6.
+ *			floor there, as station__amigaFront's. The 8 rows below it
+ *			belong to the wall and the mover leaves them alone. DrawCar
+ *			lets the car leave 16 columns early when 57:451c is 6.
  *
  ******************************************************************************/
 static void street__amigaJailFront(
@@ -475,6 +476,7 @@ static void street__amigaWin(void) {
 	street__amigaScene(&opponent, &scene);
 	opponent.driver = STREET_AMIGA_EMPTY;
 	scene.bottom = STREET_AMIGA_WIN_BOTTOM;
+	scene.gap = 0;
 	cars_amigaSceneIn(&scene);
 	plat_copyRect(0, STREET_AMIGA_BACK_PAGE, 0, 0, PLAT_WIDTH, PLAT_HEIGHT);
 	screen_amigaWaitKey(10);
@@ -976,7 +978,7 @@ static void street__amigaSpots(
 		const uint8_t * pBoxes =
 			exe_data((uint16_t)(STATE_MODEL_HOTSPOTS + model * 20));
 		int carLeft = exe_readS16(STATE_CAR_LEFT);
-		int carTop = exe_readS16(STATE_CAR_TOP) - 1;
+		int carTop = exe_readS16(STATE_CAR_TOP);
 		int left = pBoxes[4] + carLeft;
 		int right = left + pBoxes[6] - 1;
 		int top = pBoxes[5] + carTop;
@@ -1035,6 +1037,7 @@ static void street__amigaScene(
 		exe_readS16(STREET_INDEX), &pOpponent->driver
 	);
 	pScene->bottom = STREET_CAR_BOTTOM;
+	pScene->gap = STREET_AMIGA_GAP;
 	pScene->floorPage = STREET_AMIGA_FLOOR_PAGE;
 	pScene->pauses = true;
 	pScene->pOpponent = pOpponent;
@@ -1362,8 +1365,8 @@ static void street__amigaWalk(
  * \details	Mask part of PC_1f38_99d9 (Amiga 36:01a0): picture 335,
  *			the man's outline (316 from row 3), in jail the bars (369),
  *			and 17 rows of the car's outline. The original puts the car
- *			buffer's first row at the strip's row 24, one row higher than
- *			the car stands. The port finds the car by drawing it over two
+ *			buffer's first row at the strip's row 24, where the car
+ *			stands. The port finds the car by drawing it over two
  *			colors.
  *
  ******************************************************************************/
@@ -1462,7 +1465,7 @@ static plat_ImageHandle street__amigaCover(
 			plat_readPixels(
 				STREET_AMIGA_MASK_PAGE,
 				0,
-				top + 1,
+				top,
 				STREET_AMIGA_LANE_W,
 				STREET_AMIGA_CAR_ROWS,
 				color ? pLane : pCar

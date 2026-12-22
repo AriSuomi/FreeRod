@@ -105,11 +105,11 @@ typedef struct cars_amiga_opponent_tag {
  * Where the Amiga DrawCar (33:0778) moves a car outside the garage.
  */
 typedef struct cars_amiga_scene_tag {
-	int				 bottom;	/**< First row below the car. */
+	int				 bottom;	/**< DrawCar parameter 5: car's last row + 2. */
 	int				 floorPage; /**< Page with the floor behind it. */
 	plat_ImageHandle front;		/**< Floor seen through the mask, or 0. */
 	int				 frontRows; /**< Rows of the front image. */
-	int				 gap;		/**< Car rows below the front (57:6970). */
+	int				 gap;		/**< Rows above bottom never drawn (57:6970). */
 	int				 margin;	/**< Columns it leaves the screen early. */
 	bool			 pauses;	/**< Keep the dos.library Delays. */
 

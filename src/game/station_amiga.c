@@ -47,7 +47,7 @@
 #define STATION_AMIGA_SCREEN 23	 /**< Screen 0x17. */
 #define STATION_AMIGA_WAIT	 3	 /**< WaitEvent units per poll. */
 #define STATION_AMIGA_BOTTOM 182 /**< DrawCar bottom row (0xb6). */
-#define STATION_AMIGA_GAP	 6	 /**< 57:6970: rows below the front. */
+#define STATION_AMIGA_GAP	 6	 /**< 57:6970: car rows not drawn. */
 #define STATION_AMIGA_FLOOR	 79	 /**< FUN_002e05c0: rows above bottom. */
 #define STATION_AMIGA_ROWS	 81	 /**< FUN_002e05c0: rows it saves. */
 #define STATION_AMIGA_PLACES 6	 /**< Bytes a model at 57:5ae4. */
@@ -62,7 +62,7 @@
 #define STATION_AMIGA_FRONT	 342 /**< 0x156: mask of the foreground. */
 #define STATION_AMIGA_HUNG	 307 /**< 0x133: pump with the nozzle. */
 #define STATION_AMIGA_NOZZLE 308 /**< 0x134: nozzle in the filler. */
-#define STATION_AMIGA_CAP	 309 /**< 0x135: closed filler cap. */
+#define STATION_AMIGA_CAP	 309 /**< 0x135: open filler. */
 #define STATION_AMIGA_BUCKET 310 /**< 0x136: bucket without the rag. */
 
 /*
@@ -350,7 +350,11 @@ void station_amigaVisit(void) {
 		STATION_AMIGA_CAP_W,
 		STATION_AMIGA_CAP_H
 	);
-	station__amigaPump(false, STATION_AMIGA_PUMP_W);
+
+	/*
+	 * 57:1544 is clear while the original puts both pumps into its work
+	 * picture, so the screen keeps the rows the mover left there.
+	 */
 	plat_copyRect(
 		0,
 		STATION_AMIGA_FREE_PAGE,
@@ -359,7 +363,9 @@ void station_amigaVisit(void) {
 		STATION_AMIGA_CAP_W,
 		STATION_AMIGA_CAP_H
 	);
-	station__amigaPump(true, STATION_AMIGA_PUMP_W);
+	plat_selectPage(STATION_AMIGA_FREE_PAGE);
+	station__amigaPump(false, STATION_AMIGA_PUMP_W);
+	plat_selectPage(0);
 	visit.pumpWidth = visit.fillerX - STATION_AMIGA_PUMP_X;
 	if (STATION_AMIGA_PUMP_W < visit.pumpWidth) {
 		visit.pumpWidth = STATION_AMIGA_PUMP_W;
@@ -551,7 +557,7 @@ static void station__amigaPlaces(
 	const uint8_t * pBytes =
 		exe_data((uint16_t)(STATE_MODEL_POS + model * STATION_AMIGA_PLACES));
 	int left = exe_readS16(STATE_CAR_LEFT);
-	int top = exe_readS16(STATE_CAR_TOP) - 1;
+	int top = exe_readS16(STATE_CAR_TOP);
 
 	pVisit->fillerX = pBytes[0] + left;
 	pVisit->fillerY = pBytes[1] + top;
@@ -729,7 +735,7 @@ static void station__amigaSpotsRag(
 
 /** ****************************************************************************
  *
- * \brief	Draw the cap box with the closed cap or the nozzle.
+ * \brief	Draw the cap box with the open filler or the nozzle.
  *
  * \param	pVisit			Visit.
  * \param	picture			STATION_AMIGA_CAP or STATION_AMIGA_NOZZLE.
@@ -832,7 +838,7 @@ static void station__amigaPump(
 	if (bottom > top) {
 		const int piece[4] = { STATION_AMIGA_PUMP_X, top, width, bottom - top };
 
-		cars_amigaDrawParked(STATION_AMIGA_BOTTOM, piece);
+		cars_amigaDrawParked(STATION_AMIGA_BOTTOM - 1, piece);
 	}
 
 	int index = lib_indexFromAmigaId(
@@ -933,7 +939,7 @@ static void station__amigaStands(
 			NULL
 		);
 		if (rows > 0) {
-			cars_amigaDrawParked(STATION_AMIGA_BOTTOM, piece);
+			cars_amigaDrawParked(STATION_AMIGA_BOTTOM - 1, piece);
 		}
 		screen_amigaWaitRetraces(10);
 	}

@@ -649,7 +649,8 @@ static void cars__amigaDriver(
  *
  * \details	Start of DrawCar (Amiga 33:0778). An opponent's car has the
  *			model's own tires, body changes from its flags (parameter
- *			4) and a driver.
+ *			4) and a driver. The body's first row is 57:1562, bottom -
+ *			height - 1, so its last one is bottom - 2.
  *
  ******************************************************************************/
 static bool cars__amigaSceneCar(
@@ -660,7 +661,7 @@ static bool cars__amigaSceneCar(
 	cars_Parts				   parts;
 
 	if (!pOther) {
-		return cars__amigaPrepare(pCar, -1, pScene->bottom);
+		return cars__amigaPrepare(pCar, -1, pScene->bottom - 1);
 	}
 
 	cars_amigaReadParts(pOther->model, &parts);
@@ -678,7 +679,7 @@ static bool cars__amigaSceneCar(
 	bool blower = (pOther->flags & CARS_FLAG_BLOWER) != 0 &&
 		pOther->model != CARS_AMIGA_LAST_MODEL;
 
-	if (!cars__amigaCompose(pCar, &parts, blower, true, pScene->bottom)) {
+	if (!cars__amigaCompose(pCar, &parts, blower, true, pScene->bottom - 1)) {
 		return false;
 	}
 	cars__amigaDriver(
@@ -1305,7 +1306,11 @@ void cars_amigaDriveOut(void) {
  * \param	speed			Pixels per step for the wheels (003b0026).
  *
  * \details	Port of FUN_00010748 and FUN_00010bd6 (Amiga 0:0748,
- *			0:0bd6). The floor comes back inside the window only. With
+ *			0:0bd6). The floor comes back inside the window only. The
+ *			blit starts at the body's first row and has height + 1 -
+ *			57:6970 rows (57:6850, the BLTSIZE of FUN_00010ae2), so
+ *			the last rows of the wheels and the shadow stay in the car
+ *			buffer when something stands before them. With
  *			a foreground (DrawCar parameter 6), FUN_00010bd6 clears
  *			the car's mask under picture 342 (loaded by FUN_000405f4,
  *			Amiga 3:05f4) in a band of at most 64 rows (57:6890) that
@@ -1323,20 +1328,20 @@ static void cars__amigaSceneStep(
 ) {
 	const int sets[] = { 2, 2 };
 	int		  bottom = pScene->bottom;
-	int		  top = bottom - pCar->height;
+	int		  top = bottom - 1 - pCar->height;
 	int		  clip[4] = { windowLeft, top, windowRight - windowLeft, 0 };
 	int		  from = windowLeft < 0 ? 0 : windowLeft;
 	int		  to = windowRight > PLAT_WIDTH ? PLAT_WIDTH : windowRight;
 
-	clip[3] = pCar->height;
+	clip[3] = pCar->height + 1 - pScene->gap;
 	cars__amigaTurnWheels(speed, false, &cars__amigaShown);
 	pCar->left = origin + 2;
 	if (to > from) {
 		plat_copyRect(pScene->floorPage, 0, from, top, to - from, clip[3]);
 	}
-	cars__amigaLayers(pCar, bottom, 0, sets, cars__amigaShown, clip);
+	cars__amigaLayers(pCar, bottom - 1, 0, sets, cars__amigaShown, clip);
 
-	int band = pCar->height + 1 - pScene->gap;
+	int band = clip[3];
 
 	if (band > CARS_AMIGA_FRONT_ROWS) {
 		band = CARS_AMIGA_FRONT_ROWS;
@@ -1602,7 +1607,7 @@ void cars_amigaSceneDraw(
 
 	if (cars__amigaSceneCar(&car, pScene)) {
 		cars__amigaLayers(
-			&car, pScene->bottom, 0, sets, cars__amigaShown, NULL
+			&car, pScene->bottom - 1, 0, sets, cars__amigaShown, NULL
 		);
 		cars__amigaFree(&car);
 	}
