@@ -76,10 +76,12 @@
  * 			--accept-bets		the opponent on the street takes every
  * 								bet (for automated runs)
  * 			--sound-test		play test tones and noise on the speaker
- * 								(about 2.5 seconds) and exit
+ * 								(about 2.5 seconds) and exit; with
+ * 								--amiga play every sample
  * 			--sound-wav FILE	record the sound as a WAV file
  * 			--sound-log FILE	write every change of the speaker (time,
- * 								divisor or port bits) to a text file
+ * 								divisor or port bits) or of the
+ * 								Amiga's channels to a text file
  * 			--ds-coverage FILE	write which bytes of the data segment
  * 								the game read before storing them (for
  * 								the Amiga mode; PC mode only)
@@ -125,6 +127,7 @@
 #include "game/globals.h"
 #include "game/input.h"
 #include "game/lib.h"
+#include "game/music.h"
 #include "game/opening.h"
 #include "game/question.h"
 #include "game/random.h"
@@ -221,6 +224,16 @@ typedef struct main__joystick_move_tag {
 } main__JoystickMove;
 
 /**
+ * A sample for the Amiga's sound test.
+ */
+typedef struct main__sample_tag {
+	uint32_t offset; /**< First sample in the sample memory. */
+	uint16_t length; /**< Number of samples. */
+	uint16_t period; /**< Color clocks per sample. */
+	uint16_t cycles; /**< Times to play, 0 for ever. */
+} main__Sample;
+
+/**
  * A test write into the data segment (--poke-at).
  */
 typedef struct main__poke_tag {
@@ -245,6 +258,16 @@ static long main__testNumber(
 );
 
 static void main__soundTest(void);
+
+static void main__amigaSoundTest(
+	uint32_t clockHz
+);
+
+static void main__amigaTestSample(
+	const main__Sample * pSample,
+	int					 channel,
+	uint32_t			 clockHz
+);
 
 static void main__timingTest(
 	int16_t rate
@@ -462,6 +485,9 @@ int main(
 	}
 	dos_setQuitHandler(main__exitGame);
 
+	/* Before the recordings: they depend on the kind of sound. */
+	bool amigaSound = options.amiga && music_amigaLoad(options.pal);
+
 	if (options.pSoundWav && !plat_soundRecord(options.pSoundWav)) {
 		plat_shutdown();
 		return 1;
@@ -473,9 +499,17 @@ int main(
 	}
 
 	if (options.soundTest) {
-		main__soundTest();
+		if (amigaSound) {
+			main__amigaSoundTest(
+				options.pal ? PLAT_CHANNEL_PAL_HZ : PLAT_CHANNEL_NTSC_HZ
+			);
+		} else if (!options.amiga) {
+			main__soundTest();
+		}
+
 		plat_shutdown();
-		return 0;
+		music_amigaUnload();
+		return options.amiga && !amigaSound ? 1 : 0;
 	}
 
 	screen_initSurfaces();
@@ -658,6 +692,7 @@ int main(
 	lib_close();
 	exe_unload();
 	amiga_unload();
+	music_amigaUnload();
 
 	return exitCode;
 }
@@ -681,6 +716,7 @@ static void main__exitGame(void) {
 	lib_close();
 	exe_unload();
 	amiga_unload();
+	music_amigaUnload();
 	exit(MAIN_EXIT_CODE);
 }
 
@@ -1166,6 +1202,100 @@ static void main__soundTest(void) {
 	for (int wait = 0; wait < 200; wait++) {
 		dos_service();
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Play every sample of the Amiga game (--amiga --sound-test).
+ *
+ * \param	clockHz			Color clocks a second.
+ *
+ * \details	Not in the original. The eight samples of the effects (hunk
+ * 			16) at one of their pitches, then the instruments of the
+ * 			music, one after the other on channels 0, 1, 2, 3, 0...
+ *
+ ******************************************************************************/
+static void main__amigaSoundTest(
+	uint32_t clockHz
+) {
+	static const main__Sample effects[] = {
+		{ 0x01d8, 0x0200, 550, 0 }, /* Engine, pump, rolling tires. */
+		{ 0x0408, 0x1b00, 320, 1 }, /* Starter. */
+		{ 0x1d08, 0x1000, 220, 1 }, /* Squealing tires. */
+		{ 0x3108, 0x0780, 250, 1 }, /* Hits of the opening. */
+		{ 0x3888, 0x254c, 280, 1 }, /* Crash. */
+		{ 0x5dc8, 0x0320, 280, 1 }, /* Warble. */
+		{ 0x60f4, 0x0c80, 550, 0 }, /* Bolts, jack, sliding parts. */
+		{ 0x6d74, 0x2600, 150, 0 }, /* Siren. */
+	};
+
+	int channel = 0;
+
+	for (size_t effect = 0; effect < sizeof effects / sizeof effects[0];
+		 effect++) {
+		main__amigaTestSample(&effects[effect], channel, clockHz);
+		channel = (channel + 1) % PLAT_CHANNELS;
+	}
+
+	const music_AmigaInstrument * pInstrument = music_amigaInstrument(0);
+
+	for (int index = 1; pInstrument; index++) {
+		main__Sample sample = {
+			pInstrument->offset,
+			pInstrument->length,
+			220,
+			pInstrument->cycles,
+		};
+
+		main__amigaTestSample(&sample, channel, clockHz);
+		channel = (channel + 1) % PLAT_CHANNELS;
+		pInstrument = music_amigaInstrument(index);
+	}
+
+	/* Let the sound device play what is still buffered. */
+	for (int wait = 0; wait < 200; wait++) {
+		dos_service();
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Play one sample and a short silence.
+ *
+ * \param	pSample			The sample. One without end plays for half a
+ * 							second, then as long a fourth higher at half the
+ * 							volume.
+ * \param	channel			Channel to play it on.
+ * \param	clockHz			Color clocks a second.
+ *
+ ******************************************************************************/
+static void main__amigaTestSample(
+	const main__Sample * pSample,
+	int					 channel,
+	uint32_t			 clockHz
+) {
+	plat_channelStart(
+		channel,
+		pSample->offset,
+		pSample->length,
+		pSample->period,
+		64,
+		pSample->cycles
+	);
+
+	if (pSample->cycles == 0) {
+		dos_speakerDelay(DOS_PIT_HZ / 2);
+		plat_channelSet(channel, (uint16_t)(pSample->period * 3 / 4), 32);
+		dos_speakerDelay(DOS_PIT_HZ / 2);
+		plat_channelStop(channel);
+	} else {
+		uint64_t clocks = (uint64_t)pSample->length * pSample->period;
+
+		clocks *= pSample->cycles;
+		dos_speakerDelay((uint32_t)(clocks * DOS_PIT_HZ / clockHz));
+	}
+
+	dos_speakerDelay(DOS_PIT_HZ / 10);
 }
 
 /** ****************************************************************************

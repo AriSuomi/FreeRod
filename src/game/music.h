@@ -15,6 +15,7 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /*******************************************************************************
@@ -42,6 +43,16 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+/**
+ * An instrument of the Amiga's music (srl.ins).
+ */
+typedef struct music_amiga_instrument_tag {
+	uint16_t envelope; /**< How the volume changes during a note. */
+	uint16_t cycles;   /**< Times to play the sample, 0 for ever. */
+	uint16_t length;   /**< Number of samples. */
+	uint32_t offset;   /**< First sample in the sample memory. */
+} music_AmigaInstrument;
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -55,6 +66,16 @@
 ;-----------------------------------------------------------------------------*/
 
 void music_init(void);
+
+bool music_amigaLoad(
+	bool pal
+);
+
+void music_amigaUnload(void);
+
+const music_AmigaInstrument * music_amigaInstrument(
+	int index
+);
 
 void music_timerTick(void);
 

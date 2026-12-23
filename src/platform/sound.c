@@ -2,9 +2,10 @@
  *
  * \file	sound.c
  *
- * \brief	Platform sound: the PC speaker, played through SDL3 audio.
+ * \brief	Platform sound: the PC speaker and the Amiga's four sample
+ * 			channels, played through SDL3 audio.
  *
- * \details	The game had one sound device: the speaker, driven by channel 2
+ * \details	The PC game had one sound device: the speaker, driven by channel 2
  * 			of the timer chip (a square wave of 1193182 Hz / divisor) and
  * 			two bits of port 61h (bit 0: the channel's gate, bit 1: the
  * 			speaker enable, which also moves the speaker by hand while the
@@ -25,8 +26,16 @@
  * 			without its constant part and slightly muffled, like the small
  * 			speaker. No game code runs in that thread.
  *
+ * 			The Amiga game plays samples instead. plat_channelsOpen
+ * 			switches to them for the rest of the run: four channels like
+ * 			those of the Amiga's sound chip (Paula), changed by the
+ * 			plat_channel* calls through the same queue and clock. Each
+ * 			channel holds a sample for "period" steps of the Amiga's color
+ * 			clock. Channels 0 and 3 are heard left, 1 and 2 right.
+ *
  * 			Another platform (STM32) can implement the same calls by
- * 			programming a PWM timer directly and ignoring the queue.
+ * 			programming a PWM timer directly and ignoring the queue; the
+ * 			channels need a mixer like plat__channelsFrame.
  *
  ******************************************************************************/
 
@@ -58,9 +67,29 @@
 
 #define SOUND_KIND_DIVISOR 0 /**< Change of the channel's divisor. */
 #define SOUND_KIND_SPEAKER 1 /**< Change of the port 61h bits. */
+#define SOUND_KIND_START   2 /**< An Amiga channel starts a sample. */
+#define SOUND_KIND_SET	   3 /**< New period and volume of a channel. */
+#define SOUND_KIND_VOLUME  4 /**< New volume of a channel. */
+#define SOUND_KIND_STOP	   5 /**< An Amiga channel stops. */
 
 #define SOUND_BIT_GATE	   1 /**< Port 61h bit 0: the counter runs. */
 #define SOUND_BIT_ENABLE   2 /**< Port 61h bit 1: output reaches the speaker. */
+
+#define SOUND_SIDES		   2	 /**< Left and right. */
+#define SOUND_MAX_VOLUME   64	 /**< Loudest volume of a channel. */
+#define SOUND_MAX_PERIOD   65536 /**< What the period 0 means. */
+
+/**
+ * Loudness of the channels: two channels of a side at full volume just fill
+ * 16 bits.
+ */
+#define SOUND_CHANNEL_GAIN 2
+
+/**
+ * The high-pass of the channels takes 1/1467 of the level away per sample
+ * (about 5 Hz).
+ */
+#define SOUND_CHANNEL_HIGH 1467
 
 /**
  * How far behind the sound clock the renderer is kept at least, in steps
@@ -81,13 +110,41 @@
 ;-----------------------------------------------------------------------------*/
 
 /**
- * A change of the speaker's state.
+ * A change of the speaker or of an Amiga channel.
  */
 typedef struct plat__sound_event_tag {
-	uint64_t time;	/**< When, in steps of the renderer's clock. */
-	uint8_t	 kind;	/**< SOUND_KIND_*. */
-	uint16_t value; /**< The divisor, or the SOUND_BIT_* bits. */
+	uint64_t time;	  /**< When, in steps of the renderer's clock. */
+	uint8_t	 kind;	  /**< SOUND_KIND_*. */
+	uint8_t	 channel; /**< Amiga channel, 0..3. */
+	uint16_t value;	  /**< The divisor, or the SOUND_BIT_* bits. */
+	uint32_t offset;  /**< First sample. */
+	uint32_t length;  /**< Number of samples. */
+	uint16_t period;  /**< Color clocks per sample. */
+	int16_t	 volume;  /**< 0..64 as asked for. */
+	uint16_t cycles;  /**< Times to play, 0 for ever. */
 } plat__SoundEvent;
+
+/**
+ * An Amiga channel as the renderer sees it.
+ */
+typedef struct plat__channel_tag {
+	bool	 active;   /**< A sample is playing. */
+	uint32_t offset;   /**< First sample. */
+	uint32_t length;   /**< Number of samples. */
+	uint32_t position; /**< Sample being heard, from offset. */
+	uint32_t period;   /**< Color clocks per sample from the next one on. */
+	uint32_t counter;  /**< Color clocks left of the current sample. */
+	int32_t	 volume;   /**< 0..64. */
+	uint16_t cycles;   /**< Rounds left, 0 for ever. */
+} plat__Channel;
+
+/**
+ * The high-pass of one side.
+ */
+typedef struct plat__sound_side_tag {
+	int32_t lastInput; /**< Last raw level. */
+	int32_t highPass;  /**< Level without DC. */
+} plat__SoundSide;
 
 /*******************************************************************************
 ;
@@ -97,18 +154,53 @@ typedef struct plat__sound_event_tag {
 
 static uint64_t plat__soundNow(void);
 
+static uint64_t plat__soundColorClock(void);
+
 static void plat__soundPost(
 	uint8_t	 kind,
 	uint16_t value
+);
+
+static void plat__channelPost(
+	plat__SoundEvent * pEvent
+);
+
+static void plat__soundQueue(
+	const plat__SoundEvent * pEvent,
+	uint64_t				 now
 );
 
 static void plat__soundApply(
 	const plat__SoundEvent * pEvent
 );
 
+static void plat__channelApply(
+	const plat__SoundEvent * pEvent
+);
+
+static uint32_t plat__soundUntilEvent(
+	uint32_t steps
+);
+
+static uint32_t plat__soundNextSteps(void);
+
 static uint32_t plat__soundHalfPeriod(void);
 
 static int16_t plat__soundSample(void);
+
+static int32_t plat__channelRun(
+	plat__Channel * pChannel,
+	uint32_t		clocks
+);
+
+static int16_t plat__soundFilterSide(
+	plat__SoundSide * pSide,
+	int32_t			  input
+);
+
+static void plat__channelsFrame(
+	int16_t * pFrame
+);
 
 static void SDLCALL plat__soundCallback(
 	void *			  pUserData,
@@ -169,6 +261,22 @@ static bool		plat__soundOutput = true;	/**< Output of channel 2. */
 static int32_t	plat__soundLastInput;		/**< Filter: last raw level. */
 static int32_t	plat__soundHighPass;		/**< Filter: level without DC. */
 static int32_t	plat__soundLowPass;			/**< Filter: muffled level. */
+
+/**
+ * The Amiga's sample memory, or NULL while the PC speaker plays.
+ */
+static const int8_t * plat__pChannelSamples;
+
+static uint32_t		   plat__channelSize;			  /**< Bytes of samples. */
+static uint32_t		   plat__channelClock;			  /**< Clocks a second. */
+static uint64_t		   plat__channelTimeRest;		  /**< Part of a clock. */
+static plat__Channel   plat__channels[PLAT_CHANNELS]; /**< The channels. */
+static plat__SoundSide plat__soundSides[SOUND_SIDES]; /**< Filters. */
+
+/**
+ * Side each channel is heard on: 0 left, 1 right.
+ */
+static const uint8_t plat__channelSides[PLAT_CHANNELS] = { 0, 1, 1, 0 };
 
 static FILE *	plat__pSoundWav;	 /**< Recording, or NULL. */
 static uint32_t plat__soundWavBytes; /**< Sample bytes recorded. */
@@ -231,6 +339,7 @@ void plat_soundClose(void) {
 	}
 
 	plat__soundFinishWav();
+	plat__pChannelSamples = NULL;
 
 	if (plat__pSoundLog) {
 		fclose(plat__pSoundLog);
@@ -286,6 +395,153 @@ void plat_soundSetSpeaker(
 
 /** ****************************************************************************
  *
+ * \brief	Play Amiga sound from now on: four sample channels in stereo
+ * 			instead of the speaker.
+ *
+ * \param	pSamples		Sample memory, 8 bits signed. It is not copied and
+ * 							must stay until plat_shutdown.
+ * \param	size			Number of samples.
+ * \param	clockHz			The Amiga's color clock: PLAT_CHANNEL_NTSC_HZ or
+ * 							PLAT_CHANNEL_PAL_HZ.
+ *
+ * \details	Call before plat_soundRecord and plat_soundLog, whose files
+ * 			depend on it. Changes of the speaker are ignored afterwards.
+ * 			Before this call the plat_channel* calls do nothing.
+ *
+ ******************************************************************************/
+void plat_channelsOpen(
+	const int8_t * pSamples,
+	uint32_t	   size,
+	uint32_t	   clockHz
+) {
+	SDL_AudioSpec format = {
+		.format = SDL_AUDIO_S16,
+		.channels = SOUND_SIDES,
+		.freq = SOUND_SAMPLE_HZ,
+	};
+
+	if (plat__soundStream) {
+		SDL_LockAudioStream(plat__soundStream);
+
+		if (!SDL_SetAudioStreamFormat(plat__soundStream, &format, NULL)) {
+			SDL_LogWarn(LOG_APP, "no stereo sound: %s", SDL_GetError());
+			SDL_UnlockAudioStream(plat__soundStream);
+			SDL_DestroyAudioStream(plat__soundStream);
+			plat__soundStream = NULL;
+		}
+	}
+
+	plat__channelSize = size;
+	plat__channelClock = clockHz;
+	plat__pChannelSamples = pSamples;
+
+	if (plat__soundStream) {
+		SDL_UnlockAudioStream(plat__soundStream);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Start a sample on an Amiga channel, in place of what it plays.
+ *
+ * \param	channel			0..3; 0 and 3 are left, 1 and 2 right.
+ * \param	offset			First sample in the sample memory.
+ * \param	length			Number of samples. Paula plays words, so an odd
+ * 							last sample is left out.
+ * \param	period			Color clocks per sample, 0 means 65536.
+ * \param	volume			0..64; more is 64.
+ * \param	cycles			How often to play it, 0 for ever.
+ *
+ ******************************************************************************/
+void plat_channelStart(
+	int		 channel,
+	uint32_t offset,
+	uint32_t length,
+	uint16_t period,
+	int16_t	 volume,
+	uint16_t cycles
+) {
+	plat__SoundEvent event = {
+		.kind = SOUND_KIND_START,
+		.channel = (uint8_t)channel,
+		.offset = offset,
+		.length = length,
+		.period = period,
+		.volume = volume,
+		.cycles = cycles,
+	};
+
+	plat__channelPost(&event);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Change the pitch and the volume of an Amiga channel.
+ *
+ * \param	channel			0..3.
+ * \param	period			Color clocks per sample, from the next sample on.
+ * \param	volume			0..64, at once.
+ *
+ * \details	Does nothing on a channel that plays no sample, like the
+ * 			original's ADCMD_PERVOL.
+ *
+ ******************************************************************************/
+void plat_channelSet(
+	int		 channel,
+	uint16_t period,
+	int16_t	 volume
+) {
+	plat__SoundEvent event = {
+		.kind = SOUND_KIND_SET,
+		.channel = (uint8_t)channel,
+		.period = period,
+		.volume = volume,
+	};
+
+	plat__channelPost(&event);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Change only the volume of an Amiga channel.
+ *
+ * \param	channel			0..3.
+ * \param	volume			0..64, at once.
+ *
+ ******************************************************************************/
+void plat_channelSetVolume(
+	int		channel,
+	int16_t volume
+) {
+	plat__SoundEvent event = {
+		.kind = SOUND_KIND_VOLUME,
+		.channel = (uint8_t)channel,
+		.volume = volume,
+	};
+
+	plat__channelPost(&event);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Stop an Amiga channel.
+ *
+ * \param	channel			0..3.
+ *
+ ******************************************************************************/
+void plat_channelStop(
+	int channel
+) {
+	plat__SoundEvent event = {
+		.kind = SOUND_KIND_STOP,
+		.channel = (uint8_t)channel,
+	};
+
+	plat__channelPost(&event);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Move the sound clock ahead: the changes that follow happen
  * 			this much later.
  *
@@ -328,8 +584,8 @@ uint32_t plat_soundAhead(void) {
 
 /** ****************************************************************************
  *
- * \brief	Record the sound played from now on as a WAV file (mono, 16
- * 			bits, 48000 Hz), for tests.
+ * \brief	Record the sound played from now on as a WAV file (16 bits,
+ * 			48000 Hz, mono or in Amiga mode stereo), for tests.
  *
  * \param	pPath			File to write.
  *
@@ -370,7 +626,7 @@ bool plat_soundRecord(
 
 /** ****************************************************************************
  *
- * \brief	Write every change of the speaker from now on to a text file,
+ * \brief	Write every change of the sound from now on to a text file,
  * 			to compare the port's sound with the original as numbers.
  *
  * \param	pPath			File to write.
@@ -381,6 +637,12 @@ bool plat_soundRecord(
  * \details	One line per change: the sound clock in steps, a tab, "D" and
  * 			the divisor or "P" and the port 61h bits (1 gate, 2 enable).
  *
+ * 			With the Amiga's channels it is the list of
+ * 			tools/AmigaSound.java: a line of names, then the color clock,
+ * 			the caller (always "-"), the kind (S start, P period and
+ * 			volume, V volume, E end), the channel, offset and length (hex),
+ * 			period, volume and cycles.
+ *
  ******************************************************************************/
 bool plat_soundLog(
 	const char * pPath
@@ -390,6 +652,14 @@ bool plat_soundLog(
 	if (!plat__pSoundLog) {
 		SDL_LogError(LOG_APP, "cannot create %s", pPath);
 		return false;
+	}
+
+	if (plat__pChannelSamples) {
+		fprintf(
+			plat__pSoundLog,
+			"cck\tcaller\tkind\tchannel\toffset\tlength\tperiod\t"
+			"volume\tcycles\n"
+		);
 	}
 
 	return true;
@@ -414,16 +684,26 @@ static uint64_t plat__soundNow(void) {
 
 /** ****************************************************************************
  *
- * \brief	Stamp a change with the sound clock and queue it for the
- * 			renderer.
+ * \brief	The sound clock in the Amiga's color clocks, for the log.
  *
- * \param	kind			SOUND_KIND_*.
+ * \return	Color clocks since the platform started.
+ *
+ ******************************************************************************/
+static uint64_t plat__soundColorClock(void) {
+	uint64_t seconds = plat__soundClock / PLAT_SOUND_HZ;
+	uint64_t rest = plat__soundClock % PLAT_SOUND_HZ;
+
+	return seconds * plat__channelClock +
+		rest * plat__channelClock / PLAT_SOUND_HZ;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Stamp a change of the speaker with the sound clock, log and
+ * 			queue it.
+ *
+ * \param	kind			SOUND_KIND_DIVISOR or SOUND_KIND_SPEAKER.
  * \param	value			The divisor, or the SOUND_BIT_* bits.
- *
- * \details	The renderer's clock runs with the sound device, ahead of real
- * 			time by what is buffered. The offset between the two clocks
- * 			is corrected whenever a change made now would already be in
- * 			the rendered past, or would wait too long.
  *
  ******************************************************************************/
 static void plat__soundPost(
@@ -431,6 +711,11 @@ static void plat__soundPost(
 	uint16_t value
 ) {
 	uint64_t now = plat__soundNow();
+
+	if (plat__pChannelSamples) {
+		/* The Amiga has no such speaker. */
+		return;
+	}
 
 	if (plat__soundClock < now) {
 		plat__soundClock = now;
@@ -446,6 +731,79 @@ static void plat__soundPost(
 		);
 	}
 
+	plat__SoundEvent event = { .kind = kind, .value = value };
+
+	plat__soundQueue(&event, now);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Check a change of an Amiga channel, log and queue it.
+ *
+ * \param	pEvent			The change without its time.
+ *
+ * \details	The log has the values as they were given.
+ *
+ ******************************************************************************/
+static void plat__channelPost(
+	plat__SoundEvent * pEvent
+) {
+	static const char letters[] = "DPSPVE";
+
+	uint64_t now = plat__soundNow();
+
+	if (!plat__pChannelSamples || pEvent->channel >= PLAT_CHANNELS) {
+		return;
+	}
+
+	if (plat__soundClock < now) {
+		plat__soundClock = now;
+	}
+
+	if (plat__pSoundLog) {
+		fprintf(
+			plat__pSoundLog,
+			"%llu\t-\t%c\t%u\t%04x\t%04x\t%u\t%d\t%u\n",
+			(unsigned long long)plat__soundColorClock(),
+			letters[pEvent->kind],
+			(unsigned)pEvent->channel,
+			(unsigned)pEvent->offset,
+			(unsigned)pEvent->length,
+			(unsigned)pEvent->period,
+			(int)pEvent->volume,
+			(unsigned)pEvent->cycles
+		);
+	}
+
+	pEvent->length &= ~(uint32_t)1;
+
+	if (pEvent->kind == SOUND_KIND_START &&
+		(pEvent->length == 0 || pEvent->offset >= plat__channelSize ||
+		 pEvent->length > plat__channelSize - pEvent->offset)) {
+		/* Not in the sample memory: only stop what is playing. */
+		pEvent->kind = SOUND_KIND_STOP;
+	}
+
+	plat__soundQueue(pEvent, now);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Queue a change for the renderer at the sound clock's time.
+ *
+ * \param	pEvent			The change; its time is not used.
+ * \param	now				The time from plat__soundNow.
+ *
+ * \details	The renderer's clock runs with the sound device, ahead of real
+ * 			time by what is buffered. The offset between the two clocks
+ * 			is corrected whenever a change made now would already be in
+ * 			the rendered past, or would wait too long.
+ *
+ ******************************************************************************/
+static void plat__soundQueue(
+	const plat__SoundEvent * pEvent,
+	uint64_t				 now
+) {
 	if (!plat__soundStream) {
 		return;
 	}
@@ -480,9 +838,8 @@ static void plat__soundPost(
 
 	int head = (plat__soundTail + plat__soundCount) % SOUND_QUEUE_SIZE;
 
+	plat__soundEvents[head] = *pEvent;
 	plat__soundEvents[head].time = time;
-	plat__soundEvents[head].kind = kind;
-	plat__soundEvents[head].value = value;
 	plat__soundCount++;
 
 	SDL_UnlockAudioStream(plat__soundStream);
@@ -495,7 +852,8 @@ static void plat__soundPost(
 
 /** ****************************************************************************
  *
- * \brief	Make a queued change in the emulated timer chip and port.
+ * \brief	Make a queued change in the emulated timer chip and port, or
+ * 			in an Amiga channel.
  *
  * \param	pEvent			The change.
  *
@@ -508,6 +866,11 @@ static void plat__soundPost(
 static void plat__soundApply(
 	const plat__SoundEvent * pEvent
 ) {
+	if (pEvent->kind >= SOUND_KIND_START) {
+		plat__channelApply(pEvent);
+		return;
+	}
+
 	if (pEvent->kind == SOUND_KIND_DIVISOR) {
 		plat__soundDivisor = pEvent->value;
 
@@ -532,6 +895,95 @@ static void plat__soundApply(
 		plat__soundOutput = true;
 		plat__soundCounter = plat__soundHalfPeriod();
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Make a queued change in an Amiga channel.
+ *
+ * \param	pEvent			The change, SOUND_KIND_START or higher.
+ *
+ * \details	A new volume is heard at once, a new period from the next
+ * 			sample on.
+ *
+ ******************************************************************************/
+static void plat__channelApply(
+	const plat__SoundEvent * pEvent
+) {
+	plat__Channel * pChannel = &plat__channels[pEvent->channel];
+
+	if (pEvent->kind == SOUND_KIND_STOP) {
+		pChannel->active = false;
+		return;
+	}
+
+	if (pEvent->kind != SOUND_KIND_START && !pChannel->active) {
+		return;
+	}
+
+	pChannel->volume = SDL_clamp(pEvent->volume, 0, SOUND_MAX_VOLUME);
+
+	if (pEvent->kind == SOUND_KIND_VOLUME) {
+		return;
+	}
+
+	pChannel->period = pEvent->period ? pEvent->period : SOUND_MAX_PERIOD;
+
+	if (pEvent->kind == SOUND_KIND_START) {
+		pChannel->active = true;
+		pChannel->offset = pEvent->offset;
+		pChannel->length = pEvent->length;
+		pChannel->position = 0;
+		pChannel->counter = pChannel->period;
+		pChannel->cycles = pEvent->cycles;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Make the queued changes that are due.
+ *
+ * \param	steps			Steps wanted.
+ *
+ * \return	Steps that can be rendered before the next change, at most
+ * 			the steps wanted.
+ *
+ ******************************************************************************/
+static uint32_t plat__soundUntilEvent(
+	uint32_t steps
+) {
+	while (plat__soundCount > 0) {
+		const plat__SoundEvent * pEvent = &plat__soundEvents[plat__soundTail];
+
+		if (pEvent->time > plat__soundRendered) {
+			uint64_t until = pEvent->time - plat__soundRendered;
+
+			return until < steps ? (uint32_t)until : steps;
+		}
+
+		plat__soundApply(pEvent);
+		plat__soundTail = (plat__soundTail + 1) % SOUND_QUEUE_SIZE;
+		plat__soundCount--;
+	}
+
+	return steps;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Length of the next sample to render.
+ *
+ * \return	Steps, 24 or 25: the rest stays below SOUND_SAMPLE_HZ.
+ *
+ ******************************************************************************/
+static uint32_t plat__soundNextSteps(void) {
+	plat__soundStepRest += PLAT_SOUND_HZ;
+
+	uint32_t steps = plat__soundStepRest / SOUND_SAMPLE_HZ;
+
+	plat__soundStepRest %= SOUND_SAMPLE_HZ;
+
+	return steps;
 }
 
 /** ****************************************************************************
@@ -567,32 +1019,12 @@ static uint32_t plat__soundHalfPeriod(void) {
  *
  ******************************************************************************/
 static int16_t plat__soundSample(void) {
-	plat__soundStepRest += PLAT_SOUND_HZ;
-
-	uint32_t steps = plat__soundStepRest / SOUND_SAMPLE_HZ;
+	uint32_t steps = plat__soundNextSteps();
 	uint32_t remaining = steps;
 	uint32_t high = 0;
 
-	plat__soundStepRest %= SOUND_SAMPLE_HZ;
-
 	while (remaining > 0) {
-		uint32_t run = remaining;
-
-		while (plat__soundCount > 0 &&
-			   plat__soundEvents[plat__soundTail].time <= plat__soundRendered) {
-			plat__soundApply(&plat__soundEvents[plat__soundTail]);
-			plat__soundTail = (plat__soundTail + 1) % SOUND_QUEUE_SIZE;
-			plat__soundCount--;
-		}
-
-		if (plat__soundCount > 0) {
-			uint64_t until = plat__soundEvents[plat__soundTail].time -
-				plat__soundRendered;
-
-			if (until < run) {
-				run = (uint32_t)until;
-			}
-		}
+		uint32_t run = plat__soundUntilEvent(remaining);
 
 		if (plat__soundGate && plat__soundCounter < run) {
 			run = plat__soundCounter;
@@ -615,10 +1047,7 @@ static int16_t plat__soundSample(void) {
 		}
 	}
 
-	/*
-	 * Levels are kept times 256 for the filters. steps is 24 or 25: the
-	 * rest stays below SOUND_SAMPLE_HZ.
-	 */
+	/* Levels are kept times 256 for the filters. steps is 24 or 25. */
 	// NOLINTNEXTLINE(clang-analyzer-core.DivideZero)
 	int32_t input = (int32_t)(high * (SOUND_AMPLITUDE * 256) / steps);
 
@@ -631,6 +1060,126 @@ static int16_t plat__soundSample(void) {
 
 	/* The mean of two samples removes what is left near 24 kHz. */
 	return (int16_t)((plat__soundLowPass + lastLowPass) / 512);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Play an Amiga channel for some time.
+ *
+ * \param	pChannel		The channel.
+ * \param	clocks			Color clocks.
+ *
+ * \return	Its level (sample times volume), summed over the color clocks.
+ *
+ ******************************************************************************/
+static int32_t plat__channelRun(
+	plat__Channel * pChannel,
+	uint32_t		clocks
+) {
+	int32_t sum = 0;
+
+	while (clocks > 0 && pChannel->active) {
+		uint32_t run = SDL_min(clocks, pChannel->counter);
+		int32_t	 sample =
+			plat__pChannelSamples[pChannel->offset + pChannel->position];
+
+		sum += sample * pChannel->volume * (int32_t)run;
+		clocks -= run;
+		pChannel->counter -= run;
+
+		if (pChannel->counter > 0) {
+			continue;
+		}
+
+		pChannel->counter = pChannel->period;
+		pChannel->position++;
+
+		if (pChannel->position < pChannel->length) {
+			continue;
+		}
+
+		pChannel->position = 0;
+
+		if (pChannel->cycles == 1) {
+			pChannel->active = false;
+		} else if (pChannel->cycles > 1) {
+			pChannel->cycles--;
+		}
+	}
+
+	return sum;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Filter one side of the Amiga's sound.
+ *
+ * \param	pSide			State of the side's filters.
+ * \param	input			The raw level, times 256.
+ *
+ * \return	The sample.
+ *
+ * \details	Removes the constant part. There is no low-pass: the game turns
+ * 			the switched filter (the power LED) off at its start (23:00ee),
+ * 			and Copperline's output is flat to 10 kHz then. A real Amiga
+ * 			500 also has a fixed one at about 4.4 kHz, left out here.
+ *
+ ******************************************************************************/
+static int16_t plat__soundFilterSide(
+	plat__SoundSide * pSide,
+	int32_t			  input
+) {
+	pSide->highPass += input - pSide->lastInput -
+		pSide->highPass / SOUND_CHANNEL_HIGH;
+	pSide->lastInput = input;
+
+	return (int16_t)SDL_clamp(pSide->highPass / 256, -32768, 32767);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Render the next sample of both sides from the Amiga's channels.
+ *
+ * \param	pFrame			Where to store the left and the right sample.
+ *
+ * \details	Each output sample is the mean over the time it covers (about
+ * 			75 color clocks), so changes and sample steps between two
+ * 			output samples are heard at their exact times.
+ *
+ ******************************************************************************/
+static void plat__channelsFrame(
+	int16_t * pFrame
+) {
+	int32_t	 sums[SOUND_SIDES] = { 0 };
+	uint32_t remaining = plat__soundNextSteps();
+	uint32_t covered = 0;
+
+	while (remaining > 0) {
+		uint32_t run = plat__soundUntilEvent(remaining);
+
+		plat__channelTimeRest += (uint64_t)run * plat__channelClock;
+
+		uint32_t clocks = (uint32_t)(plat__channelTimeRest / PLAT_SOUND_HZ);
+
+		plat__channelTimeRest %= PLAT_SOUND_HZ;
+
+		for (int channel = 0; channel < PLAT_CHANNELS; channel++) {
+			sums[plat__channelSides[channel]] +=
+				plat__channelRun(&plat__channels[channel], clocks);
+		}
+
+		covered += clocks;
+		plat__soundRendered += run;
+		remaining -= run;
+	}
+
+	for (int side = 0; side < SOUND_SIDES; side++) {
+		int32_t input = covered > 0
+			? sums[side] * (SOUND_CHANNEL_GAIN * 256) / (int32_t)covered
+			: 0;
+
+		pFrame[side] = plat__soundFilterSide(&plat__soundSides[side], input);
+	}
 }
 
 /** ****************************************************************************
@@ -651,19 +1200,25 @@ static void SDLCALL plat__soundCallback(
 	int				  additional,
 	int				  total
 ) {
-	static int16_t samples[SOUND_CHUNK];
+	static int16_t samples[SOUND_CHUNK * SOUND_SIDES];
 
-	int needed = additional / (int)sizeof samples[0];
+	bool amiga = plat__pChannelSamples != NULL;
+	int	 frameSize = (int)sizeof samples[0] * (amiga ? SOUND_SIDES : 1);
+	int	 needed = (additional + frameSize - 1) / frameSize;
 
 	(void)pUserData;
 	(void)total;
 
 	while (needed > 0) {
 		int count = needed < SOUND_CHUNK ? needed : SOUND_CHUNK;
-		int bytes = count * (int)sizeof samples[0];
+		int bytes = count * frameSize;
 
 		for (int index = 0; index < count; index++) {
-			samples[index] = plat__soundSample();
+			if (amiga) {
+				plat__channelsFrame(&samples[(ptrdiff_t)index * SOUND_SIDES]);
+			} else {
+				samples[index] = plat__soundSample();
+			}
 		}
 
 		SDL_PutAudioStreamData(pStream, samples, bytes);
@@ -703,7 +1258,8 @@ static void plat__soundWriteU32(
  *
  ******************************************************************************/
 static void plat__soundFinishWav(void) {
-	uint8_t header[SOUND_WAV_HEADER];
+	uint8_t	 header[SOUND_WAV_HEADER];
+	uint32_t channels = plat__pChannelSamples ? SOUND_SIDES : 1;
 
 	if (!plat__pSoundWav) {
 		return;
@@ -717,13 +1273,13 @@ static void plat__soundFinishWav(void) {
 	memcpy(header + 8, "WAVEfmt ", 8);
 	plat__soundWriteU32(header + 16, 16);
 
-	/* PCM (1), one channel. */
-	plat__soundWriteU32(header + 20, 0x00010001);
+	/* PCM (1) and the number of channels. */
+	plat__soundWriteU32(header + 20, 1 | channels << 16);
 	plat__soundWriteU32(header + 24, SOUND_SAMPLE_HZ);
-	plat__soundWriteU32(header + 28, SOUND_SAMPLE_HZ * 2);
+	plat__soundWriteU32(header + 28, SOUND_SAMPLE_HZ * 2 * channels);
 
-	/* 2 bytes per sample frame, 16 bits per sample. */
-	plat__soundWriteU32(header + 32, 0x00100002);
+	/* Bytes per sample frame, 16 bits per sample. */
+	plat__soundWriteU32(header + 32, 2 * channels | 16 << 16);
 	// NOLINTNEXTLINE(bugprone-not-null-terminated-result)
 	memcpy(header + 36, "data", 4);
 	plat__soundWriteU32(header + 40, plat__soundWavBytes);

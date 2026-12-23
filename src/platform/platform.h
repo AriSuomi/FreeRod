@@ -7,7 +7,9 @@
  * \details	It emulates what the DOS game had: a 320x200 screen with two
  * 			pages of video memory, a 256-entry palette (like the VGA DAC), a
  * 			keyboard, a mouse, a programmable timer, a millisecond clock and
- * 			the PC speaker (plat_sound*, implemented in sound.c).
+ * 			the PC speaker (plat_sound*, implemented in sound.c). For the
+ * 			Amiga game there are four sample channels (plat_channel*, also
+ * 			in sound.c).
  * 			Game and dos/ code use only this interface.
  *
  * 			Each page is two layers (see AGENTS.md, "Graphics and hi-res
@@ -65,7 +67,11 @@
  * Steps per second of the sound clock: the input clock of the PC's timer
  * chip, whose channel 2 drives the speaker (see platform/sound.c).
  */
-#define PLAT_SOUND_HZ 1193182
+#define PLAT_SOUND_HZ		 1193182
+
+#define PLAT_CHANNELS		 4		 /**< Sample channels of the Amiga. */
+#define PLAT_CHANNEL_NTSC_HZ 3579545 /**< Color clock of an NTSC Amiga. */
+#define PLAT_CHANNEL_PAL_HZ	 3546895 /**< Color clock of a PAL Amiga. */
 
 /*******************************************************************************
 ;
@@ -400,6 +406,36 @@ void plat_soundDelay(
 );
 
 uint32_t plat_soundAhead(void);
+
+void plat_channelsOpen(
+	const int8_t * pSamples,
+	uint32_t	   size,
+	uint32_t	   clockHz
+);
+
+void plat_channelStart(
+	int		 channel,
+	uint32_t offset,
+	uint32_t length,
+	uint16_t period,
+	int16_t	 volume,
+	uint16_t cycles
+);
+
+void plat_channelSet(
+	int		 channel,
+	uint16_t period,
+	int16_t	 volume
+);
+
+void plat_channelSetVolume(
+	int		channel,
+	int16_t volume
+);
+
+void plat_channelStop(
+	int channel
+);
 
 bool plat_soundRecord(
 	const char * pPath
