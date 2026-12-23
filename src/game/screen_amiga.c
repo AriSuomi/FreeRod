@@ -51,6 +51,7 @@
 #define SCREEN_FLAG_CENTERED 0x100		/**< Record: in its middle. */
 #define SCREEN_STREET		 21			/**< Street hotspots. */
 #define SCREEN_SPOTS		 7			/**< Station events 1..6 plus one. */
+#define SCREEN_SELL_LABEL	 0x3a1ad9	/**< "Sell it", screen 7 in sales. */
 #define SCREEN_NAMES		 17			/**< List of opponents. */
 #define SCREEN_NAME_ROWS	 9			/**< Rows of that list. */
 #define SCREEN_UNSET		 0xffffffff /**< Label after OpenScreen. */
@@ -84,6 +85,11 @@ static void screen__amigaButton(
 
 static plat_ImageHandle screen__amigaPointer(
 	int number
+);
+
+static int screen__amigaCenter(
+	int			 room,
+	const char * pText
 );
 
 static void screen__amigaStatus(
@@ -131,11 +137,13 @@ static int	screen__statusWidth = 160;
 static bool screen__seeCar;
 static bool screen__noFix; /**< No Fix it button on 25 and 26. */
 static int	screen__timeout;
+static bool screen__selling; /**< Screen 7 offers "Sell it". */
 static int	screen__hood[7][4];
 static int	screen__rows[SCREEN_AD_ROWS][3];
 
 static plat_ImageHandle screen__pollPointer; /**< Pointer kept by polls. */
 static uint32_t			screen__pollHover;	 /**< Status label of polls. */
+static uint32_t			screen__listLabel;	 /**< Status label of lists. */
 
 /** Station or street records by event: on, left, top, right, bottom. */
 static int screen__spots[SCREEN_SPOTS][5];
@@ -299,6 +307,30 @@ static plat_ImageHandle screen__amigaPointer(
 
 /** ****************************************************************************
  *
+ * \brief	Find where a centered text starts.
+ *
+ * \param	room			Width of the place.
+ * \param	pText			Text.
+ *
+ * \return	Distance from the left edge, negative for a wider text.
+ *
+ * \details	FUN_000502ca (Amiga 4:02ca) and ShowStatus (Amiga 2:0088)
+ *			shift right by one, which rounds down. The arrows of the
+ *			lists are a pixel wider than their buttons, so they start a
+ *			pixel before them.
+ *
+ ******************************************************************************/
+static int screen__amigaCenter(
+	int			 room,
+	const char * pText
+) {
+	int gap = room - screen_amigaText(-1, 0, pText, 0);
+
+	return (gap < 0 ? gap - 1 : gap) / 2;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Center the current hotspot label on the status line.
  *
  * \param	label			Relocated text address, a sticker number
@@ -350,8 +382,8 @@ void screen_amigaShowStatus(
 	);
 
 	if (pText) {
-		int width = screen_amigaText(-1, 0, pText, 0);
-		int left = screen__statusLeft + (screen__statusWidth - width) / 2;
+		int left = screen__statusLeft +
+			screen__amigaCenter(screen__statusWidth, pText);
 
 		screen_amigaText(left, 191, pText, video_amigaStatusColors[0]);
 	}
@@ -555,13 +587,18 @@ static int16_t screen__amigaEvent(
 
 	if (screen == 7 || screen == 9 || screen == SCREEN_NAMES) {
 		uint32_t row = event > 0 ? (uint32_t)event : 0;
+
+		if (screen == 7 && event == -3 && screen__selling) {
+			label = SCREEN_SELL_LABEL;
+		}
+		if (label != screen__listLabel) {
+			screen__amigaStatus(label);
+			screen__listLabel = label;
+		}
 		if (*pHover != row) {
 			*pHover = row;
 			return 1004;
 		}
-		return 0;
-	}
-	if (screen == 8 || screen == 10 || screen == 11) {
 		return 0;
 	}
 
@@ -683,6 +720,8 @@ int16_t screen_amigaSelect(
 
 	/* List screens keep the marked row here, the others the label. */
 	bool rows = screen == 7 || screen == 9 || screen == SCREEN_NAMES;
+
+	screen__listLabel = SCREEN_UNSET;
 
 	uint32_t		 hover = rows ? 0 : SCREEN_UNSET;
 	int				 number = video_amigaPointer;
@@ -1001,7 +1040,7 @@ static void screen__amigaButton(
 	);
 	plat_fillRect(left - 1, top - 1, width + 2, height + 2, globals_fillColor);
 	if (pText) {
-		left += (width - screen_amigaText(-1, 0, pText, 0)) / 2;
+		left += screen__amigaCenter(width, pText);
 		top += (height - 8) / 2;
 		screen_amigaText(left, top, pText, globals_textColor);
 	}
@@ -1082,7 +1121,7 @@ void screen_amigaBuy(
 	video_amigaUiColors(5);
 	for (int line = 0; line < 2; line++) {
 		const char * pText = line ? pPrice : pTitle;
-		int			 left = (320 - screen_amigaText(-1, 0, pText, 0)) / 2;
+		int			 left = screen__amigaCenter(320, pText);
 		screen_amigaText(left, 101 + 10 * line, pText, globals_textColor);
 	}
 }
@@ -1126,7 +1165,9 @@ int16_t screen_amigaInput(
 
 	video_amigaUiColors((int16_t)amiga_readU16(SCREEN_DATA, offset + 6));
 
-	return screen__amigaEdit(screen, 2, left, top, pText, limit);
+	return screen__amigaEdit(
+		screen, video_amigaPointer, left, top, pText, limit
+	);
 }
 
 /** ****************************************************************************
@@ -1186,7 +1227,7 @@ static int16_t screen__amigaEdit(
 	int				 length = (int)strlen(pText);
 	bool			 caret = true;
 	int16_t			 event;
-	uint32_t		 hover = 0;
+	uint32_t		 hover = SCREEN_UNSET;
 	plat_ImageHandle pointer = screen__amigaPointer(number);
 
 	video_amigaUiColor3 = globals_textColor;
@@ -1332,7 +1373,7 @@ static int screen__amigaBubble(
 			race_amigaAmount(pText, amount, buffer, sizeof buffer);
 			pText = buffer;
 		}
-		int column = origin + (width - screen_amigaText(-1, 0, pText, 0)) / 2;
+		int column = origin + screen__amigaCenter(width, pText);
 		screen_amigaText(column, first + 9 * line, pText, globals_textColor);
 	}
 	int action = 0;
@@ -1347,7 +1388,7 @@ static int screen__amigaBubble(
 		if (screen == 8) {
 			screen_amigaPanel(12, 40, 136, 240, 40, 0);
 			video_amigaUiColors(12);
-			int pos = 43 + (240 - screen_amigaText(-1, 0, pTitle, 0)) / 2;
+			int pos = 43 + screen__amigaCenter(240, pTitle);
 			screen_amigaText(pos, 141, pTitle, globals_textColor);
 			buttons += SCREEN_RECORD;
 		}
@@ -1395,7 +1436,7 @@ void screen_amigaPanel(
 	);
 	plat_fillRect(left - 1, top - 1, width + 2, height + 2, globals_fillColor);
 	if (pText) {
-		int column = left + (width - screen_amigaText(-1, 0, pText, 0)) / 2;
+		int column = left + screen__amigaCenter(width, pText);
 
 		screen_amigaText(column, top, pText, globals_textColor);
 		plat_fillRect(left, top + 9, width, 1, video_amigaUiColor3);
@@ -1562,7 +1603,7 @@ void screen_amigaOpen(
 
 			if (pText) {
 				if (flags & SCREEN_FLAG_CENTERED) {
-					left += (width - screen_amigaText(-1, 0, pText, 0)) / 2;
+					left += screen__amigaCenter(width, pText);
 					top += (height - 8) / 2;
 				}
 
@@ -1681,7 +1722,7 @@ int screen_amigaPrice(
 	));
 	screen_amigaPanel(12, 40, 136, 240, 40, 0);
 	video_amigaUiColors(12);
-	int pos = 40 + (240 - screen_amigaText(-1, 0, pTitle, 0)) / 2;
+	int pos = 40 + screen__amigaCenter(240, pTitle);
 	screen_amigaText(pos, 139, pTitle, globals_textColor);
 	if (pPrompt) {
 		screen_amigaText(60, 148, pPrompt, globals_textColor);
@@ -1766,6 +1807,8 @@ int screen_amigaList(
 	int *			 pSelected,
 	char *			 pTitle
 ) {
+	screen__selling = mode == SCREEN_AMIGA_SPARES;
+
 	bool	 cars = mode == SCREEN_AMIGA_CARS;
 	int		 screen = cars ? 9 : 7;
 	uint32_t base = amiga_readU32(
@@ -1782,14 +1825,16 @@ int screen_amigaList(
 	for (uint32_t item = base + 13 * SCREEN_RECORD;; item += SCREEN_RECORD) {
 		bool sell = mode == SCREEN_AMIGA_SPARES &&
 			item == base + 13 * SCREEN_RECORD;
-		screen__amigaButton(item, sell ? 0x3a1ad9 : 0);
+		screen__amigaButton(item, sell ? SCREEN_SELL_LABEL : 0);
 		if (amiga_readU16(SCREEN_DATA, item) & 2) {
 			break;
 		}
 	}
-	plat_ImageHandle pointer = screen__amigaPointer(2);
+	plat_ImageHandle pointer = screen__amigaPointer(video_amigaPointer);
 	uint32_t		 hover = 0;
 	int				 event;
+
+	screen__listLabel = SCREEN_UNSET;
 	for (;;) {
 		video_amigaUiColors(1);
 		plat_fillRect(40, 40, 239, 80, globals_fillColor);
@@ -1803,9 +1848,11 @@ int screen_amigaList(
 		}
 		screen__amigaRow(cars, pItems[*pSelected], 0, 0, pTitle);
 		plat_fillRect(40, 127, 239, 8, globals_fillColor);
-		int pos = 40 + (239 - screen_amigaText(-1, 0, pTitle, 0)) / 2;
+		int pos = 40 + screen__amigaCenter(239, pTitle);
 		screen_amigaText(pos, 127, pTitle, globals_textColor);
-		event = screen__amigaWait(screen, pointer, 2, &hover, NULL);
+		event = screen__amigaWait(
+			screen, pointer, video_amigaPointer, &hover, NULL
+		);
 		if (event > 0) {
 			if (event <= 10 && first + event <= count) {
 				*pSelected = first + event - 1;
@@ -1870,9 +1917,11 @@ int screen_amigaNames(
 		}
 	}
 
-	plat_ImageHandle pointer = screen__amigaPointer(2);
+	plat_ImageHandle pointer = screen__amigaPointer(video_amigaPointer);
 	uint32_t		 hover = 0;
 	int				 event;
+
+	screen__listLabel = SCREEN_UNSET;
 
 	for (;;) {
 		video_amigaUiColors(13);
@@ -1889,12 +1938,14 @@ int screen_amigaNames(
 
 		plat_fillRect(88, 129, 144, 8, globals_fillColor);
 		screen_amigaText(
-			88 + (144 - screen_amigaText(-1, 0, pName, 0)) / 2,
+			88 + screen__amigaCenter(144, pName),
 			129,
 			pName,
 			globals_textColor
 		);
-		event = screen__amigaWait(SCREEN_NAMES, pointer, 2, &hover, NULL);
+		event = screen__amigaWait(
+			SCREEN_NAMES, pointer, video_amigaPointer, &hover, NULL
+		);
 		if (event > 0) {
 			if (event <= SCREEN_NAME_ROWS && first + event <= count) {
 				*pSelected = first + event - 1;

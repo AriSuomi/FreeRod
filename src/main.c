@@ -65,6 +65,9 @@
  * 			--game-time UNITS	the first new game starts this long after
  * 								June 16 (PC: 6552 ticks a day, Amiga:
  * 								3600 units; the summer has 91 days)
+ * 			--poke-at TICKS OFFSET VALUE	write a byte into the data
+ * 								segment at that time (up to 32, in
+ * 								order); C notation (0x4972)
  * 			--random-state A B C	Amiga mode: set the three words of the
  * 								random generator once the road is made
  * 								(1..30000), so that captures do not
@@ -141,6 +144,7 @@
 #define MAIN_MAX_CLICKS 32 /**< Test clicks at most. */
 #define MAIN_MAX_KEYS	4  /**< Key texts at most. */
 #define MAIN_MAX_MOVES	16 /**< Test joystick moves at most. */
+#define MAIN_MAX_POKES	32 /**< Test writes at most. */
 
 /*******************************************************************************
 ;
@@ -174,6 +178,8 @@ typedef struct main__options_tag {
 	int			 keysNext;	  /**< Key text being typed. */
 	int			 moveCount;	  /**< Test joystick moves given. */
 	int			 moveNext;	  /**< Next test joystick move to make. */
+	int			 pokeCount;	  /**< Test writes given. */
+	int			 pokeNext;	  /**< Next test write to make. */
 	bool		 soundTest;	  /**< Play the test sounds and exit. */
 	const char * pSoundWav;	  /**< Sound recording, or NULL. */
 	const char * pSoundLog;	  /**< Log of the speaker, or NULL. */
@@ -211,6 +217,15 @@ typedef struct main__joystick_move_tag {
 	int16_t	 vertical;	 /**< -32767 (up) .. 32767 (down). */
 	unsigned buttons;	 /**< PLAT_JOY_BUTTON_* bits held. */
 } main__JoystickMove;
+
+/**
+ * A test write into the data segment (--poke-at).
+ */
+typedef struct main__poke_tag {
+	long	 tick;	 /**< Tick of the game clock. */
+	uint16_t offset; /**< DS offset. */
+	uint8_t	 value;	 /**< The new byte. */
+} main__Poke;
 
 /*******************************************************************************
 ;
@@ -309,6 +324,11 @@ static main__Keys main__keys[MAIN_MAX_KEYS];
  * The test joystick moves of the --joystick-at options, in order.
  */
 static main__JoystickMove main__moves[MAIN_MAX_MOVES];
+
+/**
+ * The test writes of the --poke-at options, in order.
+ */
+static main__Poke main__pokes[MAIN_MAX_POKES];
 
 /**
  * Amiga viewer palette override, or -1 to follow the picture.
@@ -541,7 +561,8 @@ int main(
 	main__options = options;
 
 	bool testing = options.shotAt >= 0 || options.clickCount > 0 ||
-		options.keysCount > 0 || options.moveCount > 0;
+		options.keysCount > 0 || options.moveCount > 0 ||
+		options.pokeCount > 0;
 
 	if (testing) {
 		dos_setServiceHook(main__testHook);
@@ -1037,6 +1058,20 @@ static bool main__parseOptions(
 			main__clicks[click].tick = atol(pValue);
 			main__clicks[click].column = atoi(pArgv[++index]);
 			main__clicks[click].row = atoi(pArgv[++index]);
+		} else if (strcmp(pOption, "--poke-at") == 0) {
+			if (index + 2 >= argc || pOptions->pokeCount == MAIN_MAX_POKES) {
+				plat_log(
+					"--poke-at needs TICKS OFFSET VALUE (at most %d)",
+					MAIN_MAX_POKES
+				);
+				return false;
+			}
+
+			main__Poke * pPoke = &main__pokes[pOptions->pokeCount++];
+
+			pPoke->tick = atol(pValue);
+			pPoke->offset = (uint16_t)strtol(pArgv[++index], NULL, 0);
+			pPoke->value = (uint8_t)strtol(pArgv[++index], NULL, 0);
 		} else if (strcmp(pOption, "--joystick-at") == 0) {
 			if (index + 3 >= argc || pOptions->moveCount == MAIN_MAX_MOVES) {
 				plat_log("--joystick-at needs TICKS X Y BUTTONS (at most 16)");
@@ -1557,6 +1592,13 @@ static int main__setViewerPalette(
  ******************************************************************************/
 static void main__testHook(void) {
 	uint32_t ticks = amiga_active() ? input_amigaFrames() : globals_ticks;
+
+	while (main__options.pokeNext < main__options.pokeCount &&
+		   ticks >= (uint32_t)main__pokes[main__options.pokeNext].tick) {
+		const main__Poke * pPoke = &main__pokes[main__options.pokeNext++];
+
+		*exe_data(pPoke->offset) = pPoke->value;
+	}
 
 	int	 click = main__options.clickNext;
 	bool clickDue = click < main__options.clickCount &&

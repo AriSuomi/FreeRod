@@ -688,7 +688,7 @@ static void street__amigaWinEnd(void) {
  *			per car and driver; the man (4) knows the
  *			opponents met before; the sign (5) calls the waitress. The
  *			chance of a car without a driver (43:03a8) is worked out on
- *			every pass. 57:99c8 (set to 1 here) has an unknown meaning.
+ *			every pass. 57:99c8 (set to 1 here) is never read.
  *			A race can end the visit (street__amigaChallenge).
  *
  ******************************************************************************/
