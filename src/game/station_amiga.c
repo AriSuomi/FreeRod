@@ -122,6 +122,17 @@
 #define STATION_AMIGA_FLOW	   3   /**< Meter ticks before a fill. */
 
 /*
+ * Vertical blanks the original spends on loading and drawing, measured in
+ * Copperline (docs/amiga.md). The Delays of DrawCar come on top.
+ */
+#define STATION_AMIGA_WAIT_IN	  34 /**< Before the car comes in. */
+#define STATION_AMIGA_WAIT_PARKED 5	 /**< Before the pointer is back. */
+#define STATION_AMIGA_WAIT_CAP	  13 /**< Before the filler shows open. */
+#define STATION_AMIGA_WAIT_POSE	  3	 /**< Before each pose of Gus. */
+#define STATION_AMIGA_WAIT_OUT	  41 /**< Before the car leaves. */
+#define STATION_AMIGA_WAIT_HOME	  4	 /**< Before the scene fades out. */
+
+/*
  * Messages.
  */
 #define STATION_AMIGA_SERVICE  0x44 /**< Full service. */
@@ -279,6 +290,7 @@ void station_amigaVisit(void) {
 	visit.scene.bottom = STATION_AMIGA_BOTTOM;
 	visit.scene.floorPage = STATION_AMIGA_FLOOR_PAGE;
 	visit.scene.gap = STATION_AMIGA_GAP;
+	visit.scene.pauses = true;
 	globals_place = STATION_AMIGA_PLACE;
 
 	plat_drawImage(
@@ -323,7 +335,9 @@ void station_amigaVisit(void) {
 	video_amigaSetCarPaint(video_amigaPaint);
 
 	station__amigaFront(&visit);
+	screen_amigaWaitRetraces(STATION_AMIGA_WAIT_IN);
 	cars_amigaSceneIn(&visit.scene);
+	screen_amigaWaitRetraces(STATION_AMIGA_WAIT_PARKED);
 	station__amigaPlaces(&visit);
 	video_amigaSetPointer(STATION_AMIGA_HAND);
 
@@ -381,6 +395,7 @@ void station_amigaVisit(void) {
 	visit.fills = (int16_t)((STATION_AMIGA_TANK -
 							 exe_readS16((uint16_t)(car + STATE_CAR_FUEL))) /
 							STATION_AMIGA_FILL);
+	screen_amigaWaitRetraces(STATION_AMIGA_WAIT_CAP);
 	station__amigaCap(&visit, STATION_AMIGA_CAP);
 	station__amigaSpotsStart(&visit);
 
@@ -869,7 +884,7 @@ static void station__amigaPump(
  *			into the floor (rows 7 on, from row 103), then poses 1 to 3
  *			appear with the car rows DrawCar copied to 57:4cda in front
  *			(from the car's top row 57:1562, 33 rows fewer than the
- *			body), ten vertical blanks apart.
+ *			body), ten vertical blanks and the drawing apart.
  *
  ******************************************************************************/
 static void station__amigaStands(
@@ -920,6 +935,7 @@ static void station__amigaStands(
 	};
 
 	for (int pose = 1; pose <= 3; pose++) {
+		screen_amigaWaitRetraces(STATION_AMIGA_WAIT_POSE);
 		plat_copyRect(
 			STATION_AMIGA_POSE_PAGE,
 			0,
@@ -1067,7 +1083,9 @@ static void station__amigaLeave(
 	if (exe_readS16(fuelAt) > STATION_AMIGA_KEEP) {
 		exe_writeU16(fuelAt, STATION_AMIGA_KEEP);
 	}
+	screen_amigaWaitRetraces(STATION_AMIGA_WAIT_OUT);
 	cars_amigaSceneOut(&pVisit->scene);
+	screen_amigaWaitRetraces(STATION_AMIGA_WAIT_HOME);
 	plat_imageDestroy(pVisit->scene.front);
 	pVisit->scene.front = 0;
 	screen_amigaPollEnd();

@@ -1573,8 +1573,8 @@ void cars_amigaScenePass(
  * \param	pScene			Scene; pauses says whether to wait.
  * \param	ticks			dos.library Delay ticks.
  *
- * \details	Delay calls of DrawCar (Amiga 33:0778). The garage and the
- *			gas station still leave them out (docs/amiga.md).
+ * \details	Delay calls of DrawCar (Amiga 33:0778). Only the garage
+ *			still leaves them out (docs/amiga.md).
  *
  ******************************************************************************/
 static void cars__amigaPause(
