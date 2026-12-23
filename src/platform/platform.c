@@ -78,6 +78,7 @@ typedef struct plat__image_tag {
 	int						 layerCount; /**< Entries of pLayers, or 0. */
 
 	unsigned layersVersion; /**< Palette pReplacement was composed with. */
+	bool	 cutout;		/**< Layers show only where pPixels does. */
 } plat__Image;
 
 /**
@@ -89,6 +90,7 @@ typedef struct plat__layer_tag {
 	int			left;	/**< Column of the part in the stamped image. */
 	int			top;	/**< Row of the part in the stamped image. */
 	bool		masked; /**< Its see-through pixels keep what is below. */
+	bool		cut;	/**< Its replacement is cut like the original. */
 } plat__Layer;
 
 /**
@@ -191,6 +193,19 @@ static void plat__drawLayer(
 	float		  scaleX,
 	float		  scaleY,
 	bool		  replace
+);
+
+static void plat__clearOutside(
+	const plat__Image * pImage,
+	float				scaleX,
+	float				scaleY
+);
+
+static bool plat__addPageLayers(
+	plat__Image *	   pImage,
+	const plat__Page * pPage,
+	int				   left,
+	int				   top
 );
 
 static void plat__convertToArgb(
@@ -1353,6 +1368,64 @@ plat_ImageHandle plat_imageCreateOverlay(
 
 /** ****************************************************************************
  *
+ * \brief	Create an image of what a page shows where a mask is set.
+ *
+ * \param	page			Page to copy from.
+ * \param	left			Left edge in game pixels.
+ * \param	top				Top edge in game pixels.
+ * \param	width			Width in game pixels.
+ * \param	height			Height in game pixels.
+ * \param	pMask			width * height bytes; 0 is see-through.
+ *
+ * \return	Handle of the image, or 0 if it could not be created.
+ *
+ * \details	For scenery that covers something moving behind it. The image
+ * 			has the pixels of plat_readPixels. Replacement PNGs the page
+ * 			shows there stay, cut out along the original pixels.
+ *
+ ******************************************************************************/
+plat_ImageHandle plat_imageCreateCutout(
+	int				page,
+	int				left,
+	int				top,
+	int				width,
+	int				height,
+	const uint8_t * pMask
+) {
+	size_t	  pixelCount = (size_t)width * (size_t)height;
+	uint8_t * pPixels = malloc(pixelCount);
+
+	if (!pPixels) {
+		return 0;
+	}
+
+	plat_readPixels(page, left, top, width, height, pPixels);
+
+	for (size_t pixel = 0; pixel < pixelCount; pixel++) {
+		if (!pMask[pixel]) {
+			pPixels[pixel] = PLAT_TRANSPARENT;
+		}
+	}
+
+	plat_ImageHandle handle =
+		plat_imageCreateOverlay(NULL, width, height, pPixels);
+	plat__Image * pImage = plat__getImage(handle);
+
+	free(pPixels);
+
+	if (pImage && page >= 0 && page < PLAT_PAGE_COUNT) {
+		pImage->cutout = true;
+
+		if (!plat__addPageLayers(pImage, &plat__pages[page], left, top)) {
+			SDL_LogError(LOG_APP, "cannot compose a cutout");
+		}
+	}
+
+	return handle;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Create an image from indexed pixels.
  *
  * \param	pName			Name for replacement lookup, or NULL.
@@ -1519,6 +1592,7 @@ void plat_imageStamp(
 			.left = left,
 			.top = top,
 			.masked = masked,
+			.cut = masked && plat__isReplaced(pSource) && !pSource->ownAlpha,
 		};
 
 		if (!masked) {
@@ -2758,6 +2832,10 @@ static SDL_Texture * plat__replacementTexture(
 		plat__drawLayer(pLayer, scaleX, scaleY, replace);
 	}
 
+	if (pImage->cutout) {
+		plat__clearOutside(pImage, scaleX, scaleY);
+	}
+
 	SDL_SetRenderTarget(plat__renderer, pTarget);
 
 	if (pImage->pReplacement) {
@@ -2779,8 +2857,9 @@ static SDL_Texture * plat__replacementTexture(
  * \param	scaleY			Target pixels per game pixel, down.
  * \param	replace			Clear the target where the layer is see-through.
  *
- * \details	A masked replacement without see-through parts, such as an
- * 			opaque sticker sheet, is cut out along the original's pixels.
+ * \details	A replacement without see-through parts that is stamped with a
+ * 			mask, such as an opaque sticker sheet, is cut out along the
+ * 			original's pixels.
  *
  ******************************************************************************/
 static void plat__drawLayer(
@@ -2792,8 +2871,7 @@ static void plat__drawLayer(
 	plat__Image *	 pImage = &pLayer->image;
 	const SDL_Rect * pPart = &pLayer->source;
 
-	bool cut = pLayer->masked && pImage->pReplacement &&
-		!pImage->ownAlpha;
+	bool		  cut = pLayer->cut;
 	SDL_Texture * pTexture = pImage->pReplacement
 		? pImage->pReplacement
 		: plat__originalTexture(pImage, false);
@@ -2844,6 +2922,142 @@ static void plat__drawLayer(
 	}
 
 	SDL_SetTextureBlendMode(pTexture, SDL_BLENDMODE_BLEND);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Clear the render target where an image is see-through.
+ *
+ * \param	pImage			The image.
+ * \param	scaleX			Target pixels per game pixel, across.
+ * \param	scaleY			Target pixels per game pixel, down.
+ *
+ ******************************************************************************/
+static void plat__clearOutside(
+	const plat__Image * pImage,
+	float				scaleX,
+	float				scaleY
+) {
+	SDL_SetRenderDrawBlendMode(plat__renderer, SDL_BLENDMODE_NONE);
+	SDL_SetRenderDrawColor(plat__renderer, 0, 0, 0, 0);
+
+	for (int row = 0; row < pImage->height; row++) {
+		const uint8_t * pRow = pImage->pPixels + (size_t)row * pImage->width;
+		int				end;
+
+		for (int column = 0; column < pImage->width; column = end) {
+			bool outside = pRow[column] == pImage->seeThrough;
+
+			end = column + 1;
+
+			while (end < pImage->width) {
+				bool nextOutside = pRow[end] == pImage->seeThrough;
+
+				if (nextOutside != outside) {
+					break;
+				}
+
+				end++;
+			}
+
+			if (outside) {
+				SDL_FRect area = {
+					(float)column * scaleX,
+					(float)row * scaleY,
+					(float)(end - column) * scaleX,
+					scaleY,
+				};
+
+				SDL_RenderFillRect(plat__renderer, &area);
+			}
+		}
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Keep what a page shows in a rectangle as layers of an image.
+ *
+ * \param	pImage			The image, of the size of the rectangle.
+ * \param	pPage			The page.
+ * \param	left			Left edge of the rectangle in game pixels.
+ * \param	top				Top edge of the rectangle in game pixels.
+ *
+ * \retval	true	The layers were added, or no replacement shows there.
+ * \retval	false	Out of memory.
+ *
+ * \details	The images in draw order, then the pixel layer over them.
+ *
+ ******************************************************************************/
+static bool plat__addPageLayers(
+	plat__Image *	   pImage,
+	const plat__Page * pPage,
+	int				   left,
+	int				   top
+) {
+	SDL_Rect area = { left, top, pImage->width, pImage->height };
+	SDL_Rect clip;
+	bool	 replaced = false;
+
+	for (int index = 0; index < pPage->drawCount && !replaced; index++) {
+		const plat__Draw *	pDraw = &pPage->draws[index];
+		const plat__Image * pDrawn = plat__getImage(pDraw->image);
+
+		replaced = pDrawn && plat__isReplaced(pDrawn) &&
+			SDL_HasRectIntersection(&pDraw->clip, &area);
+	}
+
+	if (!replaced) {
+		return true;
+	}
+
+	for (int index = 0; index < pPage->drawCount; index++) {
+		const plat__Draw * pDraw = &pPage->draws[index];
+		plat__Image *	   pDrawn = plat__getImage(pDraw->image);
+
+		if (!pDrawn || !SDL_GetRectIntersection(&pDraw->clip, &area, &clip)) {
+			continue;
+		}
+
+		SDL_Rect part = {
+			clip.x - pDraw->left, clip.y - pDraw->top, clip.w, clip.h
+		};
+		plat__Layer layer = {
+			.image = *pDrawn,
+			.source = part,
+			.left = clip.x - left,
+			.top = clip.y - top,
+			.masked = true,
+		};
+
+		layer.image.pReplacement = plat__replacementTexture(pDrawn);
+
+		if (!plat__addLayer(pImage, &layer)) {
+			return false;
+		}
+	}
+
+	SDL_Rect screen = { 0, 0, PLAT_WIDTH, PLAT_HEIGHT };
+
+	if (!SDL_GetRectIntersection(&area, &screen, &clip)) {
+		return true;
+	}
+
+	/* plat__addLayer copies the pixels and does not change them. */
+	plat__Layer pixels = {
+		.image = {
+				  .width = PLAT_WIDTH,
+				  .height = PLAT_HEIGHT,
+				  .pPixels = (uint8_t *)pPage->pixels,
+				  .seeThrough = PLAT_TRANSPARENT,
+				  },
+		.source = clip,
+		.left = clip.x - left,
+		.top = clip.y - top,
+		.masked = true,
+	};
+
+	return plat__addLayer(pImage, &pixels);
 }
 
 /** ****************************************************************************

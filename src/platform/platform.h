@@ -271,6 +271,15 @@ plat_ImageHandle plat_imageCreateOverlay(
 	const uint8_t * pPixels
 );
 
+plat_ImageHandle plat_imageCreateCutout(
+	int				page,
+	int				left,
+	int				top,
+	int				width,
+	int				height,
+	const uint8_t * pMask
+);
+
 void plat_imageDestroy(
 	plat_ImageHandle imageHandle
 );

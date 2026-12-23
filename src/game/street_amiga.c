@@ -413,27 +413,17 @@ static void street__amigaJailFront(
 	int		  rows = pMask->height;
 	size_t	  size = (size_t)width * (size_t)rows;
 	uint8_t * pBits = malloc(size);
-	uint8_t * pFloor = malloc(size);
 
-	if (pBits && pFloor && lib_decodePixels(index, pBits)) {
+	if (pBits && lib_decodePixels(index, pBits)) {
 		int top = STREET_CAR_BOTTOM - STREET_AMIGA_JAIL_GAP - rows;
 
-		plat_readPixels(
-			STREET_AMIGA_FLOOR_PAGE, 0, top, width, rows, pFloor
+		pScene->front = plat_imageCreateCutout(
+			STREET_AMIGA_FLOOR_PAGE, 0, top, width, rows, pBits
 		);
-
-		for (size_t pixel = 0; pixel < size; pixel++) {
-			if (!pBits[pixel]) {
-				pFloor[pixel] = PLAT_TRANSPARENT;
-			}
-		}
-
-		pScene->front = plat_imageCreateOverlay(NULL, width, rows, pFloor);
 		pScene->frontRows = rows;
 	}
 
 	free(pBits);
-	free(pFloor);
 }
 
 /** ****************************************************************************
@@ -1439,21 +1429,14 @@ static plat_ImageHandle street__amigaCover(
 	}
 
 	/* The floor gets the mask without the car. */
-	plat_readPixels(
+	*pOnFloor = plat_imageCreateCutout(
 		STREET_AMIGA_FLOOR_PAGE,
 		0,
 		STREET_AMIGA_FLOOR,
 		STREET_AMIGA_LANE_W,
 		pageRows,
-		pLane
+		pMask + floorAt
 	);
-	for (size_t pixel = 0; pixel < size - floorAt; pixel++) {
-		if (!pMask[floorAt + pixel]) {
-			pLane[pixel] = PLAT_TRANSPARENT;
-		}
-	}
-	*pOnFloor =
-		plat_imageCreateOverlay(NULL, STREET_AMIGA_LANE_W, pageRows, pLane);
 
 	if (here) {
 		cars_AmigaOpponent opponent;
@@ -1487,21 +1470,13 @@ static plat_ImageHandle street__amigaCover(
 		free(pCar);
 	}
 
-	plat_readPixels(
+	cover = plat_imageCreateCutout(
 		0,
 		0,
 		STREET_AMIGA_LANE_Y,
 		STREET_AMIGA_LANE_W,
 		STREET_AMIGA_LANE_H,
-		pLane
-	);
-	for (size_t pixel = 0; pixel < size; pixel++) {
-		if (!pMask[pixel]) {
-			pLane[pixel] = PLAT_TRANSPARENT;
-		}
-	}
-	cover = plat_imageCreateOverlay(
-		NULL, STREET_AMIGA_LANE_W, STREET_AMIGA_LANE_H, pLane
+		pMask
 	);
 	free(pMask);
 	free(pLane);

@@ -619,25 +619,16 @@ static void station__amigaFront(
 	int		  rows = pMask->height;
 	size_t	  size = (size_t)width * (size_t)rows;
 	uint8_t * pBits = malloc(size);
-	uint8_t * pFloor = malloc(size);
 
-	if (pBits && pFloor && lib_decodePixels(index, pBits)) {
+	if (pBits && lib_decodePixels(index, pBits)) {
 		int top = STATION_AMIGA_BOTTOM - STATION_AMIGA_GAP - rows;
 
-		plat_readPixels(
-			STATION_AMIGA_FLOOR_PAGE, 0, top, width, rows, pFloor
+		pVisit->scene.front = plat_imageCreateCutout(
+			STATION_AMIGA_FLOOR_PAGE, 0, top, width, rows, pBits
 		);
-		for (size_t pixel = 0; pixel < size; pixel++) {
-			if (!pBits[pixel]) {
-				pFloor[pixel] = PLAT_TRANSPARENT;
-			}
-		}
-		pVisit->scene.front =
-			plat_imageCreateOverlay(NULL, width, rows, pFloor);
 		pVisit->scene.frontRows = rows;
 	}
 	free(pBits);
-	free(pFloor);
 }
 
 /** ****************************************************************************
