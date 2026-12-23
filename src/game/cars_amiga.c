@@ -358,58 +358,44 @@ static int16_t cars__amigaWord(
  *
  * \brief	Copy a body patch, including pixels that clear the car.
  *
- * \param	pPixels			Decoded body.
- * \param	pBody			Body dimensions.
+ * \param	image			Body.
  * \param	field			Model patch resource word.
  * \param	left			Patch column.
  * \param	top				Patch row.
  *
- * \details	Port of BlitCarPatch (Amiga 3:0596). Clip the padded
- * 			right edge of the picture to the visible body.
+ * \details	Port of BlitCarPatch (Amiga 3:0596). The padded right edge
+ * 			of the picture is cut off at the visible body.
  *
  ******************************************************************************/
 static void cars__amigaPatch(
-	uint8_t *			 pPixels,
-	const lib_Resource * pBody,
-	int					 field,
-	int					 left,
-	int					 top
+	plat_ImageHandle image,
+	int				 field,
+	int				 left,
+	int				 top
 ) {
 	int index = lib_indexFromAmigaId(exe_readU16((uint16_t)field));
 
 	const lib_Resource * pPatch = lib_get(index);
 
-	if (!pPatch || left >= pBody->width || top >= pBody->height) {
+	if (!pPatch) {
 		return;
 	}
-	uint8_t * pData = malloc((size_t)pPatch->width * pPatch->height);
-	if (pData && lib_decodePixels(index, pData)) {
-		int width = pBody->width - left;
-		if (width > pPatch->width) {
-			width = pPatch->width;
-		}
-		for (int row = 0; row < pPatch->height && top + row < pBody->height;
-			 row++) {
-			memcpy(
-				pPixels + (top + row) * pBody->width + left,
-				pData + row * pPatch->width,
-				(size_t)width
-			);
-		}
-	}
-	free(pData);
+
+	const int		 part[] = { 0, 0, pPatch->width, pPatch->height };
+	plat_ImageHandle patch = screen_amigaMasked(index);
+
+	plat_imageStamp(image, patch, part, left, top, false);
+	plat_imageDestroy(patch);
 }
 
 /** ****************************************************************************
  *
- * \brief	Put a sticker into decoded pixels, keeping them under color 0.
+ * \brief	Put a sticker into an image, keeping it under color 0.
  *
- * \param	pPixels			Decoded body or door.
- * \param	width			Pixels per row.
- * \param	height			Rows.
+ * \param	image			Body or door.
  * \param	sticker			Sticker number, 1..8.
- * \param	left			Door column in the pixels.
- * \param	top				Door row in the pixels.
+ * \param	left			Door column in the image.
+ * \param	top				Door row in the image.
  *
  * \details	The PC_1f38_af50 (Amiga 4:0416) masked blit of the sticker
  *			cases of FUN_00221cd6 (Amiga 33:1cd6) and ApplySticker
@@ -419,52 +405,25 @@ static void cars__amigaPatch(
  *
  ******************************************************************************/
 static void cars__amigaSticker(
-	uint8_t * pPixels,
-	int		  width,
-	int		  height,
-	int		  sticker,
-	int		  left,
-	int		  top
+	plat_ImageHandle image,
+	int				 sticker,
+	int				 left,
+	int				 top
 ) {
-	int					 index = lib_indexFromAmigaId(CARS_AMIGA_SHEET);
-	const lib_Resource * pSheet = lib_get(index);
-	const int16_t *		 pRect = hotdata_amigaSticker(sticker);
+	const int16_t *	 pRect = hotdata_amigaSticker(sticker);
+	const int		 part[] = { pRect[0], pRect[1], pRect[2], pRect[3] };
+	plat_ImageHandle sheet =
+		screen_amigaMasked(lib_indexFromAmigaId(CARS_AMIGA_SHEET));
 
-	if (!pSheet) {
-		return;
-	}
-	uint8_t * pData = malloc((size_t)pSheet->width * pSheet->height);
-	if (pData && lib_decodePixels(index, pData)) {
-		left += pRect[4];
-		top += pRect[5];
-		for (int row = 0; row < pRect[3]; row++) {
-			int fromRow = pRect[1] + row;
-
-			if (fromRow < 0 || fromRow >= pSheet->height || top + row < 0 ||
-				top + row >= height) {
-				continue;
-			}
-			for (int column = 0; column < pRect[2]; column++) {
-				int from = pRect[0] + column;
-				int to = left + column;
-
-				if (from < 0 || from >= pSheet->width || to < 0 ||
-					to >= width) {
-					continue;
-				}
-				uint8_t pixel = pData[fromRow * pSheet->width + from];
-				if (pixel) {
-					pPixels[(top + row) * width + to] = pixel;
-				}
-			}
-		}
-	}
-	free(pData);
+	plat_imageStamp(
+		image, sheet, part, left + pRect[4], top + pRect[5], true
+	);
+	plat_imageDestroy(sheet);
 }
 
 /** ****************************************************************************
  *
- * \brief	Build the modified body before masking color zero.
+ * \brief	Build the body with its changes.
  *
  * \param	index			Body resource.
  * \param	pParts			Car model and body changes.
@@ -482,48 +441,26 @@ static plat_ImageHandle cars__amigaBody(
 	const cars_Parts * pParts,
 	const uint8_t *	   pPos
 ) {
-	const lib_Resource * pBody = lib_get(index);
-
 	int				 at = STATE_MODEL_PARTS + pParts->model * STATE_MODEL_SIZE;
 	uint16_t		 mods = pParts->mods;
 	int				 sticker = (mods >> 8) & CARS_AMIGA_STICKER_BITS;
-	plat_ImageHandle image = 0;
+	plat_ImageHandle image = screen_amigaMasked(index);
 
 	if (sticker > HOTDATA_AMIGA_STICKER_COUNT) {
 		sticker = 0;
 	}
-	if (!sticker &&
-		!(mods & (CARS_MOD_REAR | CARS_MOD_FRONT | CARS_MOD_ROOF))) {
-		return screen_amigaMasked(index);
+	if (sticker) {
+		cars__amigaSticker(image, sticker, pPos[10], pPos[11]);
 	}
-	uint8_t * pPixels = malloc((size_t)pBody->width * pBody->height);
-	if (pPixels && lib_decodePixels(index, pPixels)) {
-		if (sticker) {
-			cars__amigaSticker(
-				pPixels,
-				pBody->width,
-				pBody->height,
-				sticker,
-				pPos[10],
-				pPos[11]
-			);
-		}
-		if (mods & CARS_MOD_REAR) {
-			cars__amigaPatch(pPixels, pBody, at + STATE_PARTS_REAR, 0, pPos[7]);
-		}
-		if (mods & CARS_MOD_FRONT) {
-			cars__amigaPatch(
-				pPixels, pBody, at + STATE_PARTS_FRONT, pPos[8], pPos[9]
-			);
-		}
-		if (mods & CARS_MOD_ROOF) {
-			cars__amigaPatch(pPixels, pBody, at + STATE_PARTS_ROOF, pPos[4], 0);
-		}
-		image = plat_imageCreate(
-			NULL, pBody->width, pBody->height, pPixels, true
-		);
+	if (mods & CARS_MOD_REAR) {
+		cars__amigaPatch(image, at + STATE_PARTS_REAR, 0, pPos[7]);
 	}
-	free(pPixels);
+	if (mods & CARS_MOD_FRONT) {
+		cars__amigaPatch(image, at + STATE_PARTS_FRONT, pPos[8], pPos[9]);
+	}
+	if (mods & CARS_MOD_ROOF) {
+		cars__amigaPatch(image, at + STATE_PARTS_ROOF, pPos[4], 0);
+	}
 
 	return image;
 }
@@ -1821,48 +1758,32 @@ static plat_ImageHandle cars__amigaDoor(
 		lib_indexFromAmigaId(exe_readU16((uint16_t)(at + STATE_MODEL_BODY)));
 	const uint8_t * pPos =
 		exe_data((uint16_t)(STATE_MODEL_OFFSETS + 12 * model));
-	const lib_Resource * pBody = lib_get(index);
-	plat_ImageHandle	 image = 0;
+	const int part[] = {
+		pPos[10], pPos[11], CARS_AMIGA_DOOR_WIDTH, CARS_AMIGA_DOOR_HEIGHT
+	};
 
 	*pLeft = exe_readS16(STATE_CAR_LEFT) + pPos[10];
 	*pTop = exe_readS16(STATE_CAR_TOP) + pPos[11];
-	if (!pBody) {
+
+	uint8_t * pBlank = calloc(CARS_AMIGA_DOOR_WIDTH, CARS_AMIGA_DOOR_HEIGHT);
+
+	if (!pBlank) {
 		return 0;
 	}
-	uint8_t * pPixels = malloc((size_t)pBody->width * pBody->height);
-	uint8_t * pDoor = calloc(CARS_AMIGA_DOOR_WIDTH, CARS_AMIGA_DOOR_HEIGHT);
-	if (pPixels && pDoor && lib_decodePixels(index, pPixels)) {
-		for (int row = 0; row < CARS_AMIGA_DOOR_HEIGHT; row++) {
-			int width = pBody->width - pPos[10];
 
-			if (pPos[11] + row >= pBody->height || width <= 0) {
-				break;
-			}
-			if (width > CARS_AMIGA_DOOR_WIDTH) {
-				width = CARS_AMIGA_DOOR_WIDTH;
-			}
-			memcpy(
-				pDoor + row * CARS_AMIGA_DOOR_WIDTH,
-				pPixels + (pPos[11] + row) * pBody->width + pPos[10],
-				(size_t)width
-			);
-		}
-		if (sticker > 0 && sticker <= HOTDATA_AMIGA_STICKER_COUNT) {
-			cars__amigaSticker(
-				pDoor,
-				CARS_AMIGA_DOOR_WIDTH,
-				CARS_AMIGA_DOOR_HEIGHT,
-				sticker,
-				0,
-				0
-			);
-		}
-		image = plat_imageCreate(
-			NULL, CARS_AMIGA_DOOR_WIDTH, CARS_AMIGA_DOOR_HEIGHT, pDoor, false
-		);
+	plat_ImageHandle body = screen_amigaMasked(index);
+	plat_ImageHandle image = !body
+		? 0
+		: plat_imageCreate(
+			  NULL, CARS_AMIGA_DOOR_WIDTH, CARS_AMIGA_DOOR_HEIGHT, pBlank, false
+		  );
+
+	free(pBlank);
+	plat_imageStamp(image, body, part, 0, 0, false);
+	plat_imageDestroy(body);
+	if (sticker > 0 && sticker <= HOTDATA_AMIGA_STICKER_COUNT) {
+		cars__amigaSticker(image, sticker, 0, 0);
 	}
-	free(pDoor);
-	free(pPixels);
 
 	return image;
 }

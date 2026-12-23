@@ -72,7 +72,24 @@ typedef struct plat__image_tag {
 	SDL_Texture * pOriginals[2]; /**< From pixels and palette; 1: split. */
 	unsigned	  versions[2];	 /**< Palettes the textures were built with. */
 	SDL_Texture * pReplacement;	 /**< From the mod folder, or NULL. */
+	bool		  ownAlpha;		 /**< The replacement has see-through parts. */
+
+	struct plat__layer_tag * pLayers;	 /**< What a stamped one is made of. */
+	int						 layerCount; /**< Entries of pLayers, or 0. */
+
+	unsigned layersVersion; /**< Palette pReplacement was composed with. */
 } plat__Image;
+
+/**
+ * One picture stamped into an image that has a replacement.
+ */
+typedef struct plat__layer_tag {
+	plat__Image image;	/**< Its pixels and textures, owned. */
+	SDL_Rect	source; /**< Part used, in game pixels. */
+	int			left;	/**< Column of the part in the stamped image. */
+	int			top;	/**< Row of the part in the stamped image. */
+	bool		masked; /**< Its see-through pixels keep what is below. */
+} plat__Layer;
 
 /**
  * One image placed on the image layer.
@@ -148,7 +165,32 @@ static plat__Image * plat__getImage(
 );
 
 static SDL_Texture * plat__loadReplacement(
-	const char * pName
+	const char * pName,
+	bool *		 pOwnAlpha
+);
+
+static bool plat__hasAlpha(
+	SDL_Surface * pSurface
+);
+
+static bool plat__isReplaced(
+	const plat__Image * pImage
+);
+
+static bool plat__addLayer(
+	plat__Image *		pImage,
+	const plat__Layer * pLayer
+);
+
+static SDL_Texture * plat__replacementTexture(
+	plat__Image * pImage
+);
+
+static void plat__drawLayer(
+	plat__Layer * pLayer,
+	float		  scaleX,
+	float		  scaleY,
+	bool		  replace
 );
 
 static void plat__convertToArgb(
@@ -1359,7 +1401,8 @@ static plat_ImageHandle plat__createImage(
 		pImage->width = width;
 		pImage->height = height;
 		pImage->seeThrough = seeThrough;
-		pImage->pReplacement = pName ? plat__loadReplacement(pName) : NULL;
+		pImage->pReplacement =
+			pName ? plat__loadReplacement(pName, &pImage->ownAlpha) : NULL;
 
 		return id;
 	}
@@ -1413,7 +1456,102 @@ bool plat_imageIsReplaced(
 ) {
 	const plat__Image * pImage = plat__getImage(imageHandle);
 
-	return pImage && pImage->pReplacement;
+	return pImage && plat__isReplaced(pImage);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Copy a part of an image into another image.
+ *
+ * \param	image			Handle of the image that is changed.
+ * \param	source			Handle of the image copied from.
+ * \param	pPart			Part of the source (left, top, width, height).
+ * \param	left			Column of the part in the changed image.
+ * \param	top				Row of the part in the changed image.
+ * \param	masked			true: see-through pixels of the source keep what
+ * 							is there. false: they are copied too.
+ *
+ * \details	For pictures the game builds from several resources, before
+ * 			they are drawn. What does not fit is cut off. The indexed
+ * 			pixels always change. If one of the images has a replacement
+ * 			PNG, both are also kept as layers and composed at the
+ * 			resolution of the finest PNG (plat__replacementTexture).
+ *
+ ******************************************************************************/
+void plat_imageStamp(
+	plat_ImageHandle image,
+	plat_ImageHandle source,
+	const int *		 pPart,
+	int				 left,
+	int				 top,
+	bool			 masked
+) {
+	plat__Image * pImage = plat__getImage(image);
+	plat__Image * pSource = plat__getImage(source);
+
+	if (!pImage || !pSource || pImage == pSource) {
+		return;
+	}
+
+	SDL_Rect whole = { 0, 0, pSource->width, pSource->height };
+	SDL_Rect wanted = { pPart[0], pPart[1], pPart[2], pPart[3] };
+	SDL_Rect room = {
+		pPart[0] - left, pPart[1] - top, pImage->width, pImage->height
+	};
+	SDL_Rect part;
+
+	if (!SDL_GetRectIntersection(&whole, &wanted, &part) ||
+		!SDL_GetRectIntersection(&part, &room, &part)) {
+		return;
+	}
+
+	left += part.x - wanted.x;
+	top += part.y - wanted.y;
+
+	if (plat__isReplaced(pImage) || plat__isReplaced(pSource)) {
+		plat__Layer base = {
+			.image = *pImage,
+			.source = { 0, 0, pImage->width, pImage->height },
+		};
+		plat__Layer layer = {
+			.image = *pSource,
+			.source = part,
+			.left = left,
+			.top = top,
+			.masked = masked,
+		};
+
+		if (!masked) {
+			/* Copied pixels are see-through where the image's own are. */
+			layer.image.seeThrough = pImage->seeThrough;
+		}
+
+		if (plat__isReplaced(pSource)) {
+			layer.image.pReplacement = plat__replacementTexture(pSource);
+		}
+
+		if ((!pImage->layerCount && !plat__addLayer(pImage, &base)) ||
+			!plat__addLayer(pImage, &layer)) {
+			SDL_LogError(LOG_APP, "cannot compose %s", pImage->name);
+		}
+	}
+
+	for (int row = 0; row < part.h; row++) {
+		const uint8_t * pFrom =
+			pSource->pPixels + (part.y + row) * pSource->width + part.x;
+		uint8_t * pTo = pImage->pPixels + (top + row) * pImage->width + left;
+
+		for (int column = 0; column < part.w; column++) {
+			if (!masked || pFrom[column] != pSource->seeThrough) {
+				pTo[column] = pFrom[column];
+			}
+		}
+	}
+
+	/* Build the textures again. */
+	pImage->versions[0] = 0;
+	pImage->versions[1] = 0;
+	pImage->layersVersion = 0;
 }
 
 /** ****************************************************************************
@@ -1709,6 +1847,11 @@ bool plat_poll(void) {
 		switch (event.type) {
 			case SDL_EVENT_QUIT:
 				return false;
+
+			case SDL_EVENT_RENDER_TARGETS_RESET:
+				/* Composed textures are lost: build them again. */
+				plat__paletteVersion++;
+				break;
 
 			case SDL_EVENT_KEY_DOWN:
 			case SDL_EVENT_KEY_UP: {
@@ -2395,12 +2538,14 @@ static plat__Image * plat__getImage(
  * \brief	Load the replacement PNG of an image, if there is one.
  *
  * \param	pName			Name of the image, e.g. "lib1/000".
+ * \param	pOwnAlpha		Receives whether the PNG has see-through parts.
  *
  * \return	The replacement texture, or NULL if the mod folder has none.
  *
  ******************************************************************************/
 static SDL_Texture * plat__loadReplacement(
-	const char * pName
+	const char * pName,
+	bool *		 pOwnAlpha
 ) {
 	if (!plat__modDir[0]) {
 		return NULL;
@@ -2420,6 +2565,7 @@ static SDL_Texture * plat__loadReplacement(
 	SDL_Texture * pTexture =
 		SDL_CreateTextureFromSurface(plat__renderer, pSurface);
 
+	*pOwnAlpha = plat__hasAlpha(pSurface);
 	SDL_DestroySurface(pSurface);
 
 	if (pTexture) {
@@ -2429,6 +2575,275 @@ static SDL_Texture * plat__loadReplacement(
 	}
 
 	return pTexture;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Check if a picture has pixels that are not opaque.
+ *
+ * \param	pSurface		The picture.
+ *
+ * \retval	true	At least one pixel is see-through.
+ * \retval	false	All pixels are opaque.
+ *
+ ******************************************************************************/
+static bool plat__hasAlpha(
+	SDL_Surface * pSurface
+) {
+	if (!SDL_ISPIXELFORMAT_ALPHA(pSurface->format) &&
+		!SDL_ISPIXELFORMAT_INDEXED(pSurface->format) &&
+		!SDL_SurfaceHasColorKey(pSurface)) {
+		return false;
+	}
+
+	SDL_Surface * pArgb =
+		SDL_ConvertSurface(pSurface, SDL_PIXELFORMAT_ARGB8888);
+	bool found = false;
+
+	if (!pArgb) {
+		return false;
+	}
+
+	for (int row = 0; row < pArgb->h && !found; row++) {
+		const uint32_t * pRow = (const uint32_t *)((const uint8_t *)
+													   pArgb->pixels +
+												   row * pArgb->pitch);
+
+		for (int column = 0; column < pArgb->w && !found; column++) {
+			found = pRow[column] >> 24 != 255;
+		}
+	}
+
+	SDL_DestroySurface(pArgb);
+
+	return found;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Check if an image is drawn from replacement PNGs.
+ *
+ * \param	pImage			The image.
+ *
+ * \retval	true	It has a replacement, or a layer with one.
+ * \retval	false	The original pixels are drawn.
+ *
+ ******************************************************************************/
+static bool plat__isReplaced(
+	const plat__Image * pImage
+) {
+	return pImage->pReplacement || pImage->layerCount > 0;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Add a layer to a stamped image.
+ *
+ * \param	pImage			The stamped image.
+ * \param	pLayer			The layer, with the image it is copied from.
+ *
+ * \retval	true	The layer was added.
+ * \retval	false	Out of memory; the image keeps its layers.
+ *
+ * \details	The layer gets its own copy of the pixels and shares the
+ * 			replacement texture, so the source image can be destroyed.
+ *
+ ******************************************************************************/
+static bool plat__addLayer(
+	plat__Image *		pImage,
+	const plat__Layer * pLayer
+) {
+	const plat__Image * pFrom = &pLayer->image;
+
+	size_t		  pixelCount = (size_t)pFrom->width * (size_t)pFrom->height;
+	size_t		  count = (size_t)pImage->layerCount + 1;
+	uint8_t *	  pPixels = malloc(pixelCount);
+	plat__Layer * pLayers =
+		pPixels ? realloc(pImage->pLayers, count * sizeof *pLayers) : NULL;
+
+	if (!pLayers) {
+		free(pPixels);
+		return false;
+	}
+
+	memcpy(pPixels, pFrom->pPixels, pixelCount);
+
+	plat__Layer * pNew = &pLayers[pImage->layerCount];
+
+	*pNew = *pLayer;
+	memset(&pNew->image, 0, sizeof pNew->image);
+	pNew->image.pPixels = pPixels;
+	pNew->image.width = pFrom->width;
+	pNew->image.height = pFrom->height;
+	pNew->image.seeThrough = pFrom->seeThrough;
+	pNew->image.ownAlpha = pFrom->ownAlpha;
+	pNew->image.pReplacement = pFrom->pReplacement;
+
+	if (pNew->image.pReplacement) {
+		/* SDL_DestroyTexture frees it with the last user. */
+		pNew->image.pReplacement->refcount++;
+	}
+
+	pImage->pLayers = pLayers;
+	pImage->layerCount++;
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Get the replacement texture of an image.
+ *
+ * \param	pImage			The image.
+ *
+ * \return	The texture, or NULL if there is none or it could not be
+ * 			created.
+ *
+ * \details	The texture of a stamped image is composed from its layers on
+ * 			first use, and again after a palette change for the layers
+ * 			without a replacement. It has the resolution of the finest one.
+ *
+ ******************************************************************************/
+static SDL_Texture * plat__replacementTexture(
+	plat__Image * pImage
+) {
+	if (!pImage->layerCount ||
+		(pImage->pReplacement &&
+		 pImage->layersVersion == plat__paletteVersion)) {
+		return pImage->pReplacement;
+	}
+
+	float scaleX = 1;
+	float scaleY = 1;
+
+	for (int index = 0; index < pImage->layerCount; index++) {
+		const plat__Image * pFrom = &pImage->pLayers[index].image;
+
+		if (pFrom->pReplacement) {
+			float layerX = (float)pFrom->pReplacement->w / (float)pFrom->width;
+			float layerY = (float)pFrom->pReplacement->h / (float)pFrom->height;
+
+			scaleX = SDL_max(scaleX, layerX);
+			scaleY = SDL_max(scaleY, layerY);
+		}
+	}
+
+	SDL_Texture * pTexture = SDL_CreateTexture(
+		plat__renderer,
+		SDL_PIXELFORMAT_ARGB8888,
+		SDL_TEXTUREACCESS_TARGET,
+		(int)SDL_ceilf((float)pImage->width * scaleX),
+		(int)SDL_ceilf((float)pImage->height * scaleY)
+	);
+
+	if (!pTexture) {
+		SDL_LogError(LOG_APP, "SDL_CreateTexture: %s", SDL_GetError());
+		return NULL;
+	}
+
+	SDL_Texture * pTarget = SDL_GetRenderTarget(plat__renderer);
+
+	scaleX = (float)pTexture->w / (float)pImage->width;
+	scaleY = (float)pTexture->h / (float)pImage->height;
+	SDL_SetTextureBlendMode(pTexture, SDL_BLENDMODE_BLEND);
+	SDL_SetTextureScaleMode(pTexture, SDL_SCALEMODE_LINEAR);
+	SDL_SetRenderTarget(plat__renderer, pTexture);
+	SDL_SetRenderDrawColor(plat__renderer, 0, 0, 0, 0);
+	SDL_RenderClear(plat__renderer);
+
+	for (int index = 0; index < pImage->layerCount; index++) {
+		plat__Layer * pLayer = &pImage->pLayers[index];
+		bool		  replace = !pLayer->masked && pImage->seeThrough >= 0;
+
+		plat__drawLayer(pLayer, scaleX, scaleY, replace);
+	}
+
+	SDL_SetRenderTarget(plat__renderer, pTarget);
+
+	if (pImage->pReplacement) {
+		SDL_DestroyTexture(pImage->pReplacement);
+	}
+
+	pImage->pReplacement = pTexture;
+	pImage->layersVersion = plat__paletteVersion;
+
+	return pTexture;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw a layer of a stamped image into the render target.
+ *
+ * \param	pLayer			The layer.
+ * \param	scaleX			Target pixels per game pixel, across.
+ * \param	scaleY			Target pixels per game pixel, down.
+ * \param	replace			Clear the target where the layer is see-through.
+ *
+ * \details	A masked replacement without see-through parts, such as an
+ * 			opaque sticker sheet, is cut out along the original's pixels.
+ *
+ ******************************************************************************/
+static void plat__drawLayer(
+	plat__Layer * pLayer,
+	float		  scaleX,
+	float		  scaleY,
+	bool		  replace
+) {
+	plat__Image *	 pImage = &pLayer->image;
+	const SDL_Rect * pPart = &pLayer->source;
+
+	bool cut = pLayer->masked && pImage->pReplacement &&
+		!pImage->ownAlpha;
+	SDL_Texture * pTexture = pImage->pReplacement
+		? pImage->pReplacement
+		: plat__originalTexture(pImage, false);
+
+	if (!pTexture) {
+		return;
+	}
+
+	float texelsX = (float)pTexture->w / (float)pImage->width;
+	float texelsY = (float)pTexture->h / (float)pImage->height;
+
+	SDL_SetTextureBlendMode(
+		pTexture, replace ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND
+	);
+
+	for (int row = 0; row < pPart->h; row += cut ? 1 : pPart->h) {
+		const uint8_t * pRow =
+			pImage->pPixels + (pPart->y + row) * pImage->width + pPart->x;
+		int rows = cut ? 1 : pPart->h;
+		int end;
+
+		for (int column = 0; column < pPart->w; column = end) {
+			end = cut ? column + 1 : pPart->w;
+
+			if (cut && pRow[column] == pImage->seeThrough) {
+				continue;
+			}
+
+			while (end < pPart->w && pRow[end] != pImage->seeThrough) {
+				end++;
+			}
+
+			SDL_FRect source = {
+				(float)(pPart->x + column) * texelsX,
+				(float)(pPart->y + row) * texelsY,
+				(float)(end - column) * texelsX,
+				(float)rows * texelsY,
+			};
+			SDL_FRect target = {
+				(float)(pLayer->left + column) * scaleX,
+				(float)(pLayer->top + row) * scaleY,
+				(float)(end - column) * scaleX,
+				(float)rows * scaleY,
+			};
+
+			SDL_RenderTexture(plat__renderer, pTexture, &source, &target);
+		}
+	}
+
+	SDL_SetTextureBlendMode(pTexture, SDL_BLENDMODE_BLEND);
 }
 
 /** ****************************************************************************
@@ -2807,7 +3222,7 @@ static void plat__drawImageLayer(
 		SDL_Rect below = pDraw->clip;
 		int		 end = above.y + above.h;
 
-		if (pImage->pReplacement || end <= plat__splitRow) {
+		if (plat__isReplaced(pImage) || end <= plat__splitRow) {
 			plat__drawImageRows(pImage, pDraw, above, false);
 			continue;
 		}
@@ -2840,9 +3255,11 @@ static void plat__drawImageRows(
 	bool			   below
 ) {
 	const int	  scale = plat__renderScale;
-	SDL_Texture * pTexture = pImage->pReplacement
-		? pImage->pReplacement
-		: plat__originalTexture(pImage, below);
+	SDL_Texture * pTexture = plat__replacementTexture(pImage);
+
+	if (!pTexture) {
+		pTexture = plat__originalTexture(pImage, below);
+	}
 
 	if (!pTexture) {
 		return;
@@ -3159,6 +3576,14 @@ static bool plat__isDrawn(
 static void plat__freeImage(
 	plat__Image * pImage
 ) {
+	for (int index = 0; index < pImage->layerCount; index++) {
+		plat__Image * pLayerImage = &pImage->pLayers[index].image;
+
+		plat__imageFreeTextures(pLayerImage);
+		free(pLayerImage->pPixels);
+	}
+
+	free(pImage->pLayers);
 	plat__imageFreeTextures(pImage);
 	free(pImage->pPixels);
 	memset(pImage, 0, sizeof *pImage);

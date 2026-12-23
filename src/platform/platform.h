@@ -279,6 +279,15 @@ bool plat_imageIsReplaced(
 	plat_ImageHandle imageHandle
 );
 
+void plat_imageStamp(
+	plat_ImageHandle image,
+	plat_ImageHandle source,
+	const int *		 pPart,
+	int				 left,
+	int				 top,
+	bool			 masked
+);
+
 void plat_drawImage(
 	plat_ImageHandle imageHandle,
 	int				 left,
