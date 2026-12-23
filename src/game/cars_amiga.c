@@ -73,6 +73,24 @@
 #define CARS_AMIGA_HEAD			14	 /**< Most driver rows, low roof. */
 
 /*
+ * Retraces TireChangeAnimation (33:0d84) stands still between its phases.
+ * It has no Delay there: the time goes into loading pictures and blits, so
+ * these are measured (Copperline, A500, NTSC, 1940 Chevrolet).
+ */
+#define CARS_AMIGA_WAIT_JACK	48	/**< Before the jack comes up. */
+#define CARS_AMIGA_WAIT_STROKE	8	/**< Before the first stroke. */
+#define CARS_AMIGA_WAIT_OUT		14	/**< Before the first old wheel. */
+#define CARS_AMIGA_WAIT_OUT_2	106 /**< Before the second old wheel. */
+#define CARS_AMIGA_WAIT_FLOOR	9	/**< Old wheel on the floor. */
+#define CARS_AMIGA_WAIT_IN		133 /**< Before the first new wheel. */
+#define CARS_AMIGA_WAIT_IN_2	32	/**< Before the second new wheel. */
+#define CARS_AMIGA_WAIT_ARRIVED 6	/**< New wheel below its hub. */
+#define CARS_AMIGA_WAIT_FITTED	8	/**< New wheel on its hub. */
+#define CARS_AMIGA_WAIT_LOWER	26	/**< Before the car comes down. */
+#define CARS_AMIGA_WAIT_DOWN	2	/**< Before the jack goes down. */
+#define CARS_AMIGA_WAIT_END		4	/**< Before the pointer is back. */
+
+/*
  * dos.library Delay ticks of DrawCar (33:0778).
  */
 #define CARS_AMIGA_PAUSE_START	10 /**< After the car buffer is drawn. */
@@ -972,6 +990,12 @@ static void cars__amigaLift(
 		screen_amigaWaitRetraces(
 			position > 34 ? CARS_AMIGA_HANDLE_LEVEL : CARS_AMIGA_JACK_TRAVEL
 		);
+
+		if (position == 34) {
+			screen_amigaWaitRetraces(
+				raising ? CARS_AMIGA_WAIT_STROKE : CARS_AMIGA_WAIT_DOWN
+			);
+		}
 	}
 }
 
@@ -1004,63 +1028,131 @@ static void cars__amigaJack(
 
 /** ****************************************************************************
  *
- * \brief	Roll one tire out or bring its replacement in.
+ * \brief	Draw the raised car and the tire that is on its way.
  *
  * \param	pCar			Car sprites.
  * \param	pSets			Wheel strips at each axle.
  * \param	side			Index in the model's wheel offsets.
- * \param	incoming		True to install the new wheel.
+ * \param	incoming		True for the new wheel.
+ * \param	distance		Steps from the hub: rows down, then pairs of
+ *							pixels to the left.
+ * \param	shadow			True to draw the tire's own shadow.
  *
- * \details	Port of TireChangeAnimation (Amiga 33:0d84), mover modes
- *			11 through 14 of ScrollCarFrame (Amiga 0:01e8). The spokes
+ * \details	Composition of TireChangeAnimation (Amiga 33:0d84). The spokes
  *			(FUN_0001091a, Amiga 0:091a) turn every second step: from
- *			the first one going out, from the second one coming in. The
- *			tire has its own shadow as long as it rolls.
+ *			the first one going out, from the second one coming in.
  *
  ******************************************************************************/
-static void cars__amigaRoll(
+static void cars__amigaTire(
+	const cars__Sprite * pCar,
+	const int *			 pSets,
+	int					 side,
+	bool				 incoming,
+	int					 distance,
+	bool				 shadow
+) {
+	int roll = distance > CARS_AMIGA_DROP ? distance - CARS_AMIGA_DROP : 0;
+	int left = pCar->left + pCar->pPos[side] - roll * 2;
+	int bottom = 145 + (roll ? CARS_AMIGA_DROP : distance);
+	int turns = (incoming ? roll : roll + 1) / 2;
+	int frame = (4 - turns % 4) % 4;
+
+	cars__amigaJack(pCar, pSets, CARS_AMIGA_LIFTED, CARS_AMIGA_JACK_LEVEL, 123);
+	if (shadow) {
+		plat_drawImagePart(
+			pCar->shadow, 0, 0, 32, 4, left, bottom - 4, NULL
+		);
+	}
+	plat_drawImagePart(
+		pCar->wheel[incoming ? 2 : 0],
+		frame * 32,
+		0,
+		32,
+		pCar->tireHeight,
+		left,
+		bottom - pCar->tireHeight,
+		NULL
+	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Roll one old tire out.
+ *
+ * \param	pCar			Car sprites.
+ * \param	pSets			Wheel strips at each axle.
+ * \param	side			Index in the model's wheel offsets.
+ *
+ * \details	Port of TireChangeAnimation (Amiga 33:0d84), mover modes
+ *			13 and 11 of ScrollCarFrame (Amiga 0:01e8). The tire has its
+ *			own shadow as long as it rolls.
+ *
+ ******************************************************************************/
+static void cars__amigaTireOut(
 	const cars__Sprite * pCar,
 	int *				 pSets,
-	int					 side,
-	bool				 incoming
+	int					 side
 ) {
-	int axle = pCar->left + pCar->pPos[side];
-	int steps = CARS_AMIGA_DROP + (axle + 33) / 2;
-	int height = pCar->tireHeight;
+	int steps = CARS_AMIGA_DROP + (pCar->left + pCar->pPos[side] + 33) / 2;
 
+	screen_amigaWaitRetraces(
+		side == 0 ? CARS_AMIGA_WAIT_OUT : CARS_AMIGA_WAIT_OUT_2
+	);
 	pSets[side] = 1;
-	for (int step = 0; step <= steps; step++) {
-		int distance = incoming ? steps - step : step;
-		int roll =
-			distance > CARS_AMIGA_DROP ? distance - CARS_AMIGA_DROP : 0;
-		int left = axle - roll * 2;
-		int bottom = 145 + (roll ? CARS_AMIGA_DROP : distance);
-		int turns = (incoming ? roll : roll + 1) / 2;
-		int frame = (4 - turns % 4) % 4;
 
-		cars__amigaJack(
-			pCar, pSets, CARS_AMIGA_LIFTED, CARS_AMIGA_JACK_LEVEL, 123
-		);
-		if (roll || (incoming && distance == CARS_AMIGA_DROP)) {
-			plat_drawImagePart(
-				pCar->shadow, 0, 0, 32, 4, left, bottom - 4, NULL
-			);
-		}
-		plat_drawImagePart(
-			pCar->wheel[incoming ? 2 : 0],
-			frame * 32,
-			0,
-			32,
-			height,
-			left,
-			bottom - height,
-			NULL
+	for (int step = 0; step <= steps; step++) {
+		cars__amigaTire(
+			pCar, pSets, side, false, step, step > CARS_AMIGA_DROP
 		);
 		screen_amigaWaitRetraces(1);
+
+		if (step == CARS_AMIGA_DROP) {
+			screen_amigaWaitRetraces(CARS_AMIGA_WAIT_FLOOR);
+		}
 	}
-	if (incoming) {
-		pSets[side] = 2;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Bring one new tire in and fit it.
+ *
+ * \param	pCar			Car sprites.
+ * \param	pSets			Wheel strips at each axle.
+ * \param	side			Index in the model's wheel offsets.
+ *
+ * \details	Port of TireChangeAnimation (Amiga 33:0d84), mover modes
+ *			12 and 14 of ScrollCarFrame (Amiga 0:01e8). The tire keeps
+ *			its shadow until one retrace before it goes up.
+ *
+ ******************************************************************************/
+static void cars__amigaTireIn(
+	const cars__Sprite * pCar,
+	int *				 pSets,
+	int					 side
+) {
+	int steps = CARS_AMIGA_DROP + (pCar->left + pCar->pPos[side] + 33) / 2;
+
+	/* The tire is still beyond the left edge at the first distance. */
+	for (int distance = steps; distance >= 0; distance--) {
+		cars__amigaTire(
+			pCar, pSets, side, true, distance, distance >= CARS_AMIGA_DROP
+		);
+		screen_amigaWaitRetraces(1);
+
+		if (distance == steps) {
+			screen_amigaWaitRetraces(
+				side == 0 ? CARS_AMIGA_WAIT_IN : CARS_AMIGA_WAIT_IN_2
+			);
+		} else if (distance == CARS_AMIGA_DROP) {
+			screen_amigaWaitRetraces(CARS_AMIGA_WAIT_ARRIVED);
+			cars__amigaTire(pCar, pSets, side, true, distance, false);
+			screen_amigaWaitRetraces(1);
+		}
 	}
+	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_FITTED);
+
+	pSets[side] = 2;
+	cars__amigaJack(pCar, pSets, CARS_AMIGA_LIFTED, CARS_AMIGA_JACK_LEVEL, 123);
 }
 
 /** ****************************************************************************
@@ -1087,6 +1179,7 @@ void cars_amigaChangeTires(
 	car.wheel[1] = screen_amigaMasked(lib_indexFromAmigaId(288));
 	car.jack = screen_amigaMasked(lib_indexFromAmigaId(367));
 	video_amigaSetPointer(0);
+	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_JACK);
 	plat_drawImagePart(
 		screen_resourceImage(lib_indexFromAmigaId(366)),
 		0,
@@ -1110,14 +1203,17 @@ void cars_amigaChangeTires(
 	);
 	plat_copyRect(0, 1, 0, 73, 320, 117);
 	cars__amigaLift(&car, sets, true);
-	for (int pass = 0; pass < 2; pass++) {
-		for (int side = 0; side < 2; side++) {
-			cars__amigaRoll(&car, sets, side, pass != 0);
-		}
+	for (int side = 0; side < 2; side++) {
+		cars__amigaTireOut(&car, sets, side);
+	}
+	for (int side = 0; side < 2; side++) {
+		cars__amigaTireIn(&car, sets, side);
 	}
 	/* FUN_0019019e (Amiga 24:019e) picks the warble period. */
 	random_amigaRuntime();
+	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_LOWER);
 	cars__amigaLift(&car, sets, false);
+	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_END);
 	plat_copyRect(1, 0, 0, 73, 320, 117);
 	plat_drawImagePart(
 		screen_resourceImage(lib_indexFromAmigaId(366)),
