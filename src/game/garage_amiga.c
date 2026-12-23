@@ -48,6 +48,7 @@
 #define GARAGE_AMIGA_TIRES	   4
 
 #define GARAGE_AMIGA_BAY_RIGHT 214 /**< Right edge of the 00200a8c surface. */
+#define GARAGE_AMIGA_WIRES	   6   /**< Wires, after the six bolts. */
 
 #define GARAGE_AMIGA_CHOP	   0x438a /**< Screen 16 titles in hunk 57. */
 #define GARAGE_AMIGA_REBUILD   0x43a2
@@ -813,11 +814,13 @@ static uint8_t * garage__hoodLevel(
  * \param	car				Active car record.
  * \param	pPictures		Engine, intake and three carburetors.
  * \param	layout			Intake subtype.
- * \param	moving			Bolt to slide or -1.
+ * \param	moving			Changed bolt, GARAGE_AMIGA_WIRES or -1 for all.
  *
  * \details	Port of PC_1f38_35e4 (Amiga 0020061c), PC_1f38_3697 (002006ba)
  *			PC_1f38_37fc (002007a6), PC_1f38_40ca (00200c6c) and
- *			PC_1f38_3d1c (002009c8).
+ *			PC_1f38_3d1c (002009c8). A change restores and draws only
+ *			its own rectangle, so a carburetor fitted later keeps
+ *			covering the edge of its neighbor's bolt.
  *
  ******************************************************************************/
 static void garage__hoodBolts(
@@ -871,6 +874,12 @@ static void garage__hoodBolts(
 		}
 		left += 24;
 		screen_amigaHoodBox(bolt, left - 2, bottom - 13, 5, 15);
+		if (moving >= 0 && bolt != moving) {
+			continue;
+		}
+		if (bolt == moving) {
+			plat_copyRect(2, 0, left, bottom - 13, 8, 13);
+		}
 		if (bolt == moving && level < 2) {
 			int top = bottom - 13;
 			int start = level ? -9 : top + 3;
@@ -897,10 +906,15 @@ static void garage__hoodBolts(
 		plat_ImageHandle wire =
 			screen_amigaMasked(lib_indexFromAmigaId(picture));
 
+		if (moving == GARAGE_AMIGA_WIRES) {
+			plat_copyRect(2, 0, left - 12, top - 22, 37, 23);
+		}
 		left -= wires < 0 ? 9 : 12;
 		top -= wires < 0 ? 22 : 20;
 		screen_amigaHoodBox(6, left - 5, top - 7, 10, 15);
-		plat_drawImage(wire, left, top);
+		if (moving < 0 || moving == GARAGE_AMIGA_WIRES) {
+			plat_drawImage(wire, left, top);
+		}
 		plat_imageDestroy(wire);
 	}
 }
@@ -969,6 +983,26 @@ static void garage__hoodBay(
 	garage__hoodEngine(pPictures, layout);
 	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(296)), 224, 0);
 	plat_copyRect(0, 2, 24, 4, 200, 181);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Rebuild the clean bay on page two and leave the display alone.
+ *
+ * \param	pPictures		Engine, intake and three carburetors.
+ * \param	layout			Intake subtype.
+ *
+ * \details	A list saves the screen over the clean bay. The original keeps
+ *			the bay in a surface of its own.
+ *
+ ******************************************************************************/
+static void garage__hoodClean(
+	const int * pPictures,
+	int			layout
+) {
+	plat_selectPage(2);
+	garage__hoodEngine(pPictures, layout);
+	plat_selectPage(0);
 }
 
 /** ****************************************************************************
@@ -1067,6 +1101,8 @@ static void garage__hoodSpot(
  * \details	Port of PC_1f38_3a58 (Amiga 00200870). A fitted part also
  *			goes into the clean bay on page 2. 57:3bbc stays set, so
  *			the part always slides in from above row 4.
+ *			SlideSprite leaves its last frame on the screen, so a raised
+ *			part stays behind message 25.
  *
  ******************************************************************************/
 static void garage__hoodSlide(
@@ -1101,6 +1137,19 @@ static void garage__hoodSlide(
 		top,
 		4,
 		185
+	);
+
+	int skip = top < 4 ? 4 - top : 0;
+
+	plat_drawImagePart(
+		image,
+		0,
+		skip,
+		pPart->width,
+		pPart->height - skip,
+		left + 24,
+		top + skip,
+		NULL
 	);
 	plat_imageDestroy(image);
 }
@@ -1164,8 +1213,7 @@ static void garage__hoodFit(
 		);
 
 		/* The list saved the screen on page 2: rebuild the bay. */
-		garage__hoodBay(pPictures, *pLayout);
-		garage__hoodBolts(car, pPictures, *pLayout, -1);
+		garage__hoodClean(pPictures, *pLayout);
 		if (action != -3) {
 			return;
 		}
@@ -1276,6 +1324,7 @@ static void garage__hoodFit(
 		random_amigaRuntime();
 		if (slot == 0) {
 			*pSmall = picture == 290;
+			garage__hoodBolts(car, pPictures, *pLayout, GARAGE_AMIGA_WIRES);
 		} else if (slot == 1) {
 			*pLayout = layout;
 		}
@@ -1290,7 +1339,6 @@ static void garage__hoodFit(
 			if (bolt + number >= 3) {
 				pLevel[1] = 1;
 			}
-			plat_copyRect(2, 0, 24, 4, 200, 181);
 			garage__hoodBolts(car, pPictures, *pLayout, bolt + number);
 			/* PC_1f38_77e1 (Amiga 24:0180) uses the runtime generator. */
 			random_amigaRuntime();
@@ -1509,6 +1557,7 @@ void garage_amigaHood(
 
 			*pWires = (uint8_t)(-*pWires);
 			globals_gameTime += 59;
+			moving = GARAGE_AMIGA_WIRES;
 			if ((int8_t)*pWires == -1) {
 				released = 0;
 			}
@@ -1544,7 +1593,6 @@ void garage_amigaHood(
 			continue;
 		}
 
-		plat_copyRect(2, 0, 24, 4, 200, 181);
 		garage__hoodBolts(car, pictures, layout, moving);
 		if (released >= 0) {
 			garage__hoodRemove(car, pictures, layout, released);
