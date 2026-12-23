@@ -1538,7 +1538,8 @@ static void driving__advanceOpponent(void) {
  * \details	Port of FUN_1000_d992. Prepares the police model (0x19), matches its
  * 			gear to the current opponent speed, switches race paint to police
  * 			colors (5), copies the pictures 0..11 of the police car over the
- * 			opponent's (DS:0x7526 to DS:0x8ace), and stores 0.6 and
+ * 			opponent's (DS:0x7526 to DS:0x8ace; the Amiga version,
+ * 			51:0d86, all 13), and stores 0.6 and
  * 			0.8 of the cruiser's top speed (Amiga mode:
  * 			driving_amigaPoliceSpeeds).
  *
@@ -1562,7 +1563,9 @@ static void driving__spawnPolice(void) {
 		driving_setRaceColors(DRIVING_POLICE_COLOR);
 	}
 
-	for (int position = 0; position < DRIVING_POLICE_CARS; position++) {
+	int cars = amiga_active() ? ROADPIC_POSITIONS : DRIVING_POLICE_CARS;
+
+	for (int position = 0; position < cars; position++) {
 		roadpic_set.pOpponent[position] = roadpic_set.pPolice[position];
 	}
 

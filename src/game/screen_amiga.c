@@ -41,6 +41,7 @@
 #define SCREEN_POINTER		 0x19d0
 #define SCREEN_POINTER_SIZE	 18			/**< Bytes of a pointer record. */
 #define SCREEN_POINTER_ROWS	 6			/**< Record: rows of the shape. */
+#define SCREEN_POINTER_TALL	 17			/**< Most rows: the thumbs. */
 #define SCREEN_POINTER_X	 8			/**< Record: hot spot column. */
 #define SCREEN_POINTER_Y	 10			/**< Record: hot spot row. */
 #define SCREEN_STATION		 23			/**< Gas station hotspots. */
@@ -269,7 +270,7 @@ int screen_amigaText(
  *
  * \brief	Decode the two interleaved sprite planes.
  *
- * \param	number			Pointer record, one or two.
+ * \param	number			Pointer record, 1..6.
  *
  * \return	Pointer image, or zero on failure.
  *
@@ -279,12 +280,12 @@ int screen_amigaText(
 static plat_ImageHandle screen__amigaPointer(
 	int number
 ) {
-	uint8_t	 pixels[16 * 16];
+	uint8_t	 pixels[16 * SCREEN_POINTER_TALL];
 	unsigned record = SCREEN_POINTER + 18 * (unsigned)number;
 	uint32_t address = amiga_readU32(SCREEN_DATA, record);
 	unsigned rows = amiga_readU16(SCREEN_DATA, record + 6);
 
-	if (!rows || rows > 16) {
+	if (!rows || rows > SCREEN_POINTER_TALL) {
 		return 0;
 	}
 

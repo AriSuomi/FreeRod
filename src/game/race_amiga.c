@@ -52,7 +52,6 @@
 #define RACE_AMIGA_FMT_LOST_2 0x46d8 /**< A4-0x3928: "of the distance..." */
 #define RACE_AMIGA_TEXT_MAX	  64	 /**< Longest text read, with its NUL. */
 #define RACE_AMIGA_WINS		  0x4660 /**< u16[6]: message for each bet. */
-#define RACE_AMIGA_FINE		  0x4706 /**< "You have been fined $%2d ..." */
 #define RACE_AMIGA_PLUS_TIRES 0x4730 /**< "Plus tires !" */
 #define RACE_AMIGA_PARTS	  0x1ae8 /**< "$123 for parts and ..." */
 #define RACE_AMIGA_REPAIR	  0x1b20 /**< "Damn. It'll cost $123 ..." */
@@ -66,7 +65,6 @@
 #define RACE_AMIGA_LUCK			0x4e /**< "Beginner's luck, punk!" */
 #define RACE_AMIGA_GOOD			0x4f /**< "You ran a good race." */
 #define RACE_AMIGA_JUMPED		0x50 /**< "Ya jumped the light" */
-#define RACE_AMIGA_DEBTS		0x51 /**< "You've been sentenced" */
 #define RACE_AMIGA_WALK			0x52 /**< "Take a walk, sucker." */
 #define RACE_AMIGA_LOSE			0x53 /**< "You lose, sucker." */
 #define RACE_AMIGA_CLOSE		0x54 /**< "Close, but no cigar" */
@@ -99,8 +97,8 @@
 #define RACE_AMIGA_WRITE_LEFT  0x5e /**< Column of the ticket's texts. */
 #define RACE_AMIGA_NAME_TOP	   0x68 /**< Row of the player's name. */
 #define RACE_AMIGA_MODEL_TOP   0x83 /**< Row of the car's model. */
-#define RACE_AMIGA_FINE_WAIT   250	/**< Units the fine shows. */
-#define RACE_AMIGA_PAID_WAIT   50	/**< Units the paid fine shows. */
+#define RACE_AMIGA_FINE_WAIT   250	/**< Units the ticket shows. */
+#define RACE_AMIGA_PAID_WAIT   50	/**< Units after it, or in 0x51. */
 
 /*******************************************************************************
 ;
@@ -342,15 +340,13 @@ static int16_t race__amigaWon(
  * 			fine.
  *
  * \details	Part of PC_1000_c613 (Amiga 53:047e). The fine is that of
- * 			race__fined. PC_1000_bf94 leaves 57:1544 at 0, and no code
- * 			seen sets it before the end, so the original may draw the
- * 			fine, the message and the money without showing them. Not
- * 			checked in an emulator: the port shows them, as the PC does.
+ * 			race__fined. PC_1000_bf94 leaves 57:1544 at 0, so the
+ * 			original draws the fine, message 0x51 and the new bankroll
+ * 			without ever showing them (seen in Copperline): only the
+ * 			ticket and the waits remain. The street sets it again.
  *
  ******************************************************************************/
 static int16_t race__amigaFined(void) {
-	char	format[RACE_AMIGA_TEXT_MAX];
-	char	text[RACE_AMIGA_TEXT_MAX];
 	int16_t fine = 0;
 	int16_t speed = exe_readS16(RACE_SPEED);
 
@@ -368,25 +364,17 @@ static int16_t race__amigaFined(void) {
 		fine += RACE_FINE_1;
 	}
 
-	race__amigaText(RACE_AMIGA_FINE, format);
-	snprintf(text, sizeof text, format, fine);
-	screen_amigaShowStatus(text);
 	screen_amigaWaitStatus(RACE_AMIGA_FINE_WAIT);
 
 	int32_t money = (int32_t)exe_readU32(STATE_MONEY);
 
-	if (money < fine) {
-		screen_amigaMessage(RACE_AMIGA_DEBTS, 0);
-		race__amigaAddMoney(-(int16_t)money);
+	bool jailed = money < fine;
 
-		return RACE_JAILED;
-	}
-
-	race__amigaAddMoney(-fine);
+	money += jailed ? -(int16_t)money : -fine;
+	exe_writeU32(STATE_MONEY, (uint32_t)money);
 	screen_amigaWaitStatus(RACE_AMIGA_PAID_WAIT);
-	screen_amigaShowStatus(NULL);
 
-	return RACE_STREET;
+	return jailed ? RACE_JAILED : RACE_STREET;
 }
 
 /** ****************************************************************************
