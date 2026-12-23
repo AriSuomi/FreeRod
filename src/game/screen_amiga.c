@@ -55,6 +55,10 @@
 #define SCREEN_SELL_LABEL	 0x3a1ad9	/**< "Sell it", screen 7 in sales. */
 #define SCREEN_NAMES		 17			/**< List of opponents. */
 #define SCREEN_NAME_ROWS	 9			/**< Rows of that list. */
+#define SCREEN_LOAD			 27			/**< Saved games to load. */
+#define SCREEN_SAVE			 29			/**< Slots to save in. */
+#define SCREEN_SAVE_FIELD	 16			/**< Record of its name field. */
+#define SCREEN_CARET		 5			/**< Units the caret stays on or off. */
 #define SCREEN_UNSET		 0xffffffff /**< Label after OpenScreen. */
 
 #define SCREEN_BANKROLL		 0x15e8
@@ -127,6 +131,28 @@ static int16_t screen__amigaEdit(
 	int	   top,
 	char * pText,
 	int	   limit
+);
+
+static void screen__amigaField(
+	int			 left,
+	int			 top,
+	int			 width,
+	const char * pText,
+	bool		 caret
+);
+
+static bool screen__amigaType(
+	char *	 pText,
+	int		 limit,
+	uint16_t key,
+	bool	 numeric
+);
+
+static void screen__amigaSlot(
+	uint32_t	 base,
+	int			 row,
+	const char * pName,
+	uint8_t		 color
 );
 
 /*******************************************************************************
@@ -638,6 +664,24 @@ static int16_t screen__amigaEvent(
 		return 0;
 	}
 
+	/* Typing a name leaves the marked row and the label alone. */
+	if (screen == SCREEN_SAVE && key) {
+		return 0;
+	}
+
+	if (screen == SCREEN_LOAD || screen == SCREEN_SAVE) {
+		int row = screen == SCREEN_LOAD ? event : -event;
+
+		if (label != screen__listLabel) {
+			screen__amigaStatus(label);
+			screen__listLabel = label;
+		}
+
+		/* The buttons are the other sign or above the rows. */
+		*pHover = row > 0 ? (uint32_t)row : 0;
+		return 0;
+	}
+
 	if (label != *pHover) {
 		screen__amigaStatus(label);
 		*pHover = label;
@@ -711,7 +755,9 @@ static int16_t screen__amigaWait(
 		if (++signals % 6 == 0) {
 			globals_gameTime++;
 			if (pKey) {
-				if (signals == 30) {
+				int units = screen__timeout ? screen__timeout : SCREEN_CARET;
+
+				if (signals == 6 * units) {
 					return 0;
 				}
 				continue;
@@ -1204,6 +1250,76 @@ int16_t screen_amigaInput(
 
 /** ****************************************************************************
  *
+ * \brief	Draw the text of an input field.
+ *
+ * \param	left			First column.
+ * \param	top				First row.
+ * \param	width			Width of the field, saved on page 1.
+ * \param	pText			The text.
+ * \param	caret			Draw the caret after it.
+ *
+ ******************************************************************************/
+static void screen__amigaField(
+	int			 left,
+	int			 top,
+	int			 width,
+	const char * pText,
+	bool		 caret
+) {
+	plat_copyRect(1, 0, left, top, width, 8);
+
+	int advance = screen_amigaText(left, top, pText, globals_textColor);
+
+	if (caret) {
+		plat_fillRect(left + advance, top, 1, 8, globals_textColor);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Change a text with a key.
+ *
+ * \param	pText			Text buffer, limit + 1 bytes.
+ * \param	limit			Maximum number of characters.
+ * \param	key				Key code, 0 for none.
+ * \param	numeric			Take digits only.
+ *
+ * \retval	true	A key for texts, which also shows the caret.
+ * \retval	false	Another key.
+ *
+ * \details	TextInputKey (Amiga 28:0108).
+ *
+ ******************************************************************************/
+static bool screen__amigaType(
+	char *	 pText,
+	int		 limit,
+	uint16_t key,
+	bool	 numeric
+) {
+	int length = (int)strlen(pText);
+
+	if (key == 8) {
+		if (length > 0) {
+			pText[length - 1] = 0;
+		}
+
+		return true;
+	}
+
+	if (key < (numeric ? '0' : ' ') || key > (numeric ? '9' : 'Z')) {
+		return false;
+	}
+
+	if (length < limit) {
+		pText[length] = (char)key;
+		pText[length + 1] = 0;
+	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Edit a text at a place without a screen.
  *
  * \param	left			First column.
@@ -1259,7 +1375,6 @@ static int16_t screen__amigaEdit(
 	int	   limit
 ) {
 	int				 width = limit * 6 + 1;
-	int				 length = (int)strlen(pText);
 	bool			 caret = true;
 	bool			 numeric = screen == SCREEN_PRICE;
 	int16_t			 event;
@@ -1276,32 +1391,17 @@ static int16_t screen__amigaEdit(
 	for (;;) {
 		uint16_t key = 0;
 
-		plat_copyRect(1, 0, left, top, width, 8);
-		int advance = screen_amigaText(left, top, pText, globals_textColor);
-
-		if (caret) {
-			plat_fillRect(left + advance, top, 1, 8, globals_textColor);
-		}
+		screen__amigaField(left, top, width, pText, caret);
 		event = screen__amigaWait(screen, pointer, number, &hover, &key);
 		if (event < 0 || key == 13) {
-			if (event == -22 || !numeric || length > 0) {
+			if (event == -22 || !numeric || pText[0]) {
 				break;
 			}
 			continue;
 		}
 		if (!event) {
 			caret = !caret;
-		} else if (key == 8) {
-			if (length > 0) {
-				pText[--length] = 0;
-			}
-			caret = true;
-		} else if (numeric ? key >= '0' && key <= '9'
-						   : key >= ' ' && key <= 'Z') {
-			if (length < limit) {
-				pText[length++] = (char)key;
-				pText[length] = 0;
-			}
+		} else if (screen__amigaType(pText, limit, key, numeric)) {
 			caret = true;
 		}
 	}
@@ -1310,8 +1410,7 @@ static int16_t screen__amigaEdit(
 	input_amigaModifyIdcmp(0);
 	plat_setCursor(0, 0, 0, 0, 0);
 	plat_imageDestroy(pointer);
-	plat_copyRect(1, 0, left, top, width, 8);
-	screen_amigaText(left, top, pText, globals_textColor);
+	screen__amigaField(left, top, width, pText, false);
 	return event < 0 ? event : 0;
 }
 
@@ -1600,6 +1699,7 @@ void screen_amigaMessageAt(
  * \param	screen			Screen number (57:30cc).
  * \param	pTexts			A text for each text record, NULL for the
  *							record's own.
+ * \param	count			Entries of pTexts, later records use their own.
  * \param	skipped			Event of a record left out, 0 for none.
  *
  * \details	Loop of OpenScreen (Amiga 4:0510) over the records with bit
@@ -1610,6 +1710,7 @@ void screen_amigaMessageAt(
 void screen_amigaOpen(
 	int					 screen,
 	const char * const * pTexts,
+	int					 count,
 	int					 skipped
 ) {
 	uint32_t entry = SCREEN_SCREENS + (uint32_t)screen * 4;
@@ -1635,7 +1736,7 @@ void screen_amigaOpen(
 				screen__amigaButton(item, 0);
 			}
 		} else if (flags & SCREEN_FLAG_TEXT) {
-			const char * pText = pTexts ? pTexts[texts] : NULL;
+			const char * pText = texts < count ? pTexts[texts] : NULL;
 
 			texts++;
 			pText = pText ? pText : amigads_text(label);
@@ -1661,6 +1762,7 @@ void screen_amigaOpen(
  *
  * \param	screen			25 or 26.
  * \param	pTexts			Its texts, as in screen_amigaOpen.
+ * \param	count			Entries of pTexts.
  * \param	canPay			The player can pay: there is a Fix it button.
  *
  * \return	1 to fix the car, 2 to junk it.
@@ -1673,12 +1775,13 @@ void screen_amigaOpen(
 int16_t screen_amigaTow(
 	int					 screen,
 	const char * const * pTexts,
+	int					 count,
 	bool				 canPay
 ) {
 	int16_t event;
 
 	screen__noFix = !canPay;
-	screen_amigaOpen(screen, pTexts, canPay ? 0 : 1);
+	screen_amigaOpen(screen, pTexts, count, canPay ? 0 : 1);
 
 	do {
 		event = screen_amigaSelect(screen);
@@ -2019,6 +2122,230 @@ int screen_amigaNames(
 	plat_setCursor(0, 0, 0, 0, 0);
 	plat_imageDestroy(pointer);
 	plat_copyRect(2, 0, 84, 36, 168, 124);
+
+	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Show a small screen over the picture until a button.
+ *
+ * \param	screen			Screen number (57:30cc).
+ * \param	pText			Its text, NULL for the record's own.
+ *
+ * \return	Selected event.
+ *
+ * \details	Port of RunScreenSaved (Amiga 4:072a) for the screens 28 and
+ *			30, whose first record is the panel around the others.
+ *
+ ******************************************************************************/
+int16_t screen_amigaDialog(
+	int			 screen,
+	const char * pText
+) {
+	const char * pTexts[1] = { pText };
+	uint32_t	 entry = SCREEN_SCREENS + (uint32_t)screen * 4;
+	uint32_t	 panel = amiga_readU32(SCREEN_DATA, entry) & 0xffff;
+	int			 left = amiga_readU16(SCREEN_DATA, panel + 10) - 3;
+	int			 top = amiga_readU16(SCREEN_DATA, panel + 12) - 3;
+	int			 width = amiga_readU16(SCREEN_DATA, panel + 14) + 3 - left;
+	int			 height = amiga_readU16(SCREEN_DATA, panel + 16) + 3 - top;
+
+	plat_copyRect(0, 2, left, top, width, height);
+	screen_amigaOpen(screen, pTexts, 1, 0);
+
+	int16_t event = screen_amigaSelect(screen);
+
+	plat_copyRect(2, 0, left, top, width, height);
+
+	return event;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw a name of the lists of saved games.
+ *
+ * \param	base			Offset of the list's first record.
+ * \param	row				Row, 0..14.
+ * \param	pName			The name.
+ * \param	color			Text color.
+ *
+ * \details	FUN_00050852 (Amiga 4:0852) without a condition.
+ *
+ ******************************************************************************/
+static void screen__amigaSlot(
+	uint32_t	 base,
+	int			 row,
+	const char * pName,
+	uint8_t		 color
+) {
+	uint32_t record = base + (uint32_t)row * SCREEN_RECORD;
+
+	screen_amigaText(
+		amiga_readU16(SCREEN_DATA, record + 10),
+		amiga_readU16(SCREEN_DATA, record + 12),
+		pName,
+		color
+	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Draw or remove the box around a row of saved games.
+ *
+ * \param	screen			SCREEN_LOAD or SCREEN_SAVE.
+ * \param	row				Row, 0..14.
+ * \param	marked			true: draw it. false: remove it.
+ *
+ * \details	DrawBox (Amiga 7:0276): lines just outside the row, in the
+ *			line or the background color of the list. It leaves the
+ *			list's colors set.
+ *
+ ******************************************************************************/
+void screen_amigaSlotBox(
+	int	 screen,
+	int	 row,
+	bool marked
+) {
+	uint32_t entry = SCREEN_SCREENS + (uint32_t)screen * 4;
+	uint32_t base = amiga_readU32(SCREEN_DATA, entry) & 0xffff;
+	uint32_t record = base + (uint32_t)row * SCREEN_RECORD;
+	int		 left = amiga_readU16(SCREEN_DATA, record + 10);
+	int		 top = amiga_readU16(SCREEN_DATA, record + 12);
+	int		 width = amiga_readU16(SCREEN_DATA, record + 14) - left;
+
+	video_amigaUiColors((int16_t)amiga_readU16(SCREEN_DATA, base + 6));
+
+	uint8_t color = marked ? video_amigaUiColor3 : globals_fillColor;
+
+	plat_fillRect(left - 1, top - 1, 1, 10, color);
+	plat_fillRect(left + width, top - 1, 1, 10, color);
+	plat_fillRect(left, top - 1, width, 1, color);
+	plat_fillRect(left, top + 8, width, 1, color);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Choose a saved game, and type its name when saving.
+ *
+ * \param	screen			SCREEN_LOAD or SCREEN_SAVE.
+ * \param	pNames			Names of the rows.
+ * \param	count			Names, 1..15.
+ * \param	pSelected		Selected row.
+ * \param	pText			Typed name (16 bytes), NULL for SCREEN_LOAD.
+ *
+ * \return	Event of the button.
+ *
+ * \details	RunList (Amiga 4:08c4) for screen 27, whose rows have the
+ *			events 1..15 and no caption, and FUN_00051046 (4:1046) for
+ *			screen 29 with the events -1..-15 and the text input. The
+ *			buttons are part of the pictures. Both look at the pointer
+ *			once a unit, and a row under it gets the line color.
+ *
+ ******************************************************************************/
+int screen_amigaSlots(
+	int					 screen,
+	const char * const * pNames,
+	int					 count,
+	int *				 pSelected,
+	char *				 pText
+) {
+	uint32_t entry = SCREEN_SCREENS + (uint32_t)screen * 4;
+	uint32_t base = amiga_readU32(SCREEN_DATA, entry) & 0xffff;
+	uint32_t field = base + SCREEN_SAVE_FIELD * SCREEN_RECORD;
+	int		 left = amiga_readU16(SCREEN_DATA, field + 10);
+	int		 top = amiga_readU16(SCREEN_DATA, field + 12);
+	int		 limit = (amiga_readU16(SCREEN_DATA, field + 14) - left) / 6;
+	int		 width = limit * 6 + 1;
+	int		 marked = -1;
+	int		 units = 0;
+	bool	 caret = true;
+	uint32_t hover = 0;
+	int		 event;
+
+	video_amigaUiColors((int16_t)amiga_readU16(SCREEN_DATA, base + 6));
+
+	uint8_t ink = globals_textColor;
+	uint8_t line = video_amigaUiColor3;
+
+	for (int row = 0; row < count; row++) {
+		screen__amigaSlot(base, row, pNames[row], ink);
+	}
+
+	screen_amigaSlotBox(screen, *pSelected, true);
+
+	if (pText) {
+		uint32_t mouse =
+			INPUT_AMIGA_IDCMP_MOUSEMOVE | INPUT_AMIGA_IDCMP_MOUSEBUTTONS;
+
+		plat_copyRect(0, 1, left, top, width, 8);
+		screen__amigaField(left, top, width, pText, caret);
+		input_amigaSetTextInput(true);
+		input_amigaModifyIdcmp(INPUT_AMIGA_IDCMP_RAWKEY | mouse);
+	}
+
+	int				 number = video_amigaPointer;
+	plat_ImageHandle pointer = screen__amigaPointer(number);
+
+	screen__listLabel = SCREEN_UNSET;
+	screen__timeout = 1;
+
+	for (;;) {
+		uint16_t key = 0;
+
+		event = screen__amigaWait(
+			screen, pointer, number, &hover, pText ? &key : NULL
+		);
+
+		if (event == 0) {
+			int under = hover <= (uint32_t)count ? (int)hover - 1 : -1;
+
+			if (under != marked) {
+				if (under >= 0) {
+					screen__amigaSlot(base, under, pNames[under], line);
+				}
+
+				if (marked >= 0) {
+					screen__amigaSlot(base, marked, pNames[marked], ink);
+				}
+
+				marked = under;
+			}
+
+			if (pText && ++units == SCREEN_CARET) {
+				units = 0;
+				caret = !caret;
+				screen__amigaField(left, top, width, pText, caret);
+			}
+
+			continue;
+		}
+
+		int row = pText ? -1 - event : event - 1;
+
+		if (pText && event > 0) {
+			if (screen__amigaType(pText, limit, key, false)) {
+				caret = true;
+				screen__amigaField(left, top, width, pText, caret);
+			}
+		} else if (row >= 0 && row < count) {
+			screen_amigaSlotBox(screen, *pSelected, false);
+			screen_amigaSlotBox(screen, row, true);
+			*pSelected = row;
+		} else if (event < 0) {
+			break;
+		}
+	}
+
+	screen__timeout = 0;
+	input_amigaSetTextInput(false);
+	input_amigaModifyIdcmp(0);
+	plat_setCursor(0, 0, 0, 0, 0);
+	plat_imageDestroy(pointer);
+
+	if (pText) {
+		screen__amigaField(left, top, width, pText, false);
+	}
 
 	return event;
 }

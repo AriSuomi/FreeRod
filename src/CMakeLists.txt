@@ -59,6 +59,7 @@ add_library(freerod_core STATIC
     game/roadcar.c
     game/roadview.c
     game/save.c
+    game/save_amiga.c
     game/screen.c
     game/screen_amiga.c
     game/text.c

@@ -175,7 +175,7 @@ int16_t fame_amigaDialog(void) {
 	screen_amigaInitStatus();
 	plat_fillRect(0, 0, PLAT_WIDTH, FAME_AMIGA_HEIGHT, 0);
 	fame__amigaBox();
-	screen_amigaOpen(FAME_AMIGA_DIALOG, NULL, 0);
+	screen_amigaOpen(FAME_AMIGA_DIALOG, NULL, 0, 0);
 
 	do {
 		result = screen_amigaSelect(FAME_AMIGA_DIALOG);

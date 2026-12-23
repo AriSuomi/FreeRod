@@ -470,6 +470,7 @@ static int16_t race__amigaTow(
 	int16_t			   event = screen_amigaTow(
 		   parts ? RACE_AMIGA_PARTS_SCREEN : RACE_AMIGA_FIX_SCREEN,
 		parts ? pParts : pParts + 1,
+		parts ? 3 : 2,
 		canPay
 	);
 
@@ -698,7 +699,7 @@ void race_amigaShowTimes(void) {
 
 	const char * const pTexts[2] = { pLine1, pLine2 };
 
-	screen_amigaOpen(RACE_AMIGA_TIMES, pTexts, 0);
+	screen_amigaOpen(RACE_AMIGA_TIMES, pTexts, 2, 0);
 }
 
 /** ****************************************************************************

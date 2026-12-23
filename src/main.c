@@ -8,8 +8,7 @@
  * 			(1000:066f), the opening (logo, title, credits), the manual
  * 			question and the loading of the game data (FUN_1000_39c0),
  * 			then the game. Quit ends the program. The resource viewer
- * 			opens with --viewer, and in Amiga mode where loading or
- * 			saving a game is not ported yet.
+ * 			opens with --viewer.
  *
  * 			Opening: Enter, Esc, Space or a mouse click skips a screen.
  * 			Viewer: Right/Left (or PageDown/PageUp) = next/previous
@@ -609,7 +608,6 @@ int main(
 				plat_log("Amiga game result %d", (int)result);
 			}
 
-			/* Other results load or save a game, which is A8. */
 			quit = result == 0;
 		}
 	} else if (!options.viewerOnly) {

@@ -287,12 +287,14 @@ void screen_amigaMessageAt(
 void screen_amigaOpen(
 	int					 screen,
 	const char * const * pTexts,
+	int					 count,
 	int					 skipped
 );
 
 int16_t screen_amigaTow(
 	int					 screen,
 	const char * const * pTexts,
+	int					 count,
 	bool				 canPay
 );
 
@@ -430,6 +432,25 @@ bool screen_amigaOffer(
 int screen_amigaPrice(
 	const char * pTitle,
 	char *		 pDigits
+);
+
+int16_t screen_amigaDialog(
+	int			 screen,
+	const char * pText
+);
+
+int screen_amigaSlots(
+	int					 screen,
+	const char * const * pNames,
+	int					 count,
+	int *				 pSelected,
+	char *				 pText
+);
+
+void screen_amigaSlotBox(
+	int	 screen,
+	int	 row,
+	bool marked
 );
 
 int screen_amigaList(

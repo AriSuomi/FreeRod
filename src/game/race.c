@@ -513,6 +513,13 @@ void race_takeCar(void) {
 	}
 
 	*exe_data((uint16_t)(wonAt + STATE_CAR_FLAGS)) = mods;
+
+	/* The Amiga copies the whole byte, which only a saved game shows. */
+	if (amiga_active()) {
+		*exe_data((uint16_t)(wonAt + STATE_CAR_UNKNOWN_24)) =
+			pAd[RACE_AD_BODY] & CARS_FLAG_BLOWER;
+	}
+
 	*exe_data((uint16_t)(wonAt + STATE_CAR_PAINT)) = pAd[RACE_AD_PAINT];
 
 	uint16_t carAt = exe_readU16(STATE_CAR);

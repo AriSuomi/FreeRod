@@ -140,8 +140,6 @@
 #define STREET_RANKED	  21	/**< Records FUN_1000_9646 looks at. */
 #define STREET_AD_NAME	  6		/**< u16: the driver's name, from DS:0x2c02. */
 #define STREET_AD_HOOD	  4		/**< u16: the open hood resource. */
-#define STREET_AD_RACES	  12	/**< s8: races against the player. */
-#define STREET_AD_WINS	  13	/**< s8: races the opponent won against us. */
 #define STREET_GONE		  (-1)	/**< STREET_AD_STATE: gone. */
 #define STREET_DEMO_MODEL 25	/**< Model of the demo's ad. */
 #define STREET_TABLE	  64	/**< Words of the ranking table. */

@@ -33,6 +33,8 @@
 #define STREET_NOBODY	  21	 /**< Index of the car without a driver. */
 #define STREET_LISTED	  22	 /**< Records the list of opponents shows. */
 #define STREET_AD_STATE	  11	 /**< s8: -1 gone, 1 met, else not met yet. */
+#define STREET_AD_RACES	  12	 /**< s8: races against the player. */
+#define STREET_AD_WINS	  13	 /**< s8: races the opponent won against us. */
 #define STREET_MET		  1		 /**< STREET_AD_STATE: met. */
 
 /*

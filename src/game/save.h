@@ -24,6 +24,8 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#define SAVE_AMIGA_CANCELLED 1003 /**< save_amigaLoad: no game picked. */
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -49,6 +51,10 @@ void save_scanSlots(
 int16_t save_load(void);
 
 void save_save(void);
+
+int16_t save_amigaLoad(void);
+
+void save_amigaSave(void);
 
 bool save_dumpState(
 	const char * pPath

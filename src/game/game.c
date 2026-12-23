@@ -87,6 +87,7 @@
 #define GAME_QUIT_END		  (-20)	 /**< Quit dialog: end the program. */
 #define GAME_QUIT_SAVE		  (-3)	 /**< Quit dialog: save the game. */
 #define GAME_QUIT_CANCEL	  (-4)	 /**< Quit dialog: back to the garage. */
+#define GAME_AMIGA_SAVE		  (-23)	 /**< Amiga quit dialog: save. */
 #define GAME_QUIT_ESCAPE	  (-22)	 /**< Quit dialog: Esc. */
 #define GAME_END_BROKE		  0x10	 /**< globals_endFlags: broke. */
 
@@ -143,6 +144,12 @@ static int16_t game__newGame(void);
 static int16_t game__amigaNewGame(void);
 
 static int16_t game__amigaEnd(void);
+
+static void game__amigaStart(
+	int16_t choice,
+	bool	running,
+	bool *	pLoaded
+);
 
 static void game__makeAds(void);
 
@@ -1055,8 +1062,7 @@ static int game__amigaWarning(
  *
  * \brief	Enter the Amiga game after the manual question.
  *
- * \return	Zero when the player quit, or the pending menu action: load
- *			(-2) or save (-23) a game, which are not ported yet.
+ * \return	Zero, when the player quit.
  *
  * \details	Garage dispatch of MainLoop (Amiga 48:09ae). Resume
  *			screen zero after overlays without repeating the fade.
@@ -1075,17 +1081,22 @@ static int game__amigaWarning(
  ******************************************************************************/
 int16_t game_amigaRun(void) {
 	*exe_data(STATE_PLAYER_NAME) = 0;
-	int16_t result = game__amigaNewGame();
 
-	bool revisit = false;
+	bool	loaded;
+	int16_t result;
+	bool	revisit = false;
 
-	while (!result) {
+	game__amigaStart(GAME_NEW, false, &loaded);
+
+	for (;;) {
 		int16_t mode = GARAGE_AMIGA_DRIVE_IN;
 
 		if (revisit && exe_readU16(STATE_CAR)) {
 			mode = GARAGE_AMIGA_PARKED;
 		}
-		paper_amigaShow();
+		if (!loaded) {
+			paper_amigaShow();
+		}
 		if (revisit) {
 			if (!exe_readU16(STATE_CAR)) {
 				mode = exe_readU16(STATE_STORED_CARS) ? GARAGE_AMIGA_DRIVE_IN
@@ -1095,6 +1106,7 @@ int16_t game_amigaRun(void) {
 		}
 		garage_amigaShow(mode);
 		revisit = true;
+		loaded = false;
 
 		for (;;) {
 			calendar_checkEnd();
@@ -1103,6 +1115,7 @@ int16_t game_amigaRun(void) {
 				if (result == FAME_END_QUIT) {
 					return 0;
 				}
+				game__amigaStart(result, false, &loaded);
 				revisit = false;
 				break;
 			}
@@ -1212,20 +1225,22 @@ int16_t game_amigaRun(void) {
 				case GAME_CHOICE_QUIT:
 					result = screen_amigaQuit();
 					if (result == GAME_QUIT_ESCAPE) {
-						result = 0;
 						break;
 					}
 					warning = game__amigaFull(false);
-					if (result == -23 && warning) {
+					if (result == GAME_AMIGA_SAVE && warning) {
 						screen_amigaMessage(warning, 0);
-						result = 0;
 						break;
 					}
-					if (result != -1) {
-						return result == GAME_QUIT_END ? 0 : result;
+					if (result == GAME_AMIGA_SAVE) {
+						save_amigaSave();
+						garage_amigaShow(GARAGE_AMIGA_PARKED);
+						break;
 					}
-					*exe_data(STATE_PLAYER_NAME) = 0;
-					result = game__amigaNewGame();
+					if (result == GAME_QUIT_END) {
+						return 0;
+					}
+					game__amigaStart(result, true, &loaded);
 					revisit = false;
 					break;
 
@@ -1238,15 +1253,13 @@ int16_t game_amigaRun(void) {
 			}
 		}
 	}
-	return result;
 }
 
 /** ****************************************************************************
  *
  * \brief	Show the hall of fame and ask how to go on.
  *
- * \return	Zero when a new game started, FAME_END_QUIT to end the program
- *			or the pending menu action (-2: load a game).
+ * \return	GAME_NEW, GAME_NAME_OLD_GAME or FAME_END_QUIT.
  *
  * \details	End of the game in MainLoop (Amiga 48:0a34). A new game keeps
  *			the player's name on the license. The summer's message and
@@ -1262,9 +1275,45 @@ static int16_t game__amigaEnd(void) {
 	fame_amigaShow((globals_endFlags & FAME_END_WON) != 0);
 	globals_endFlags = 0;
 
-	int16_t result = fame_amigaDialog();
+	return fame_amigaDialog();
+}
 
-	return result == GAME_NEW ? game__amigaNewGame() : result;
+/** ****************************************************************************
+ *
+ * \brief	Start a new game or load one.
+ *
+ * \param	choice			GAME_NEW, or GAME_NAME_OLD_GAME to load.
+ * \param	running			A game is there to go back to.
+ * \param	pLoaded			Output: go to the garage without the newspaper.
+ *
+ * \details	Start of MainLoop (Amiga 48:09ae). Without a game picked the
+ *			player returns to the old one, whose car drives in, or to
+ *			the license when there is none.
+ *
+ ******************************************************************************/
+static void game__amigaStart(
+	int16_t choice,
+	bool	running,
+	bool *	pLoaded
+) {
+	int16_t result;
+
+	do {
+		*pLoaded = choice != GAME_NEW;
+
+		if (choice == GAME_NEW) {
+			running = false;
+			result = game__amigaNewGame();
+		} else {
+			result = save_amigaLoad();
+		}
+
+		if (result == SAVE_AMIGA_CANCELLED) {
+			result = running ? 0 : GAME_NEW;
+		}
+
+		choice = result;
+	} while (result != 0);
 }
 
 /** ****************************************************************************
@@ -1288,6 +1337,7 @@ static int16_t game__amigaNewGame(void) {
 		GAME_NAME_TOP
 	);
 	video_amigaSetScreen(0x80);
+	screen_amigaInitStatus();
 	video_amigaSetPointer(2);
 
 	int16_t result =
