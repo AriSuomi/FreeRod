@@ -1062,7 +1062,7 @@ static int game__amigaWarning(
  *			screen zero after overlays without repeating the fade.
  *			The gas station (15) follows MakeDrivingRecord, sets
  *			57:451c to 3, drives there (PC_1000_8d26), adds 300 time
- *			units, clears 57:3673 (meaning unknown) and runs
+ *			units, clears 57:3673 (no music, A9) and runs
  *			PC_1000_b8a1 (Amiga 54:0656); another 300 units later the
  *			garage comes back with mode 1. The street (2) works the
  *			same with 57:451c = 2 and PC_1000_ab8b (Amiga 43:18d8).

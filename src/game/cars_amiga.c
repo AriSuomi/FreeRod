@@ -1643,8 +1643,10 @@ static void cars__amigaRollIn(
  *			starts a sound, and the rest less two follows at one pixel.
  *			Then FUN_00010604 moves two pixels per step from the rest
  *			on while the window loses a word on the left every word,
- *			its right edge fixed, until one word is left. A rest of 15
- *			would never end in the original; the port stops at 16.
+ *			its right edge fixed, until one word is left. The rest is
+ *			0 or 8, as all bodies are a multiple of 8 wide. With a rest
+ *			of 8 the window reaches column 336 and restores the floor in
+ *			the first word of the next rows, which never shows.
  *
  ******************************************************************************/
 void cars_amigaSceneOut(

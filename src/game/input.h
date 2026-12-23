@@ -186,8 +186,8 @@ uint16_t input_amigaEffectsOff(void);
 
 bool input_amigaMusicOn(void);
 
-void input_amigaSetMusicLoaded(
-	bool loaded
+void input_amigaSetMusicAllowed(
+	bool allowed
 );
 
 #endif // GAME_INPUT_H_INCLUDED

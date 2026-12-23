@@ -362,9 +362,10 @@ static uint16_t input__amigaEffectsOff;
 static bool input__amigaMusicOn;
 
 /**
- * Music loaded: the byte at 57:0x3673; M does nothing without it.
+ * Music allowed here: the byte at 57:0x3673. Without it M does nothing and
+ * 16:11f4 starts no music. See docs/amiga.md, A9 for where it changes.
  */
-static bool input__amigaMusicLoaded;
+static bool input__amigaMusicAllowed;
 
 /**
  * Text input other than numbers runs: the word at 57:0x3bb4. The space bar
@@ -855,15 +856,15 @@ bool input_amigaMusicOn(void) {
 
 /** ****************************************************************************
  *
- * \brief	Tell the handler whether music is loaded.
+ * \brief	Tell the handler whether music may play here.
  *
- * \param	loaded			New value of the byte at 57:0x3673.
+ * \param	allowed			New value of the byte at 57:0x3673.
  *
  ******************************************************************************/
-void input_amigaSetMusicLoaded(
-	bool loaded
+void input_amigaSetMusicAllowed(
+	bool allowed
 ) {
-	input__amigaMusicLoaded = loaded;
+	input__amigaMusicAllowed = allowed;
 }
 
 /** ****************************************************************************
@@ -1126,7 +1127,7 @@ static void input__amigaSend(
  * 			repeats and its release are dropped (57:0x3b58). Ctrl toggles
  * 			the sound effects (57:0x3b36 bit 0, then 21:03ec, which also
  * 			stops the 4 channels: A9). M, outside text input and with
- * 			music loaded, starts the music (17:01f4) or stops it (17:019a,
+ * 			music allowed, starts the music (16:11f4) or stops it (16:119a,
  * 			57:0x698c = 0: A9). Other keys, mouse buttons and fire set
  * 			57:0x3b38. Not ported: it also clears the left Amiga key's
  * 			qualifier (no Amiga-key shortcuts), and the port passes one
@@ -1158,8 +1159,8 @@ static const input__AmigaEvent * input__amigaHandler(
 		}
 
 		if (input__amigaTextInput == 0 &&
-			pEvent->code == INPUT_AMIGA_KEY_M && input__amigaMusicLoaded) {
-			/* 17:01f4 starts the music, 17:019a stops it: A9 */
+			pEvent->code == INPUT_AMIGA_KEY_M && input__amigaMusicAllowed) {
+			/* 16:11f4 starts the music, 16:119a stops it: A9 */
 			input__amigaMusicOn = !input__amigaMusicOn;
 		}
 
