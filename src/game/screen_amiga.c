@@ -61,6 +61,7 @@
 #define SCREEN_AD_ROWS		 24
 #define SCREEN_STICKERS		 12	   /**< Sticker sheet hotspots. */
 #define SCREEN_STICKER_EVENT (-30) /**< Minus the sticker number. */
+#define SCREEN_PRICE		 10	   /**< Asking price of a car. */
 #define SCREEN_NONE			 (-1)  /**< Text input without a screen. */
 #define SCREEN_DATA			 57
 #define SCREEN_FONT_BITMAP	 0x1138
@@ -659,6 +660,7 @@ static int16_t screen__amigaEvent(
  *
  * \details	Port of WaitEvent(1) (Amiga 19:01c6) for the manual
  * 			question and WaitEvent(5) for text. Each unit takes six signals.
+ * 			A click beside the hotspots ends a text wait without a key.
  *
  ******************************************************************************/
 static int16_t screen__amigaWait(
@@ -690,6 +692,11 @@ static int16_t screen__amigaWait(
 				!(message.code & INPUT_AMIGA_KEY_UP)) {
 				*pKey = input_amigaKeyCode(message.code);
 				return event ? event : 1003;
+			}
+			if (pKey &&
+				message.messageClass == INPUT_AMIGA_IDCMP_MOUSEBUTTONS &&
+				message.code == INPUT_AMIGA_SELECTDOWN && !event) {
+				return 1003;
 			}
 
 			if (event) {
@@ -1171,7 +1178,7 @@ int16_t screen_amigaInput(
 ) {
 	uint32_t field = amiga_readU32(SCREEN_DATA, SCREEN_SCREENS + screen * 4);
 	uint32_t offset = field & 0xffff;
-	if (screen == 10) {
+	if (screen == SCREEN_PRICE) {
 		offset += 5 * SCREEN_RECORD;
 	}
 	int left = amiga_readU16(SCREEN_DATA, offset + 10);
@@ -1238,6 +1245,9 @@ void screen_amigaEdit(
  * 			and FUN_001d02f0 (Amiga 28:02f0). Restore the field from a
  * 			spare page before redrawing its proportional text. As in
  * 			HUNK_28 the line color becomes the text color for good.
+ *			The price takes digits only (57:3bb6) and leaves 57:3bb4
+ *			clear, so the space bar clicks and M switches the music.
+ *			Empty, it ends with Never mind only.
  *
  ******************************************************************************/
 static int16_t screen__amigaEdit(
@@ -1251,13 +1261,14 @@ static int16_t screen__amigaEdit(
 	int				 width = limit * 6 + 1;
 	int				 length = (int)strlen(pText);
 	bool			 caret = true;
+	bool			 numeric = screen == SCREEN_PRICE;
 	int16_t			 event;
 	uint32_t		 hover = SCREEN_UNSET;
 	plat_ImageHandle pointer = screen__amigaPointer(number);
 
 	video_amigaUiColor3 = globals_textColor;
 	plat_copyRect(0, 1, left, top, width, 8);
-	input_amigaSetTextInput(true);
+	input_amigaSetTextInput(!numeric);
 	uint32_t mouse =
 		INPUT_AMIGA_IDCMP_MOUSEMOVE | INPUT_AMIGA_IDCMP_MOUSEBUTTONS;
 
@@ -1273,7 +1284,10 @@ static int16_t screen__amigaEdit(
 		}
 		event = screen__amigaWait(screen, pointer, number, &hover, &key);
 		if (event < 0 || key == 13) {
-			break;
+			if (event == -22 || !numeric || length > 0) {
+				break;
+			}
+			continue;
 		}
 		if (!event) {
 			caret = !caret;
@@ -1282,9 +1296,9 @@ static int16_t screen__amigaEdit(
 				pText[--length] = 0;
 			}
 			caret = true;
-		} else if (key >= ' ' && key <= 'Z') {
-			if (length < limit &&
-				(screen != 10 || (key >= '0' && key <= '9'))) {
+		} else if (numeric ? key >= '0' && key <= '9'
+						   : key >= ' ' && key <= 'Z') {
+			if (length < limit) {
 				pText[length++] = (char)key;
 				pText[length] = 0;
 			}
@@ -1729,9 +1743,12 @@ bool screen_amigaOffer(
  * \param	pTitle			Car name.
  * \param	pDigits			Retained input buffer.
  *
- * \return	Unsigned word or -1 on cancel.
+ * \return	Unsigned word above zero or -1 on cancel.
  *
- * \details	PC_1f38_5da7 (Amiga 28:03e8) on screen 10.
+ * \details	PC_1f38_5da7 (Amiga 28:03e8) on screen 10 and the loops of
+ *			OwnedCars (Amiga 48:0480) that ask again after a zero. They
+ *			do not redraw the panel, so TextInput saves the field with
+ *			the old digits and Backspace brings them back.
  *
  ******************************************************************************/
 int screen_amigaPrice(
@@ -1752,14 +1769,22 @@ int screen_amigaPrice(
 	if (pPrompt) {
 		screen_amigaText(60, 148, pPrompt, globals_textColor);
 	}
-	if (screen_amigaInput(10, pDigits, 5) == -22) {
-		return -1;
-	}
-	int price = 0;
-	for (; *pDigits; pDigits++) {
-		price = price * 10 + (*pDigits - '0');
-	}
-	return (uint16_t)price;
+	uint16_t price;
+
+	do {
+		if (screen_amigaInput(SCREEN_PRICE, pDigits, 5) == -22) {
+			return -1;
+		}
+
+		int value = 0;
+
+		for (const char * pDigit = pDigits; *pDigit; pDigit++) {
+			value = value * 10 + (*pDigit - '0');
+		}
+		price = (uint16_t)value;
+	} while (!price);
+
+	return price;
 }
 
 /** ****************************************************************************

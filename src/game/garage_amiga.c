@@ -1917,29 +1917,6 @@ void garage_amigaInfo(
 
 /** ****************************************************************************
  *
- * \brief	Reject zero asking prices.
- *
- * \param	pName			Car title.
- * \param	pDigits			Retained asking price.
- *
- * \return	Price or -1 on cancel.
- *
- * \details	Input loops of OwnedCars (Amiga 48:0480).
- *
- ******************************************************************************/
-static int garage__ask(
-	const char * pName,
-	char *		 pDigits
-) {
-	int price;
-	do {
-		price = screen_amigaPrice(pName, pDigits);
-	} while (!price);
-	return price;
-}
-
-/** ****************************************************************************
- *
  * \brief	Negotiate a car sale in two rounds.
  *
  * \param	car				Car record.
@@ -1958,7 +1935,7 @@ static int garage__amigaHaggle(
 	uint16_t price = exe_readU16((uint16_t)(car + STATE_CAR_PRICE));
 	int		 limit = (int16_t)price * (75 + random_next(20)) / 100;
 	int		 offer = limit;
-	int		 asked = garage__ask(pName, digits);
+	int		 asked = screen_amigaPrice(pName, digits);
 
 	if (asked < 0) {
 		return 0;
@@ -1969,7 +1946,7 @@ static int garage__amigaHaggle(
 	}
 	if (asked > price) {
 		screen_amigaMessage(11, 0);
-		asked = garage__ask(pName, digits);
+		asked = screen_amigaPrice(pName, digits);
 		if (asked < 0) {
 			return 0;
 		}
@@ -1992,7 +1969,7 @@ static int garage__amigaHaggle(
 			}
 		}
 		if (asked > offer) {
-			asked = garage__ask(pName, digits);
+			asked = screen_amigaPrice(pName, digits);
 			if (asked < 0) {
 				return 0;
 			}
