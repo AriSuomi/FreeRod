@@ -55,6 +55,28 @@
 #define GARAGE_AMIGA_STRIP	   0x43ba
 #define GARAGE_AMIGA_RESTORE   0x43d4
 
+/* A step of SlideSprite (Amiga 00200000) in hundredths of a frame. */
+#define GARAGE_AMIGA_STEP_NARROW 150 /**< Sprite within one word. */
+#define GARAGE_AMIGA_STEP_LEAST	 211
+#define GARAGE_AMIGA_STEP_BASE	 170
+#define GARAGE_AMIGA_STEP_WORD	 14
+#define GARAGE_AMIGA_STEP_AREA	 20 /**< Per word of the visible rows / 100. */
+
+/* Frames the original spends loading and drawing, see docs/amiga.md. */
+#define GARAGE_AMIGA_WAIT_DROP		   10 /**< Before a bolt falls. */
+#define GARAGE_AMIGA_WAIT_BOLT		   8  /**< Before a bolt comes in. */
+#define GARAGE_AMIGA_WAIT_NEXT		   5  /**< More after a part or bolt. */
+#define GARAGE_AMIGA_WAIT_NEXT_GEARBOX 8  /**< The same in the gearbox. */
+#define GARAGE_AMIGA_WAIT_WIRES		   8  /**< Before the wires of an engine. */
+#define GARAGE_AMIGA_WAIT_FIT_ENGINE   28 /**< Before a part comes in. */
+#define GARAGE_AMIGA_WAIT_FIT_INTAKE   10
+#define GARAGE_AMIGA_WAIT_FIT_CARB	   5
+#define GARAGE_AMIGA_WAIT_FIT_GEARBOX  19
+#define GARAGE_AMIGA_WAIT_FREE_ENGINE  30 /**< Before a free part is gone. */
+#define GARAGE_AMIGA_WAIT_FREE_INTAKE  62
+#define GARAGE_AMIGA_WAIT_FREE_CARB	   66
+#define GARAGE_AMIGA_WAIT_FREE_GEARBOX 26
+
 /* PaintCar (Amiga 45:0992). */
 #define GARAGE_AMIGA_PAINT_SCREEN 14  /**< Paint buttons. */
 #define GARAGE_AMIGA_PAINT_LEFT	  148 /**< GetScreenBounds of screen 14. */
@@ -503,6 +525,34 @@ static void garage__removeSound(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Time of one step of SlideSprite.
+ *
+ * \param	words			Words a row of the sprite touches.
+ * \param	rows			Visible rows of the sprite.
+ *
+ * \return	Hundredths of a frame.
+ *
+ * \details	The original composes each step off screen and swaps the
+ *			pages (Amiga 4:07f0), so a step takes as long as its blits.
+ *			Fitted to Copperline captures, see docs/amiga.md.
+ *
+ ******************************************************************************/
+static int garage__slideCost(
+	int words,
+	int rows
+) {
+	if (words < 2) {
+		return GARAGE_AMIGA_STEP_NARROW;
+	}
+
+	int cost = GARAGE_AMIGA_STEP_BASE + words * GARAGE_AMIGA_STEP_WORD +
+		words * rows * GARAGE_AMIGA_STEP_AREA / 100;
+
+	return cost > GARAGE_AMIGA_STEP_LEAST ? cost : GARAGE_AMIGA_STEP_LEAST;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Move a masked sprite within the panel.
  *
  * \param	image			Masked picture.
@@ -514,7 +564,8 @@ static void garage__removeSound(void) {
  * \param	first			Top clipping row.
  * \param	limit			Bottom clipping boundary.
  *
- * \details	Port of SlideSprite (Amiga 00200000).
+ * \details	Port of SlideSprite (Amiga 00200000). The last step stays as
+ *			long as the others.
  *
  ******************************************************************************/
 static void garage__slide(
@@ -527,6 +578,9 @@ static void garage__slide(
 	int				 first,
 	int				 limit
 ) {
+	int words = ((left & 15) + width + 15) >> 4;
+	int due = 0;
+
 	plat_copyRect(0, 1, left, first, width, limit - first);
 	for (;;) {
 		int skip = top < first ? first - top : 0;
@@ -538,7 +592,9 @@ static void garage__slide(
 				image, 0, skip, width, rows - skip, left, top + skip, NULL
 			);
 		}
-		screen_amigaWaitRetraces(1);
+		due += garage__slideCost(words, rows > skip ? rows - skip : 0);
+		screen_amigaWaitRetraces((int16_t)(due / 100));
+		due %= 100;
 		if (top == end) {
 			break;
 		}
@@ -574,6 +630,7 @@ static void garage__gearbox(
 	int					 top = 130 - pGear->height;
 
 	if (slide) {
+		screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_FIT_GEARBOX);
 		garage__slide(
 			image, pGear->width, pGear->height, left - 8, 148, top, 14, 148
 		);
@@ -603,6 +660,9 @@ static void garage__bolt(
 	plat_ImageHandle image = screen_amigaMasked(lib_indexFromAmigaId(287));
 
 	if (move) {
+		screen_amigaWaitRetraces(
+			level ? GARAGE_AMIGA_WAIT_BOLT : GARAGE_AMIGA_WAIT_DROP
+		);
 		garage__slide(
 			image, 16, 7, 191, level ? 7 : top, level ? top : 148, 14, 148
 		);
@@ -717,6 +777,7 @@ void garage_amigaTransmission(
 					loosen[bolt] = false;
 					pLevel[bolt] = 1;
 					garage_amigaBoltSound();
+					screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_NEXT_GEARBOX);
 					garage__bolt(bolt, 1, true);
 					random_amigaRuntime();
 				}
@@ -750,6 +811,7 @@ void garage_amigaTransmission(
 		/* PC_1f38_77e1 or BoltSound (Amiga 24:0180, 01ec). */
 		random_amigaRuntime();
 		if (!pLevel[0] && !pLevel[1]) {
+			screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_FREE_GEARBOX);
 			plat_drawImage(panel, 32, 10);
 			globals_gameTime += 900;
 			picture = 0;
@@ -881,11 +943,16 @@ static void garage__hoodBolts(
 			plat_copyRect(2, 0, left, bottom - 13, 8, 13);
 		}
 		if (bolt == moving && level < 2) {
-			int top = bottom - 13;
+			/* A falling bolt is picture 295 itself, 12 rows (002007a6). */
+			int rows = level ? 13 : 12;
+			int top = bottom - rows;
 			int start = level ? -9 : top + 3;
 
+			screen_amigaWaitRetraces(
+				level ? GARAGE_AMIGA_WAIT_BOLT : GARAGE_AMIGA_WAIT_DROP
+			);
 			garage__slide(
-				image, 8, 13, left, start, level ? top : 185, 4, 185
+				image, 8, rows, left, start, level ? top : 185, 4, 185
 			);
 		}
 		if (!level || level > 3) {
@@ -1027,6 +1094,8 @@ static void garage__hoodRemove(
 	uint8_t * pCar = exe_data(car);
 
 	while (pPictures[slot]) {
+		int16_t wait = GARAGE_AMIGA_WAIT_FREE_CARB;
+
 		if (slot == 0) {
 			if (pPictures[1] || *garage__hoodLevel(car, 0) ||
 				(int8_t)pCar[STATE_CAR_UNKNOWN_1F] != -1) {
@@ -1034,18 +1103,21 @@ static void garage__hoodRemove(
 			}
 			pCar[STATE_CAR_UNKNOWN_1F] = 0;
 			globals_gameTime += 900;
+			wait = GARAGE_AMIGA_WAIT_FREE_ENGINE;
 		} else if (slot == 1) {
 			if (pPictures[2] || pPictures[3] || pPictures[4] ||
 				*garage__hoodLevel(car, 1) || *garage__hoodLevel(car, 2)) {
 				return;
 			}
 			globals_gameTime += 450;
+			wait = GARAGE_AMIGA_WAIT_FREE_INTAKE;
 		} else {
 			globals_gameTime += 225;
 		}
 
 		cars_removePart((uint16_t)(car + STATE_CAR_ENGINE + slot * 2));
 		pPictures[slot] = 0;
+		screen_amigaWaitRetraces(wait);
 		garage__hoodBay(pPictures, layout);
 		garage__hoodBolts(car, pPictures, layout, -1);
 		pCar[STATE_CAR_UNKNOWN_20] = (uint8_t)(random_next(13) - 8);
@@ -1179,6 +1251,10 @@ static void garage__hoodFit(
 	bool *	 pSmall,
 	bool *	 pLoosen
 ) {
+	static const int16_t waits[3] = { GARAGE_AMIGA_WAIT_FIT_ENGINE,
+									  GARAGE_AMIGA_WAIT_FIT_INTAKE,
+									  GARAGE_AMIGA_WAIT_FIT_CARB };
+
 	uint8_t * pCar = exe_data(car);
 	uint16_t  items[STATE_PART_MAX];
 	char	  title[96];
@@ -1291,6 +1367,7 @@ static void garage__hoodFit(
 		int bottom = 0;
 
 		garage__hoodSpot(spot, engine, &left, &bottom);
+		screen_amigaWaitRetraces(waits[slot < 2 ? slot : 2]);
 		if (!fits) {
 			garage_amigaTrackSound();
 			garage__hoodSlide(picture, left, bottom, true);
@@ -1324,6 +1401,7 @@ static void garage__hoodFit(
 		random_amigaRuntime();
 		if (slot == 0) {
 			*pSmall = picture == 290;
+			screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_WIRES);
 			garage__hoodBolts(car, pPictures, *pLayout, GARAGE_AMIGA_WIRES);
 		} else if (slot == 1) {
 			*pLayout = layout;
@@ -1335,6 +1413,9 @@ static void garage__hoodFit(
 			uint8_t * pLevel = garage__hoodLevel(car, bolt + number);
 
 			garage_amigaBoltSound();
+			if (slot) {
+				screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_NEXT);
+			}
 			*pLevel = 1;
 			if (bolt + number >= 3) {
 				pLevel[1] = 1;
