@@ -152,7 +152,15 @@ typedef struct plat__sound_side_tag {
 ;
 ;-----------------------------------------------------------------------------*/
 
+static uint64_t plat__soundSteps(
+	uint64_t nanoseconds
+);
+
 static uint64_t plat__soundNow(void);
+
+static void plat__soundAdvance(
+	uint64_t now
+);
 
 static uint64_t plat__soundColorClock(void);
 
@@ -235,6 +243,9 @@ static bool plat__soundOverflowed; /**< Queue overflow already reported. */
  * thread uses it.
  */
 static uint64_t plat__soundClock;
+
+static bool		plat__soundTimed; /**< Changes happen at plat__soundTime. */
+static uint64_t plat__soundTime;  /**< Set by plat_soundSetTime, in steps. */
 
 /**
  * Renderer's clock minus sound clock, in steps.
@@ -584,6 +595,35 @@ uint32_t plat_soundAhead(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Say when the changes of the sound that follow happen, instead
+ * 			of now.
+ *
+ * \param	nanoseconds		The time on the clock of plat_ticksNs, usually a
+ * 							little in the past.
+ *
+ * \details	For a timer whose handler runs later than it was due: its
+ * 			changes keep the timer's rhythm. A change never comes before
+ * 			one that was already made. Ends with plat_soundEndTime.
+ *
+ ******************************************************************************/
+void plat_soundSetTime(
+	uint64_t nanoseconds
+) {
+	plat__soundTime = plat__soundSteps(nanoseconds);
+	plat__soundTimed = true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The changes of the sound that follow happen now again.
+ *
+ ******************************************************************************/
+void plat_soundEndTime(void) {
+	plat__soundTimed = false;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Record the sound played from now on as a WAV file (16 bits,
  * 			48000 Hz, mono or in Amiga mode stereo), for tests.
  *
@@ -667,19 +707,52 @@ bool plat_soundLog(
 
 /** ****************************************************************************
  *
+ * \brief	Convert a time to steps of the sound clock.
+ *
+ * \param	nanoseconds		Time since the platform started.
+ *
+ * \return	Steps of 1 / PLAT_SOUND_HZ seconds.
+ *
+ ******************************************************************************/
+static uint64_t plat__soundSteps(
+	uint64_t nanoseconds
+) {
+	/* Whole seconds and the rest separately: no overflow. */
+	uint64_t seconds = nanoseconds / SDL_NS_PER_SECOND;
+	uint64_t rest = nanoseconds % SDL_NS_PER_SECOND;
+
+	return seconds * PLAT_SOUND_HZ + rest * PLAT_SOUND_HZ / SDL_NS_PER_SECOND;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Real or simulated time on the sound clock.
  *
  * \return	Steps of 1 / PLAT_SOUND_HZ seconds since the platform started.
  *
  ******************************************************************************/
 static uint64_t plat__soundNow(void) {
-	uint64_t nanoseconds = plat_ticksNs();
+	return plat__soundSteps(plat_ticksNs());
+}
 
-	/* Whole seconds and the rest separately: no overflow. */
-	uint64_t seconds = nanoseconds / SDL_NS_PER_SECOND;
-	uint64_t rest = nanoseconds % SDL_NS_PER_SECOND;
+/** ****************************************************************************
+ *
+ * \brief	Move the sound clock to the time of the next change.
+ *
+ * \param	now				The time from plat__soundNow.
+ *
+ * \details	That is now, or the time of plat_soundSetTime. The clock never
+ * 			goes back, so the changes stay in order.
+ *
+ ******************************************************************************/
+static void plat__soundAdvance(
+	uint64_t now
+) {
+	uint64_t time = plat__soundTimed ? plat__soundTime : now;
 
-	return seconds * PLAT_SOUND_HZ + rest * PLAT_SOUND_HZ / SDL_NS_PER_SECOND;
+	if (plat__soundClock < time) {
+		plat__soundClock = time;
+	}
 }
 
 /** ****************************************************************************
@@ -717,9 +790,7 @@ static void plat__soundPost(
 		return;
 	}
 
-	if (plat__soundClock < now) {
-		plat__soundClock = now;
-	}
+	plat__soundAdvance(now);
 
 	if (plat__pSoundLog) {
 		fprintf(
@@ -756,9 +827,7 @@ static void plat__channelPost(
 		return;
 	}
 
-	if (plat__soundClock < now) {
-		plat__soundClock = now;
-	}
+	plat__soundAdvance(now);
 
 	if (plat__pSoundLog) {
 		fprintf(
@@ -797,7 +866,9 @@ static void plat__channelPost(
  * \details	The renderer's clock runs with the sound device, ahead of real
  * 			time by what is buffered. The offset between the two clocks
  * 			is corrected whenever a change made now would already be in
- * 			the rendered past, or would wait too long.
+ * 			the rendered past, or would wait too long. A change whose
+ * 			time has passed (plat_soundSetTime) counts from that time, so
+ * 			the sound falls behind far enough to keep its rhythm.
  *
  ******************************************************************************/
 static void plat__soundQueue(
@@ -812,7 +883,8 @@ static void plat__soundQueue(
 
 	SDL_LockAudioStream(plat__soundStream);
 
-	int64_t lead = (int64_t)now + plat__soundOffset -
+	uint64_t from = plat__soundClock < now ? plat__soundClock : now;
+	int64_t	 lead = (int64_t)from + plat__soundOffset -
 		(int64_t)plat__soundRendered;
 
 	if (lead < 0 || lead > (int64_t)SOUND_MAX_LEAD) {

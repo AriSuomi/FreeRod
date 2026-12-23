@@ -32,11 +32,13 @@
  * debugger, a dragged window) the rest are dropped instead of running the
  * game fast to catch up.
  */
-#define DOS_MAX_CATCH_UP 73
+#define DOS_MAX_CATCH_UP  73
 
-#define DOS_FRAME_MS	 16	  /**< Shortest time between two presents. */
-#define DOS_RELEASE		 0x80 /**< Added to a scan code for a release. */
-#define DOS_MICKEYS		 2	  /**< Mickeys per game pixel, both axes. */
+#define DOS_FRAME_MS	  16   /**< Shortest time between two presents. */
+#define DOS_RELEASE		  0x80 /**< Added to a scan code for a release. */
+#define DOS_MICKEYS		  2	   /**< Mickeys per game pixel, both axes. */
+
+#define DOS_NS_PER_SECOND 1000000000u /**< Nanoseconds in a second. */
 
 /**
  * How far dos_speakerDelay lets the sound run ahead of real time before
@@ -80,6 +82,8 @@ static void dos__runKeyboard(void);
 
 static void dos__runTimer(void);
 
+static void dos__runInterval(void);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -89,6 +93,13 @@ static void dos__runTimer(void);
 static dos_TimerHandler	   dos__timerHandler;	 /**< INT 8, or NULL. */
 static dos_KeyboardHandler dos__keyboardHandler; /**< INT 9, or NULL. */
 static dos_QuitHandler	   dos__quitHandler;	 /**< Window closed. */
+
+static dos_TimerHandler dos__intervalHandler; /**< CIA timer, or NULL. */
+
+static uint64_t dos__intervalBase;	/**< plat_ticksNs of its start. */
+static uint64_t dos__intervalDue;	/**< Next interrupt, steps from there. */
+static uint32_t dos__intervalClock; /**< Its steps a second. */
+static uint32_t dos__intervalLatch; /**< Steps between interrupts. */
 
 static uint32_t dos__timerSeen;	   /**< Last tick handled. */
 static uint32_t dos__lastPresent;  /**< plat_ticksMs of the last present. */
@@ -200,6 +211,62 @@ void dos_setTimerHandler(
 
 /** ****************************************************************************
  *
+ * \brief	Start the interval timer: timer A of the Amiga's CIA-A.
+ *
+ * \param	clockHz			Steps a second: DOS_CIA_NTSC_HZ or DOS_CIA_PAL_HZ.
+ * \param	latch			Steps until the first interrupt and between
+ * 							interrupts; 0 means 65536.
+ * \param	pHandler		Called once per interrupt.
+ *
+ * \details	Port of the hardware side of MusicTimerAdd (23:0098) and
+ * 			MusicTimerStart (23:0000). It runs besides the timer of
+ * 			dos_setTimerRate, which is the vertical blank.
+ *
+ ******************************************************************************/
+void dos_intervalStart(
+	uint32_t		 clockHz,
+	uint16_t		 latch,
+	dos_TimerHandler pHandler
+) {
+	dos_intervalSetLatch(latch);
+	dos__intervalClock = clockHz;
+	dos__intervalBase = plat_ticksNs();
+	dos__intervalDue = dos__intervalLatch;
+	dos__intervalHandler = pHandler;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the time between two interrupts of the interval timer.
+ *
+ * \param	latch			Steps; 0 means 65536.
+ *
+ * \details	Port of MusicTimerLatch (23:005a). As on the chip, the running
+ * 			interval ends as it began and the next one has the new length.
+ * 			The timer loads its next interval before the handler runs, so
+ * 			a latch set in the handler counts from the next interrupt.
+ *
+ ******************************************************************************/
+void dos_intervalSetLatch(
+	uint16_t latch
+) {
+	dos__intervalLatch = latch ? latch : 65536;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Stop the interval timer.
+ *
+ * \details	Port of MusicTimerStop (23:003a) and MusicTimerRemove
+ * 			(23:007c). The handler may call it.
+ *
+ ******************************************************************************/
+void dos_intervalStop(void) {
+	dos__intervalHandler = NULL;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Install a keyboard interrupt handler (INT 9).
  *
  * \param	pHandler		Called once per scan code; NULL restores the BIOS
@@ -235,10 +302,10 @@ void dos_setQuitHandler(
  *
  * \details	Call this in every loop that waited for an interrupt handler
  * 			or the hardware. It runs the keyboard handler for each key
- * 			event, the timer handler for each tick since the last call,
- * 			and shows page 0 about 60 times a second. When there is
- * 			nothing to show it sleeps for a millisecond, so waiting loops
- * 			do not use a whole processor core.
+ * 			event, the interval and timer handlers for each tick since
+ * 			the last call, and shows page 0 about 60 times a second. When
+ * 			there is nothing to show it sleeps for a millisecond, so
+ * 			waiting loops do not use a whole processor core.
  *
  ******************************************************************************/
 void dos_service(void) {
@@ -247,6 +314,7 @@ void dos_service(void) {
 	}
 
 	dos__runKeyboard();
+	dos__runInterval();
 	dos__runTimer();
 
 	if (dos__serviceHook) {
@@ -520,6 +588,48 @@ static void dos__runTimer(void) {
 			dos__timerHandler();
 		}
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Run the interval timer's handler once for each interrupt since
+ * 			the last call.
+ *
+ * \details	The sound the handler makes is stamped with the time the
+ * 			interrupt was due, so its rhythm does not depend on how often
+ * 			dos_service runs. After more than a second without a call the
+ * 			missed interrupts are dropped.
+ *
+ ******************************************************************************/
+static void dos__runInterval(void) {
+	if (!dos__intervalHandler) {
+		return;
+	}
+
+	/* Whole seconds and the rest separately: no overflow. */
+	uint64_t elapsed = plat_ticksNs() - dos__intervalBase;
+	uint64_t seconds = elapsed / DOS_NS_PER_SECOND;
+	uint64_t rest = elapsed % DOS_NS_PER_SECOND;
+	uint64_t now = seconds * dos__intervalClock +
+		rest * dos__intervalClock / DOS_NS_PER_SECOND;
+
+	if (now > dos__intervalDue + dos__intervalClock) {
+		dos__intervalDue = now;
+	}
+
+	while (dos__intervalHandler && dos__intervalDue <= now) {
+		uint64_t dueSeconds = dos__intervalDue / dos__intervalClock;
+		uint64_t dueRest = dos__intervalDue % dos__intervalClock;
+
+		plat_soundSetTime(
+			dos__intervalBase + dueSeconds * DOS_NS_PER_SECOND +
+			dueRest * DOS_NS_PER_SECOND / dos__intervalClock
+		);
+		dos__intervalDue += dos__intervalLatch;
+		dos__intervalHandler();
+	}
+
+	plat_soundEndTime();
 }
 
 /** ****************************************************************************

@@ -407,6 +407,12 @@ void plat_soundDelay(
 
 uint32_t plat_soundAhead(void);
 
+void plat_soundSetTime(
+	uint64_t nanoseconds
+);
+
+void plat_soundEndTime(void);
+
 void plat_channelsOpen(
 	const int8_t * pSamples,
 	uint32_t	   size,

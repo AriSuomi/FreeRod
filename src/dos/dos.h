@@ -12,6 +12,10 @@
  * 			call per elapsed tick and one keyboard call per scan code. The
  * 			game sees the same tick counts and key codes as on DOS.
  *
+ * 			The Amiga game has a second timer for its music, one of the
+ * 			CIA chips' (dos_interval*). Its handler runs in dos_service
+ * 			too, but the sound it makes gets the time the timer was due.
+ *
  ******************************************************************************/
 
 #ifndef DOS_DOS_H_INCLUDED
@@ -33,6 +37,9 @@
 ;-----------------------------------------------------------------------------*/
 
 #define DOS_PIT_HZ		 1193182 /**< Input clock of the timer chip (8253). */
+
+#define DOS_CIA_NTSC_HZ	 715909 /**< Clock of an NTSC Amiga's CIA timers. */
+#define DOS_CIA_PAL_HZ	 709379 /**< The same of a PAL Amiga. */
 
 #define DOS_SPEAKER_GATE 1 /**< Port 61h bit 0: timer channel 2 runs. */
 #define DOS_SPEAKER_DATA 2 /**< Port 61h bit 1: speaker enable. */
@@ -82,6 +89,18 @@ void dos_setTimerRate(
 void dos_setTimerHandler(
 	dos_TimerHandler pHandler
 );
+
+void dos_intervalStart(
+	uint32_t		 clockHz,
+	uint16_t		 latch,
+	dos_TimerHandler pHandler
+);
+
+void dos_intervalSetLatch(
+	uint16_t latch
+);
+
+void dos_intervalStop(void);
 
 void dos_setKeyboardHandler(
 	dos_KeyboardHandler pHandler

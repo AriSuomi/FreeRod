@@ -143,12 +143,16 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define MAIN_EXIT_CODE	5  /**< ExitGame ends the program with exit(5). */
-#define MAIN_KEY_PAUSE	40 /**< Ticks "~" waits in --keys-at. */
-#define MAIN_MAX_CLICKS 32 /**< Test clicks at most. */
-#define MAIN_MAX_KEYS	4  /**< Key texts at most. */
-#define MAIN_MAX_MOVES	16 /**< Test joystick moves at most. */
-#define MAIN_MAX_POKES	32 /**< Test writes at most. */
+#define MAIN_EXIT_CODE		 5	/**< ExitGame ends the program with exit(5). */
+#define MAIN_KEY_PAUSE		 40 /**< Ticks "~" waits in --keys-at. */
+#define MAIN_MAX_CLICKS		 32 /**< Test clicks at most. */
+#define MAIN_MAX_KEYS		 4	/**< Key texts at most. */
+#define MAIN_MAX_MOVES		 16 /**< Test joystick moves at most. */
+#define MAIN_MAX_POKES		 32 /**< Test writes at most. */
+
+#define MAIN_BEATS			 8	   /**< Beats of the interval timer test. */
+#define MAIN_BEAT_LATCH		 35000 /**< Timer latch of the first beats. */
+#define MAIN_BEAT_LATCH_SLOW 42000 /**< Latch of the last beats. */
 
 /*******************************************************************************
 ;
@@ -269,6 +273,12 @@ static void main__amigaTestSample(
 	uint32_t			 clockHz
 );
 
+static void main__amigaIntervalTest(
+	uint32_t clockHz
+);
+
+static void main__amigaIntervalBeat(void);
+
 static void main__timingTest(
 	int16_t rate
 );
@@ -334,6 +344,8 @@ static int main__setViewerPalette(
  * The options, for main__testHook.
  */
 static main__Options main__options;
+
+static int main__beats; /**< Beats of the interval timer test so far. */
 
 /**
  * The test clicks of the --click-at options, in order.
@@ -1213,6 +1225,7 @@ static void main__soundTest(void) {
  * \details	Not in the original. The eight samples of the effects (hunk
  * 			16) at one of their pitches, then the instruments of the
  * 			music, one after the other on channels 0, 1, 2, 3, 0...
+ * 			At last the beats of main__amigaIntervalTest.
  *
  ******************************************************************************/
 static void main__amigaSoundTest(
@@ -1251,6 +1264,8 @@ static void main__amigaSoundTest(
 		channel = (channel + 1) % PLAT_CHANNELS;
 		pInstrument = music_amigaInstrument(index);
 	}
+
+	main__amigaIntervalTest(clockHz);
 
 	/* Let the sound device play what is still buffered. */
 	for (int wait = 0; wait < 200; wait++) {
@@ -1296,6 +1311,57 @@ static void main__amigaTestSample(
 	}
 
 	dos_speakerDelay(DOS_PIT_HZ / 10);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Play eight beats with the interval timer.
+ *
+ * \param	clockHz			Color clocks a second.
+ *
+ * \details	Not in the original. dos_service runs only every 20 ms or so,
+ * 			as in a slow frame. The sound log must still have beats 175000
+ * 			color clocks apart (latch 35000), from the sixth on 210000
+ * 			(42000, set by the fourth beat after its interval began).
+ *
+ ******************************************************************************/
+static void main__amigaIntervalTest(
+	uint32_t clockHz
+) {
+	/* The samples before may still be ahead of real time. */
+	while (plat_soundAhead() > 0) {
+		dos_service();
+	}
+
+	main__beats = 0;
+	dos_intervalStart(
+		clockHz == PLAT_CHANNEL_PAL_HZ ? DOS_CIA_PAL_HZ : DOS_CIA_NTSC_HZ,
+		MAIN_BEAT_LATCH,
+		main__amigaIntervalBeat
+	);
+
+	while (main__beats < MAIN_BEATS) {
+		plat_delayMs(20);
+		dos_service();
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	One beat: the handler of main__amigaIntervalTest.
+ *
+ ******************************************************************************/
+static void main__amigaIntervalBeat(void) {
+	main__beats++;
+	plat_channelStart(main__beats % PLAT_CHANNELS, 0x60f4, 0x400, 200, 64, 1);
+
+	if (main__beats == MAIN_BEATS / 2) {
+		dos_intervalSetLatch(MAIN_BEAT_LATCH_SLOW);
+	}
+
+	if (main__beats == MAIN_BEATS) {
+		dos_intervalStop();
+	}
 }
 
 /** ****************************************************************************
