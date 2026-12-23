@@ -49,6 +49,8 @@
  * 								Amiga vertical blanks)
  * 			--click-at TICKS X Y	click at column X, row Y at that time
  * 								(for automated runs; up to 16, in order)
+ * 			--move-at TICKS X Y	the same without a click: only move the
+ * 								pointer; counts as one of the clicks
  * 			--keys-at TICKS TEXT	type TEXT from that time on, one key per
  * 								pass; "<" is Backspace, "!" is Enter, "~"
  * 								waits 40 ticks (up to 4 texts, in order)
@@ -198,6 +200,7 @@ typedef struct main__click_tag {
 	long tick;	 /**< Tick of the game clock. */
 	int	 column; /**< Column of the click. */
 	int	 row;	 /**< Row of the click. */
+	bool move;	 /**< Only move the pointer (--move-at). */
 } main__Click;
 
 /**
@@ -1044,10 +1047,12 @@ static bool main__parseOptions(
 
 			race_testFlags = (int32_t)strtol(pValue, NULL, 0);
 			race_testSpeed = (int16_t)atoi(pArgv[++index]);
-		} else if (strcmp(pOption, "--click-at") == 0) {
+		} else if (strcmp(pOption, "--click-at") == 0 ||
+				   strcmp(pOption, "--move-at") == 0) {
 			if (index + 2 >= argc || pOptions->clickCount == MAIN_MAX_CLICKS) {
 				plat_log(
-					"--click-at needs TICKS X Y (at most %d)",
+					"%s needs TICKS X Y (at most %d)",
+					pOption,
 					MAIN_MAX_CLICKS
 				);
 				return false;
@@ -1058,6 +1063,7 @@ static bool main__parseOptions(
 			main__clicks[click].tick = atol(pValue);
 			main__clicks[click].column = atoi(pArgv[++index]);
 			main__clicks[click].row = atoi(pArgv[++index]);
+			main__clicks[click].move = strcmp(pOption, "--move-at") == 0;
 		} else if (strcmp(pOption, "--poke-at") == 0) {
 			if (index + 2 >= argc || pOptions->pokeCount == MAIN_MAX_POKES) {
 				plat_log(
@@ -1606,7 +1612,12 @@ static void main__testHook(void) {
 
 	if (clickDue) {
 		main__options.clickNext++;
-		if (amiga_active()) {
+		if (amiga_active() && main__clicks[click].move) {
+			input_amigaTestMove(
+				(int16_t)main__clicks[click].column,
+				(int16_t)main__clicks[click].row
+			);
+		} else if (amiga_active()) {
 			input_amigaTestClick(
 				(int16_t)main__clicks[click].column,
 				(int16_t)main__clicks[click].row
@@ -1615,9 +1626,11 @@ static void main__testHook(void) {
 			globals_cursorX = (int16_t)main__clicks[click].column;
 			globals_cursorY = (int16_t)main__clicks[click].row;
 			globals_cursorMoved = 1;
-			globals_leftClickX = globals_cursorX;
-			globals_leftClickY = globals_cursorY;
-			globals_leftClick = 1;
+			if (!main__clicks[click].move) {
+				globals_leftClickX = globals_cursorX;
+				globals_leftClickY = globals_cursorY;
+				globals_leftClick = 1;
+			}
 		}
 	}
 

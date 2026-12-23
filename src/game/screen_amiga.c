@@ -143,8 +143,10 @@ static int	screen__hood[7][4];
 static int	screen__rows[SCREEN_AD_ROWS][3];
 
 static plat_ImageHandle screen__pollPointer; /**< Pointer kept by polls. */
-static uint32_t			screen__pollHover;	 /**< Status label of polls. */
 static uint32_t			screen__listLabel;	 /**< Status label of lists. */
+
+/** Status label of polls. */
+static uint32_t screen__pollHover = SCREEN_UNSET;
 
 /** Station or street records by event: on, left, top, right, bottom. */
 static int screen__spots[SCREEN_SPOTS][5];
@@ -194,19 +196,51 @@ plat_ImageHandle screen_amigaMasked(
 
 /** ****************************************************************************
  *
+ * \brief	Put the pointer image at the mouse position.
+ *
+ * \param	pointer			Pointer image.
+ * \param	number			Pointer record of the image (57:19d0).
+ *
+ ******************************************************************************/
+static void screen__amigaCursor(
+	plat_ImageHandle pointer,
+	int				 number
+) {
+	unsigned record = SCREEN_POINTER + SCREEN_POINTER_SIZE * (unsigned)number;
+	int16_t	 left;
+	int16_t	 top;
+
+	input_amigaPointer(&left, &top);
+	left += (int16_t)amiga_readU16(SCREEN_DATA, record + SCREEN_POINTER_X);
+	top += (int16_t)amiga_readU16(SCREEN_DATA, record + SCREEN_POINTER_Y);
+	plat_setCursor(
+		pointer,
+		0,
+		amiga_readU16(SCREEN_DATA, record + SCREEN_POINTER_ROWS),
+		left,
+		top
+	);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Wait for vertical blanks.
  *
  * \param	count			Vertical blanks to wait for.
  *
  * \details	Port of WaitRetraces (Amiga 3:06bc): graphics.library WaitTOF
  * 			count times, so a step is a frame of the Amiga display (1/60
- * 			or 1/50 s), where the PC port waits a 72.8 Hz tick.
+ * 			or 1/50 s), where the PC port waits a 72.8 Hz tick. The
+ *			pointer is a sprite, so that of open polls follows the mouse.
  *
  ******************************************************************************/
 void screen_amigaWaitRetraces(
 	int16_t count
 ) {
 	for (int16_t index = 0; index < count; index++) {
+		if (screen__pollPointer && video_amigaPointer) {
+			screen__amigaCursor(screen__pollPointer, video_amigaPointer);
+		}
 		input_amigaWaitFrame();
 	}
 }
@@ -634,9 +668,8 @@ static int16_t screen__amigaWait(
 	uint32_t *		 pHover,
 	uint16_t *		 pKey
 ) {
-	int		 signals = 0;
-	int		 timeouts = 0;
-	unsigned record = SCREEN_POINTER + SCREEN_POINTER_SIZE * (unsigned)number;
+	int signals = 0;
+	int timeouts = 0;
 
 	uint32_t mouse =
 		INPUT_AMIGA_IDCMP_MOUSEMOVE | INPUT_AMIGA_IDCMP_MOUSEBUTTONS;
@@ -647,8 +680,6 @@ static int16_t screen__amigaWait(
 
 	for (;;) {
 		input_AmigaMessage message;
-		int16_t			   left;
-		int16_t			   top;
 
 		while (input_amigaGetMessage(&message)) {
 			int16_t event = screen__amigaEvent(
@@ -666,16 +697,7 @@ static int16_t screen__amigaWait(
 			}
 		}
 
-		input_amigaPointer(&left, &top);
-		left += (int16_t)amiga_readU16(SCREEN_DATA, record + SCREEN_POINTER_X);
-		top += (int16_t)amiga_readU16(SCREEN_DATA, record + SCREEN_POINTER_Y);
-		plat_setCursor(
-			pointer,
-			0,
-			amiga_readU16(SCREEN_DATA, record + SCREEN_POINTER_ROWS),
-			left,
-			top
-		);
+		screen__amigaCursor(pointer, number);
 		input_amigaWaitSignal();
 		input_amigaNullEvent();
 
@@ -748,7 +770,9 @@ int16_t screen_amigaSelect(
  * \details	WaitEvent(units) while 57:3a8e is clear (Amiga 19:01c6):
  *			the window keeps its message classes between calls, so
  *			clicks during the caller's drawing are not lost.
- *			screen_amigaPollEnd closes the window messages.
+ *			screen_amigaPollEnd closes the window messages. OpenScreen
+ *			(4:05bc) sets 57:496e to 32000, so an old label stays until
+ *			the first message.
  *
  ******************************************************************************/
 int16_t screen_amigaPoll(
@@ -757,7 +781,6 @@ int16_t screen_amigaPoll(
 ) {
 	if (!screen__pollPointer) {
 		screen__pollPointer = screen__amigaPointer(video_amigaPointer);
-		screen__pollHover = 0;
 	}
 	screen__timeout = units;
 
@@ -821,6 +844,7 @@ void screen_amigaPollEnd(void) {
 	plat_setCursor(0, 0, 0, 0, 0);
 	plat_imageDestroy(screen__pollPointer);
 	screen__pollPointer = 0;
+	screen__pollHover = SCREEN_UNSET;
 }
 
 /** ****************************************************************************

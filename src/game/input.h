@@ -140,6 +140,11 @@ void input_amigaCenterPointer(void);
 
 void input_amigaAllowCenter(void);
 
+void input_amigaTestMove(
+	int16_t left,
+	int16_t top
+);
+
 void input_amigaTestClick(
 	int16_t left,
 	int16_t top

@@ -317,7 +317,9 @@ void garage_amigaModifyBody(
  *			and replace the old one in the low five bits of the PC
  *			field +0x25 (the Amiga upper nibble of +0x2e). Skip it
  *			(-22) and other events change nothing. The wipe adds 300
- *			clock units (the PC 0x222) and costs $5.
+ *			clock units (the PC 0x222) and costs $5. The pointer stays
+ *			during the wipe. Clicks are lost, as the original closes the
+ *			window messages before it.
  *
  ******************************************************************************/
 void garage_amigaSticker(
@@ -350,7 +352,6 @@ void garage_amigaSticker(
 	do {
 		event = screen_amigaPoll(GARAGE_AMIGA_STICKER_SCREEN, 3000);
 	} while (!event);
-	screen_amigaPollEnd();
 	plat_copyRect(
 		2,
 		0,
@@ -362,6 +363,7 @@ void garage_amigaSticker(
 
 	int16_t sticker = (int16_t)(GARAGE_AMIGA_STICKER_EVENT - event);
 	if (sticker < 1 || sticker > HOTDATA_AMIGA_STICKER_COUNT) {
+		screen_amigaPollEnd();
 		return;
 	}
 
@@ -369,6 +371,7 @@ void garage_amigaSticker(
 
 	*pFlags = (uint8_t)((*pFlags & GARAGE_AMIGA_STICKER_MASK) | sticker);
 	cars_amigaWipeSticker(sticker);
+	screen_amigaPollEnd();
 	globals_gameTime += GARAGE_AMIGA_STICKER_TIME;
 	exe_writeU32(
 		STATE_MONEY, exe_readU32(STATE_MONEY) - GARAGE_AMIGA_STICKER_COST

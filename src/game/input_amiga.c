@@ -1758,6 +1758,29 @@ static void input__amigaQueue(
 
 /** ****************************************************************************
  *
+ * \brief	Send a scripted pointer move through the Amiga input handler.
+ *
+ * \param	left			Screen column.
+ * \param	top				Screen row.
+ *
+ * \details	A mouse event like a real one, so the window gets a MOUSEMOVE
+ * 			message. A POINTERPOS event sends none.
+ *
+ ******************************************************************************/
+void input_amigaTestMove(
+	int16_t left,
+	int16_t top
+) {
+	input__amigaSend(
+		INPUT_AMIGA_CLASS_RAWMOUSE,
+		INPUT_AMIGA_NOBUTTON,
+		(int16_t)((left - input__amigaPointerLeft) * INPUT_AMIGA_UNITS),
+		(int16_t)((top - input__amigaPointerTop) * INPUT_AMIGA_UNITS)
+	);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Send a scripted click through the Amiga input handler.
  *
  * \param	left			Screen column.

@@ -90,6 +90,11 @@
 #define CARS_AMIGA_WAIT_DOWN	2	/**< Before the jack goes down. */
 #define CARS_AMIGA_WAIT_END		4	/**< Before the pointer is back. */
 
+/* The same for the wipe of ApplySticker (45:0f26), WaitRetraces(2) included. */
+#define CARS_AMIGA_WAIT_HAND  5 /**< Before the hand appears. */
+#define CARS_AMIGA_WAIT_WIPE  3 /**< Before the next step. */
+#define CARS_AMIGA_WAIT_WIPED 2 /**< Around the last step, without hand. */
+
 /*
  * dos.library Delay ticks of DrawCar (33:0778).
  */
@@ -1891,8 +1896,10 @@ void cars_amigaCleanDoor(void) {
  *			door with the sticker is uncovered 8 columns at a time with
  *			the first 8 columns of hand 315 over the newest ones,
  *			showing each step after WaitRetraces(2). The last step has
- *			no hand. StickerSound (Amiga 00190098) and its stop are
- *			fixed sounds without random draws (A9).
+ *			no hand. The blits take more frames, so the waits are
+ *			measured (Copperline, A500, NTSC). StickerSound (Amiga
+ *			00190098) and its stop are fixed sounds without random
+ *			draws (A9).
  *
  ******************************************************************************/
 void cars_amigaWipeSticker(
@@ -1910,7 +1917,15 @@ void cars_amigaWipeSticker(
 	}
 	for (int column = 0; column < CARS_AMIGA_DOOR_WIDTH;
 		 column += CARS_AMIGA_WIPE_STEP) {
-		screen_amigaWaitRetraces(2);
+		bool last = column >= CARS_AMIGA_DOOR_WIDTH - CARS_AMIGA_WIPE_STEP;
+
+		if (!column) {
+			screen_amigaWaitRetraces(CARS_AMIGA_WAIT_HAND);
+		} else if (last) {
+			screen_amigaWaitRetraces(CARS_AMIGA_WAIT_WIPED);
+		} else {
+			screen_amigaWaitRetraces(CARS_AMIGA_WAIT_WIPE);
+		}
 		plat_drawImagePart(
 			door,
 			0,
@@ -1921,7 +1936,7 @@ void cars_amigaWipeSticker(
 			top,
 			NULL
 		);
-		if (hand && column < CARS_AMIGA_DOOR_WIDTH - CARS_AMIGA_WIPE_STEP) {
+		if (hand && !last) {
 			plat_drawImagePart(
 				hand,
 				0,
@@ -1935,6 +1950,7 @@ void cars_amigaWipeSticker(
 		}
 	}
 	plat_drawImage(door, left, top);
+	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_WIPED);
 	plat_imageDestroy(door);
 	plat_imageDestroy(hand);
 }
