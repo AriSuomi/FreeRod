@@ -93,7 +93,7 @@ cd android
 
 The build downloads the official SDL3 and SDL3_image packages. The app is written to `android/app/build/outputs/apk/debug/app-debug.apk` and needs Android 5.0 or later.
 
-On the first start, choose the folder or ZIP file with your *Street Rod* files; the app copies them. Tap to click. While driving, buttons for steering, gas, brake and gears appear at the sides. The on-screen keyboard opens where the game asks for a name or a number, and Back is `Esc`.
+On the first start, choose the folder or ZIP file with your *Street Rod* files, or the files themselves; the app copies them. Tap to click. While driving, buttons for steering, gas, brake and gears appear at the sides. The on-screen keyboard opens where the game asks for a name or a number, and Back is `Esc`.
 
 ## Running
 

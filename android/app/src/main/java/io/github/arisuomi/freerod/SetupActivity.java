@@ -2,12 +2,14 @@ package io.github.arisuomi.freerod;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
@@ -17,6 +19,7 @@ import android.widget.TextView;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -24,7 +27,7 @@ import java.util.zip.ZipInputStream;
 /** Copies the player's game files into the app and starts the game. */
 public class SetupActivity extends Activity {
     private static final int REQUEST_FOLDER = 1;
-    private static final int REQUEST_ZIP = 2;
+    private static final int REQUEST_FILES = 2;
 
     /** Folders below the chosen one that are searched, one in another. */
     private static final int MAX_DEPTH = 4;
@@ -35,7 +38,7 @@ public class SetupActivity extends Activity {
     private Button playDos;
     private Button playAmiga;
     private Button chooseFolder;
-    private Button chooseZip;
+    private Button chooseFiles;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -58,11 +61,12 @@ public class SetupActivity extends Activity {
         status = addText(column, R.string.intro);
         chooseFolder = addButton(column, R.string.choose_folder, v -> pick(
             new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_FOLDER));
-        chooseZip = addButton(column, R.string.choose_zip, v -> pick(
+        chooseFiles = addButton(column, R.string.choose_files, v -> pick(
             new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*"),
-            REQUEST_ZIP));
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+            REQUEST_FILES));
         addText(column, R.string.needed_dos);
         addText(column, R.string.needed_amiga);
 
@@ -119,11 +123,20 @@ public class SetupActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
 
-        if (result != RESULT_OK || data == null || data.getData() == null) {
+        if (result != RESULT_OK || data == null) {
             return;
         }
 
-        Uri uri = data.getData();
+        List<Uri> chosen = new ArrayList<>();
+        ClipData several = data.getClipData();
+
+        if (several != null) {
+            for (int index = 0; index < several.getItemCount(); index++) {
+                chosen.add(several.getItemAt(index).getUri());
+            }
+        } else if (data.getData() != null) {
+            chosen.add(data.getData());
+        }
 
         status.setText(R.string.importing);
         setChoosing(false);
@@ -133,10 +146,12 @@ public class SetupActivity extends Activity {
             try {
                 Import found = new Import();
 
-                if (request == REQUEST_FOLDER) {
-                    importFolder(uri, DocumentsContract.getTreeDocumentId(uri), 0, found);
-                } else {
-                    importZip(uri, found);
+                for (Uri uri : chosen) {
+                    if (request == REQUEST_FOLDER) {
+                        importFolder(uri, DocumentsContract.getTreeDocumentId(uri), 0, found);
+                    } else {
+                        importChosen(uri, found);
+                    }
                 }
 
                 text = describe(found);
@@ -157,7 +172,7 @@ public class SetupActivity extends Activity {
 
     private void setChoosing(boolean enabled) {
         chooseFolder.setEnabled(enabled);
-        chooseZip.setEnabled(enabled);
+        chooseFiles.setEnabled(enabled);
     }
 
     /** Which versions an import had files of. */
@@ -217,6 +232,40 @@ public class SetupActivity extends Activity {
                 }
             }
         }
+    }
+
+    /**
+     * Imports a chosen file: a game file or a ZIP file. The file chooser of
+     * some Android versions opens ZIP files like folders, so that only the
+     * files in them can be chosen.
+     */
+    private void importChosen(Uri uri, Import found) throws IOException {
+        String name = displayName(uri);
+
+        if (dos.match(name) == null && amiga.match(name) == null) {
+            importZip(uri, found);
+            return;
+        }
+
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) {
+                throw new IOException(name);
+            }
+
+            importFile(name, input, found);
+        }
+    }
+
+    private String displayName(Uri uri) {
+        String[] columns = {OpenableColumns.DISPLAY_NAME};
+
+        try (Cursor cursor = getContentResolver().query(uri, columns, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) {
+                return cursor.getString(0);
+            }
+        }
+
+        return "";
     }
 
     private void importZip(Uri uri, Import found) throws IOException {

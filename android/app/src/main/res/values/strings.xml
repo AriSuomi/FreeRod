@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">FreeRod</string>
-    <string name="intro">FreeRod needs the files of your own copy of Street Rod. Choose the folder or the ZIP file they are in. They are copied into the app.</string>
+    <string name="intro">FreeRod needs the files of your own copy of Street Rod. Choose the folder or ZIP file they are in, or the files themselves. They are copied into the app.</string>
     <string name="needed_dos">DOS: Sr.exe, Lib1, Lib2 and Hot_data</string>
     <string name="needed_amiga">Amiga: the files of both disks (Street_Rod, libstart.p, srl0.wave, srl1.wave, srl.ins, srl.env, msr.note, lib.p, SR_data)</string>
     <string name="choose_folder">Choose folder</string>
-    <string name="choose_zip">Choose ZIP file</string>
+    <string name="choose_files">Choose ZIP or game files</string>
     <string name="play_dos">Play the DOS version</string>
     <string name="play_amiga">Play the Amiga version</string>
     <string name="importing">Copying the game files…</string>
