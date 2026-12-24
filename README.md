@@ -136,6 +136,7 @@ name, then click it or press `1`–`9`, `0`, `F1`, or `F2`.
 - `--render-scale N` — internal scene resolution multiplier (default: `4`)
 - `--viewer` — launch the built-in resource viewer (`Left`/`Right` to browse, `Home` for title, `Esc` to quit)
 - `--show N` — starting resource index in the viewer
+- `--version` — print the version and exit (also shown in the window title)
 
 Original DOS command-line switches (`1`, `nomouse`, `demo`, `auto`, `nouemem`) are also accepted.
 

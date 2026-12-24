@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
-project(FreeRod LANGUAGES C)
+# src/version.h is the only place with the version number.
+file(STRINGS src/version.h FREEROD_VERSION REGEX "define FREEROD_VERSION")
+string(REGEX REPLACE ".*\"([0-9.]+)\".*" "\\1" FREEROD_VERSION "${FREEROD_VERSION}")
+project(FreeRod VERSION ${FREEROD_VERSION} LANGUAGES C)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/version.h)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -18,6 +22,12 @@ add_executable(freerod
     src/platform/platform.c
     src/platform/sound.c
 )
+
+if(WIN32)
+    enable_language(RC)
+    configure_file(src/platform/freerod.rc.in freerod.rc @ONLY)
+    target_sources(freerod PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/freerod.rc")
+endif()
 
 # No SDL_main: platform.c defines SDL_MAIN_HANDLED and calls SDL_SetMainReady.
 target_link_libraries(freerod PRIVATE

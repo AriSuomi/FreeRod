@@ -104,6 +104,7 @@
  * 			--palette-test		Amiga mode: run the color functions
  * 								(fades, car paint, nearest colors,
  * 								screen flags), log the colors and exit
+ * 			--version			print the version and exit
  *
  ******************************************************************************/
 
@@ -140,12 +141,15 @@
 #include "game/screen.h"
 #include "game/video.h"
 #include "platform/platform.h"
+#include "version.h"
 
 /*******************************************************************************
 ;
 ;	D E F I N E S
 ;
 ;-----------------------------------------------------------------------------*/
+
+#define MAIN_TITLE			 "FreeRod " FREEROD_VERSION /**< Window title. */
 
 #define MAIN_EXIT_CODE		 5	/**< ExitGame ends the program with exit(5). */
 #define MAIN_KEY_PAUSE		 40 /**< Ticks "~" waits in --keys-at. */
@@ -201,6 +205,7 @@ typedef struct main__options_tag {
 	bool		 timingTest;  /**< Measure the clock and exit. */
 	bool		 inputTest;	  /**< Test the Amiga input and exit. */
 	bool		 paletteTest; /**< Test the Amiga colors and exit. */
+	bool		 showVersion; /**< Print the version and exit. */
 } main__Options;
 
 /**
@@ -450,6 +455,7 @@ int main(
 		.timingTest = false,
 		.inputTest = false,
 		.paletteTest = false,
+		.showVersion = false,
 	};
 
 	globals_mouseAllowed = 1;
@@ -458,6 +464,11 @@ int main(
 
 	if (!main__parseOptions(argc, pArgv, &options)) {
 		return 2;
+	}
+
+	if (options.showVersion) {
+		plat_print(MAIN_TITLE);
+		return 0;
 	}
 
 	if (!options.pDataDir) {
@@ -479,7 +490,7 @@ int main(
 	plat_setSaveDir(options.pSaveDir);
 	plat_setTestClock(options.fixedClock, options.seed);
 
-	if (!plat_init("FreeRod", options.windowScale, options.renderScale)) {
+	if (!plat_init(MAIN_TITLE, options.windowScale, options.renderScale)) {
 		return 1;
 	}
 
@@ -812,7 +823,7 @@ static void main__showResource(
 	snprintf(
 		title,
 		sizeof title,
-		"FreeRod - %s (%d/%d)  %dx%d  %s%s",
+		MAIN_TITLE " - %s (%d/%d)  %dx%d  %s%s",
 		pResource->name,
 		id,
 		lib_count() - 1,
@@ -1001,6 +1012,11 @@ static bool main__parseOptions(
 
 		if (strcmp(pOption, "--palette-test") == 0) {
 			pOptions->paletteTest = true;
+			continue;
+		}
+
+		if (strcmp(pOption, "--version") == 0) {
+			pOptions->showVersion = true;
 			continue;
 		}
 

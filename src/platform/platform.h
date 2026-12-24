@@ -262,6 +262,10 @@ void plat_log(
 	...
 );
 
+void plat_print(
+	const char * pText
+);
+
 plat_ImageHandle plat_imageCreate(
 	const char *	pName,
 	int				width,

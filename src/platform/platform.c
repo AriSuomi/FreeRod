@@ -1312,6 +1312,22 @@ void plat_log(
 
 /** ****************************************************************************
  *
+ * \brief	Print a line the user asked for, such as the version.
+ *
+ * \param	pText			The line, without a line end.
+ *
+ * \details	The PC platform writes to the standard output, so that
+ * 			scripts can read it. Works before plat_init.
+ *
+ ******************************************************************************/
+void plat_print(
+	const char * pText
+) {
+	puts(pText);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Create an image from indexed pixels.
  *
  * \param	pName			Name for replacement lookup, e.g. "lib1/000".

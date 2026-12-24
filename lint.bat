@@ -52,6 +52,7 @@ if not defined PYTHON_EXE (
 
 if not defined RUN_TIDY goto :cppcheck
 rem All files: run-clang-tidy (next to clang-tidy) runs one process per core.
+rem "\.c$" leaves out the version resource, which is in the database too.
 rem Single files, or no Python: one clang-tidy process for all of them.
 set "RUN_CLANG_TIDY="
 set "TIDY_FAILED="
@@ -63,7 +64,7 @@ for /f "delims=" %%T in ('where clang-tidy 2^>nul') do (
 echo Running clang-tidy...
 if not defined USER_FILES if defined PYTHON_EXE if defined RUN_CLANG_TIDY (
     "!PYTHON_EXE!" "!RUN_CLANG_TIDY!" -p "%DB_DIR%" -quiet ^
-        -j %NUMBER_OF_PROCESSORS% > "%LOG_DIR%\clang-tidy.log" 2>&1
+        -j %NUMBER_OF_PROCESSORS% "\.c$" > "%LOG_DIR%\clang-tidy.log" 2>&1
     if errorlevel 1 set "TIDY_FAILED=1"
     goto :count_tidy
 )
