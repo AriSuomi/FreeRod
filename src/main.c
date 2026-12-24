@@ -88,8 +88,7 @@
  * 								divisor or port bits) or of the
  * 								Amiga's channels to a text file
  * 			--ds-coverage FILE	write which bytes of the data segment
- * 								the game read before storing them (for
- * 								the Amiga mode; PC mode only)
+ * 								the game read before storing them
  * 			--ds-dump FILE		write the data segment as loaded (64 KB;
  * 								in Amiga mode the image built from the
  * 								Amiga program)
@@ -598,9 +597,7 @@ int main(
 		plat_log("could not write %s", options.pDsDump);
 	}
 
-	if (options.pCoverage && options.amiga) {
-		plat_log("--ds-coverage is ignored in the Amiga mode");
-	} else if (options.pCoverage && !exe_recordCoverage(options.pCoverage)) {
+	if (options.pCoverage && !exe_recordCoverage(options.pCoverage)) {
 		input_shutdown();
 		plat_shutdown();
 		lib_close();
