@@ -2276,6 +2276,25 @@ void plat_setTestJoystick(
 
 /** ****************************************************************************
  *
+ * \brief	Test aid: put the host pointer at a game position.
+ *
+ * \param	left			Column, 0..319.
+ * \param	top				Row, 0..199.
+ *
+ * \details	As if the host's mouse had moved there; the host's own
+ * 			pointer stays where it is.
+ *
+ ******************************************************************************/
+void plat_setTestPointer(
+	int left,
+	int top
+) {
+	plat__pointerLeft = SDL_clamp(left, 0, PLAT_WIDTH - 1);
+	plat__pointerTop = SDL_clamp(top, 0, PLAT_HEIGHT - 1);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Set the rate of the timer read with plat_timerTicks.
  *
  * \param	numerator		The timer counts numerator ticks ...

@@ -290,6 +290,8 @@ static void main__timingTest(
 
 static void main__inputTest(void);
 
+static void main__pointerTest(void);
+
 static void main__paletteTest(void);
 
 static void main__logAmigaColors(
@@ -1469,6 +1471,10 @@ static void main__timingTest(
  * 			driving: up with fire (bits 0x11 at the next timer event,
  * 			0x01 at the one after, fire counting once), let go (0). The
  * 			driving steps wait 6 frames each: one timer event at 60 Hz.
+ * 			Last the host pointer: at 40,30 the pointer goes there; after
+ * 			cursor right (42,30) and a host move to 41,31 it is at 41,31.
+ * 			After another cursor right, a drive starts and the host moves
+ * 			1 pixel: no steering (bits 0).
  *
  ******************************************************************************/
 static void main__inputTest(void) {
@@ -1527,7 +1533,45 @@ static void main__inputTest(void) {
 	}
 
 	input_amigaEndDriving();
+	main__pointerTest();
 	input_amigaModifyIdcmp(0);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The host pointer's part of --input-test.
+ *
+ * \details	Not in the original. The values are in main__inputTest.
+ *
+ ******************************************************************************/
+static void main__pointerTest(void) {
+	plat_setTestPointer(40, 30);
+	input_amigaWaitFrame();
+	main__logAmigaInput();
+	dos_pressKey(PLAT_KEY_RIGHT);
+	main__logAmigaInput();
+	plat_setTestPointer(41, 31);
+	input_amigaWaitFrame();
+	main__logAmigaInput();
+
+	for (int press = 0; press < 10; press++) {
+		dos_pressKey(PLAT_KEY_RIGHT);
+	}
+
+	input_amigaWaitFrame();
+	main__logAmigaInput();
+	input_amigaBeginDriving();
+	plat_setTestPointer(42, 31);
+
+	for (int frame = 0; frame < 6; frame++) {
+		input_amigaWaitFrame();
+	}
+
+	plat_log(
+		"driving bits 0x%02x after a small move",
+		(unsigned)input_amigaDrivingBits()
+	);
+	input_amigaEndDriving();
 }
 
 /** ****************************************************************************

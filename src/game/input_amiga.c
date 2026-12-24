@@ -927,7 +927,9 @@ static void input__amigaAddHandler(void) {
  * \details	Not in the original (input.device and the hardware). The host
  * 			mouse becomes RAWMOUSE events (2 units a pixel, as the dos
  * 			mouse driver's mickeys), the held key repeats every 12 ms
- * 			after 12 ms, and a TIMER event comes every 100 ms.
+ * 			after 12 ms, and a TIMER event comes every 100 ms. Outside
+ * 			driving the mouse driver is told where the pointer is, so a
+ * 			move of the host pointer brings the game's pointer to it.
  *
  ******************************************************************************/
 static void input__amigaInputDevice(void) {
@@ -939,6 +941,10 @@ static void input__amigaInputDevice(void) {
 
 	int16_t moveX;
 	int16_t moveY;
+
+	if (input__amigaDriving == 0) {
+		dos_mouseSetPosition(input__amigaPointerLeft, input__amigaPointerTop);
+	}
 
 	dos_mouseMotion(&moveX, &moveY);
 

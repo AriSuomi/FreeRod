@@ -379,6 +379,11 @@ void plat_setTestJoystick(
 	unsigned buttons
 );
 
+void plat_setTestPointer(
+	int left,
+	int top
+);
+
 void plat_timerSetRate(
 	uint32_t numerator,
 	uint32_t denominator

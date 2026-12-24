@@ -490,7 +490,13 @@ void dos_mouseMotion(
 	dos__mouseButtons |= buttons;
 
 	if (left == dos__hostLeft && top == dos__hostTop) {
-		/* The host pointer rests; keys may have moved the cursor. */
+		/*
+		 * The host pointer rests; keys may have moved the cursor. Later
+		 * motion counts from here unless dos_mouseSetPosition says
+		 * otherwise, so a drive does not start with a jump.
+		 */
+		dos__mouseLeft = left;
+		dos__mouseTop = top;
 		*pHorizontal = 0;
 		*pVertical = 0;
 
