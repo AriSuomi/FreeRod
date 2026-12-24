@@ -1,8 +1,8 @@
 # FreeRod
 
-An open-source native C11 + SDL3 reimplementation of the 1989 DOS classic *Street Rod*.
+An open-source native C11 + SDL3 reimplementation of the DOS and Amiga versions of *Street Rod*.
 
-FreeRod is an independent open-source reimplementation. It is not affiliated with, endorsed by, or connected to California Dreams, Logicware, or the current rights holders of *Street Rod*. A legal copy of the original DOS game data files is required to play.
+FreeRod is an independent open-source reimplementation. It is not affiliated with, endorsed by, or connected to California Dreams, Logicware, or the current rights holders of *Street Rod*. A legal copy of the original game data for the version you want to play is required to play.
 
 ## Status
 
@@ -14,16 +14,17 @@ FreeRod is a work in progress. Currently implemented:
 - Street (Bob's Drive-In), opponent challenges, race outcomes, save/load, and Hall of Fame
 - Driving and 3D road rendering (keyboard, mouse, and joystick/gamepad input)
 - PC-speaker sound and music output (music tracks, sound effects, and driving/tuning sounds, calibrated against DOSBox)
+- Amiga graphics, music, sampled sound effects, driving, races, and saved games
 - Built-in resource viewer (`--viewer`) and optional hi-res PNG art replacement (`--mod`)
 
 Still in progress:
 
 - Driving verification against the original DOS version
-- Future cleanup for modding, Street Rod SE data support, and optional Amiga mode
+- Future cleanup for modding, Street Rod SE data support, and mixed DOS/Amiga mode
 
 ## Requirements
 
-- Original DOS *Street Rod* data files (`Sr.exe`, `Lib1`, `Lib2`, `Hot_data`, and optionally `Hall_dat` / `HOTROD*.SAV`)
+- Original *Street Rod* files for either DOS or Amiga (see [Running](#running))
 - C11 compiler
 - CMake 3.21+
 - `SDL3` and `SDL3_image` (with PNG support)
@@ -83,22 +84,58 @@ cmake --build --preset gcc-debug
 
 ## Running
 
-Place the original game files in an `original/` directory in your working directory (or pass `--data DIR`):
+The same executable runs both versions. Paths are relative to the working directory.
+Use `--data DIR` to override the data directory for the selected version.
+
+### DOS (default)
+
+Put `Sr.exe`, `Lib1`, `Lib2`, and `Hot_data` in `original/`. Existing
+`Hall_dat` and `HOTROD*.SAV` files are optional.
 
 ```sh
-freerod --data original --saves saves
+freerod
 ```
 
-Common options:
+### Amiga
 
-- `--data DIR` — directory containing the original game files (default: `original`)
+Extract the files from both Amiga disks into `original/Amiga/`. You can put
+them all in that directory or keep the two disk folders shown below.
+
+| Folder | Files |
+| --- | --- |
+| `SR1AMIGA_DISK1/` | `Street_Rod`, `libstart.p`, `srl0.wave`, `srl1.wave`, `srl.ins`, `srl.env`, `msr.note` |
+| `SR1AMIGA_DISK2/` | `lib.p`, `SR_data` |
+
+```sh
+freerod --amiga
+```
+
+For a custom location, point `--data` at the directory containing the files
+or both disk folders. For example, to play with PAL timing (50 Hz) instead
+of the default NTSC timing (60 Hz), run:
+
+```sh
+freerod --amiga --data games/Amiga --pal
+```
+
+Press a key or click on the last opening screen to reach the manual question.
+Use `--skip-opening` to start there directly. Hover over a color to see its
+name, then click it or press `1`–`9`, `0`, `F1`, or `F2`.
+
+- **Audio** — Use `--no-music` to keep sound effects without music or `--tune N` to select a tune (1–4).
+- **Viewer** — Run `freerod --amiga --viewer`. Press `0`–`6` to override the palette or `A` to restore automatic selection.
+- **Captures** — In Amiga mode, `--shot-at` counts vertical blanks.
+
+### Common options
+
+
+- `--data DIR` — game files (default `original/` for DOS or `original/Amiga/` for Amiga)
 - `--saves DIR` — directory for saved games and `Hall_dat` (default: `saves`); the Amiga mode uses its `amiga` subfolder
-- `--mod DIR` — directory with hi-res replacement PNGs (e.g. `lib1/000.png`, `lib2/...`)
+- `--mod DIR` — directory with hi-res replacement PNGs (e.g. `lib1/000.png` or `lib2/000.png` for DOS and `amiga/lib/000.png` for Amiga)
 - `--scale N` — initial window scale multiplier (default: `3`)
 - `--render-scale N` — internal scene resolution multiplier (default: `4`)
 - `--viewer` — launch the built-in resource viewer (`Left`/`Right` to browse, `Home` for title, `Esc` to quit)
 - `--show N` — starting resource index in the viewer
-- `--amiga` — experimental: use the Amiga version's files (`Street_Rod`, `libstart.p`, `lib.p`; default `--data` is `original/Amiga`, flat or in `SR1AMIGA_DISK1/` and `SR1AMIGA_DISK2/`). Press a key or click on the final still for the manual question, or start there with `--skip-opening`. Hover for color names. Click a color or use 1–9, 0, F1 or F2. Either answer opens the name screen when the second disk's SR_data is present. Type up to 15 characters, use Backspace to edit, and press Return or click OK to initialize a new game. New games open the newspaper. Choose Used Cars (U) or Auto Parts (P), click the side strips to turn pages, and click an ad to buy or preview the item. Only cars have a preview. Press G to enter the garage. A purchased car appears under its name. Click the newspaper on the floor to shop again. Other garage actions and Old Game currently lead to the resource viewer. Use `--viewer` to go straight there. Amiga --shot-at counts vertical blanks. The viewer selects known palettes automatically. Keys 0 through 6 override the palette and A restores automatic selection. Replacement PNGs go in `DIR/amiga/lib/000.png` etc.
 
 Original DOS command-line switches (`1`, `nomouse`, `demo`, `auto`, `nouemem`) are also accepted.
 
