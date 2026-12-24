@@ -32,6 +32,7 @@
 #include "game/globals.h"
 #include "game/lib.h"
 #include "game/roadstate.h"
+#include "game/state.h"
 #include "platform/platform.h"
 
 /*******************************************************************************
@@ -48,7 +49,6 @@
 #define ROAD_AMIGA_POLICE	   0x12	  /**< 39: 13 words, by position. */
 #define ROAD_AMIGA_OPPONENT	   0x2c	  /**< 39: 13 words a class. */
 #define ROAD_AMIGA_CLASS_SIZE  0x1a	  /**< Bytes of a class's words. */
-#define ROAD_AMIGA_MODELS	   0x56a0 /**< 57: s8 class, 10 bytes a model. */
 #define ROAD_AMIGA_STRIPS	   0x3e48 /**< 57: 11 strip records. */
 #define ROAD_AMIGA_STRIP_SIZE  8	  /**< Bytes of a strip record. */
 #define ROAD_AMIGA_SWING_LEFT  0x3ea4 /**< 57: 5 words, by position. */
@@ -244,8 +244,11 @@ plat_ImageHandle road_amigaImage(
  *			other strips and picture 0x52 on the ground; the port keeps
  *			that picture apart and draws it after the ground. A race has
  *			the start lights and 13 pictures each of the opponent's car,
- *			by class, and of the police car. Hook: **looks** for all
- *			picture numbers (hunk 39) and the shape records (hunk 56).
+ *			by class, and of the police car. The class (57:56a0, s8, 10
+ *			bytes a model) comes from SR_data, not from the program file:
+ *			hotdata_amigaLoadModels puts it at STATE_MODEL_PARTS. Hook:
+ *			**looks** for all picture numbers (hunk 39) and the shape
+ *			records (hunk 56).
  *
  ******************************************************************************/
 void road_amigaLoad(void) {
@@ -277,13 +280,12 @@ void road_amigaLoad(void) {
 	road__amigaTake(&pSet->mirrorBack, ROAD_AMIGA_MIRROR_BACK, false);
 
 	if (racing) {
-		int16_t			model = exe_readS16(ROAD_AMIGA__RIVAL_MODEL);
-		const uint8_t * pClass = amiga_data(
-			ROAD_AMIGA_DATA,
-			(uint32_t)(ROAD_AMIGA_MODELS + model * 10),
-			1
-		);
-		int carClass = pClass ? (int8_t)*pClass : 0;
+		int16_t	 model = exe_readS16(ROAD_AMIGA__RIVAL_MODEL);
+		uint16_t parts =
+			(uint16_t)(STATE_MODEL_PARTS + model * STATE_MODEL_SIZE);
+
+		/* The first byte in the file: the high one of the loaded word. */
+		int carClass = (int8_t)(exe_readU16(parts) >> 8);
 
 		road__amigaTake(&pSet->lights, ROAD_AMIGA_LIGHTS, true);
 		exe_writeU16(ROADPIC_RACE_START, (uint16_t)pSet->lights.height);
