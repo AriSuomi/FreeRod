@@ -27,6 +27,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "game/amiga.h"
 #include "game/effects.h"
@@ -102,6 +103,7 @@
 #define DRIVE_AMIGA_GATE_LEFT  0x110
 #define DRIVE_AMIGA_GATE_TOP   0x2c
 #define DRIVE_AMIGA_KNOB_DOWN  5	/**< Rows the knob is lower. */
+#define DRIVE_AMIGA_KNOB_MASK  0xf	/**< Planes the knob's mask is made of. */
 #define DRIVE_AMIGA_HAND_LEFT  20	/**< Columns the hand starts left. */
 #define DRIVE_AMIGA_HAND_UP	   10	/**< Rows the hand starts above. */
 #define DRIVE_AMIGA_SPEED_LEFT 0xc4 /**< Column of the speed needle. */
@@ -960,29 +962,62 @@ static void drive__amigaGate(void) {
  *
  * \brief	Draw the knob at its place in the gate.
  *
- * \details	Port of FUN_002305de (Amiga 34:05de).
+ * \details	Port of FUN_002305de (Amiga 34:05de): cuts the mask out of the
+ *			gate and ORs the picture in. The mask (3:095e, 3:086c) has
+ *			the depth of the road's view, 4 of the picture's 6 planes, so
+ *			its pixels of color 16 are not cut out and mix with the gate.
  *
  ******************************************************************************/
 static void drive__amigaKnob(void) {
-	const lib_Resource * pKnob =
-		lib_get(lib_indexFromAmigaId(drive__amigaKnobPicture));
-	uint32_t place =
+	static const int clip[4] = {
+		0, 0, PLAT_WIDTH, DRIVE_AMIGA_TOP + DRIVE_AMIGA_ROWS
+	};
+	int index = lib_indexFromAmigaId(drive__amigaKnobPicture);
+
+	const lib_Resource * pKnob = lib_get(index);
+	uint32_t			 place =
 		drive__amigaKnobPlaces + (uint32_t)drive__amigaKnobAt * 2;
 
 	if (!pKnob) {
 		return;
 	}
 
-	drive__amigaPicture(
-		drive__amigaKnobPicture,
-		0,
-		DRIVE_AMIGA_GATE_LEFT + drive__amigaWord(DRIVE_AMIGA_DATA, place) -
-			pKnob->width / 2,
-		DRIVE_AMIGA_TOP + DRIVE_AMIGA_GATE_TOP + DRIVE_AMIGA_KNOB_DOWN +
-			drive__amigaWord(DRIVE_AMIGA_DATA, place + 2) -
-			pKnob->height / 2,
-		true
+	int left = DRIVE_AMIGA_GATE_LEFT +
+		drive__amigaWord(DRIVE_AMIGA_DATA, place) - pKnob->width / 2;
+	int top = DRIVE_AMIGA_TOP + DRIVE_AMIGA_GATE_TOP + DRIVE_AMIGA_KNOB_DOWN +
+		drive__amigaWord(DRIVE_AMIGA_DATA, place + 2) - pKnob->height / 2;
+	size_t			 size = (size_t)pKnob->width * pKnob->height;
+	uint8_t *		 pPixels = malloc(size);
+	uint8_t *		 pBelow = malloc(size);
+	plat_ImageHandle image = 0;
+
+	if (pPixels && pBelow && lib_decodePixels(index, pPixels)) {
+		plat_readPixels(0, left, top, pKnob->width, pKnob->height, pBelow);
+
+		for (size_t pixel = 0; pixel < size; pixel++) {
+			if (pPixels[pixel] != 0 &&
+				(pPixels[pixel] & DRIVE_AMIGA_KNOB_MASK) == 0) {
+				pPixels[pixel] |= pBelow[pixel];
+			}
+		}
+
+		image = plat_imageCreate(
+			pKnob->name, pKnob->width, pKnob->height, pPixels, true
+		);
+	}
+
+	free(pPixels);
+	free(pBelow);
+
+	if (!image) {
+		return;
+	}
+
+	plat_selectPage(0);
+	plat_drawImagePart(
+		image, 0, 0, pKnob->width, pKnob->height, left, top, clip
 	);
+	plat_imageDestroy(image);
 }
 
 /** ****************************************************************************
