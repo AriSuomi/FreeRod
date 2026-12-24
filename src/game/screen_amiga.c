@@ -47,6 +47,7 @@
 #define SCREEN_POINTER_X	 8			/**< Record: hot spot column. */
 #define SCREEN_POINTER_Y	 10			/**< Record: hot spot row. */
 #define SCREEN_STATION		 23			/**< Gas station hotspots. */
+#define SCREEN_QUESTION		 32			/**< The manual question. */
 #define SCREEN_SCRAP		 0x5c		/**< Message with a sum. */
 #define SCREEN_FLAG_PANEL	 0x48		/**< Record: a panel. */
 #define SCREEN_FLAG_BUTTON	 0x10		/**< Record: a button. */
@@ -753,6 +754,8 @@ static int16_t screen__amigaEvent(
  * \details	Port of WaitEvent(1) (Amiga 19:01c6) for the manual
  * 			question and WaitEvent(5) for text. Each unit takes six signals.
  * 			A click beside the hotspots ends a text wait without a key.
+ * 			Only the loop of AskManualQuestion (50:0000) cycles colors, once
+ * 			a unit while the music is on.
  *
  ******************************************************************************/
 static int16_t screen__amigaWait(
@@ -815,7 +818,8 @@ static int16_t screen__amigaWait(
 			}
 			signals = 0;
 
-			if (!input_amigaEffectsOff() && music_amigaOn()) {
+			if (screen == SCREEN_QUESTION && !input_amigaEffectsOff() &&
+				music_amigaOn()) {
 				video_amigaCycleColors();
 			}
 		}
@@ -851,7 +855,7 @@ bool screen_amigaKeyed(void) {
 int16_t screen_amigaSelect(
 	int screen
 ) {
-	if (screen == 32) {
+	if (screen == SCREEN_QUESTION) {
 		screen__statusLeft = 88;
 		screen__statusWidth = 160;
 	}
