@@ -186,6 +186,28 @@ static void video__amigaLoadColors(
 
 /** ****************************************************************************
  *
+ * \brief	Length of dos.library Delay ticks in vertical blanks.
+ *
+ * \param	ticks			Ticks of 1/50 s.
+ *
+ * \return	Vertical blanks, rounded up, 0 for no ticks.
+ *
+ ******************************************************************************/
+int16_t video_amigaDelayFrames(
+	int16_t ticks
+) {
+	if (ticks <= 0) {
+		return 0;
+	}
+
+	uint32_t rate = input_amigaFrameRate();
+
+	return (int16_t)(((uint32_t)ticks * rate + VIDEO_AMIGA_DOS_HZ - 1) /
+					 VIDEO_AMIGA_DOS_HZ);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Wait for dos.library Delay ticks.
  *
  * \param	ticks			Ticks of 1/50 s; 0 or less returns at once.
@@ -196,15 +218,9 @@ static void video__amigaLoadColors(
 void video_amigaDelay(
 	int16_t ticks
 ) {
-	if (ticks <= 0) {
-		return;
-	}
+	int16_t frames = video_amigaDelayFrames(ticks);
 
-	uint32_t rate = input_amigaFrameRate();
-	uint32_t frames =
-		((uint32_t)ticks * rate + VIDEO_AMIGA_DOS_HZ - 1) / VIDEO_AMIGA_DOS_HZ;
-
-	for (uint32_t frame = 0; frame < frames; frame++) {
+	for (int16_t frame = 0; frame < frames; frame++) {
 		input_amigaWaitFrame();
 	}
 }

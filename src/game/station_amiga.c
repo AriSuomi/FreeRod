@@ -27,6 +27,7 @@
 #include <stdlib.h>
 
 #include "game/cars.h"
+#include "game/effects.h"
 #include "game/exe.h"
 #include "game/game.h"
 #include "game/globals.h"
@@ -965,7 +966,7 @@ static void station__amigaStands(
  *			(Amiga 7:00fa) draws from x to x + length - 1 in pen
  *			57:1547. A tick lights or clears two pixels at (51, 123),
  *			every fourth tick two at (48, 123); the stop clears four
- *			from (49, 123). PumpSound waits for A9.
+ *			from (49, 123).
  *
  ******************************************************************************/
 static void station__amigaMeter(
@@ -974,7 +975,7 @@ static void station__amigaMeter(
 ) {
 	if (step == 1) {
 		pVisit->meter = 0;
-		/* A9: PumpSound(1) (Amiga 24:00aa). */
+		effects_amigaPump(true);
 	} else if (step == 2) {
 		uint8_t pen = (pVisit->meter & 1) ? STATION_AMIGA_LIGHT : 0;
 
@@ -986,7 +987,7 @@ static void station__amigaMeter(
 		}
 	} else if (step == 3) {
 		plat_fillRect(0x31, STATION_AMIGA_METER_Y, 4, 1, 0);
-		/* A9: PumpSound(0) (Amiga 24:00aa). */
+		effects_amigaPump(false);
 	}
 }
 

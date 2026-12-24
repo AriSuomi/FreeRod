@@ -24,6 +24,7 @@
 #include "game/cursor.h"
 #include "game/drive.h"
 #include "game/driving.h"
+#include "game/effects.h"
 #include "game/event.h"
 #include "game/exe.h"
 #include "game/fame.h"
@@ -1150,7 +1151,7 @@ int16_t game_amigaRun(void) {
 			}
 			switch (choice) {
 				case GAME_CHOICE_DRINK:
-					/* A9: PC_1f38_77ba (24:014c) plays four tones first. */
+					effects_amigaDrink();
 					screen_amigaMessage(3, 0);
 					break;
 

@@ -2,7 +2,7 @@
  *
  * \file	effects.h
  *
- * \brief	The sound effects on the PC speaker.
+ * \brief	The sound effects: PC speaker and Amiga samples.
  *
  ******************************************************************************/
 
@@ -15,6 +15,7 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /*******************************************************************************
@@ -74,5 +75,45 @@ void effects_tireChange(
 void effects_track76da(
 	int16_t enable
 );
+
+void effects_amigaGiveBack(void);
+
+void effects_amigaJack(
+	int pitch
+);
+
+void effects_amigaTireRoll(
+	bool enable
+);
+
+void effects_amigaSticker(void);
+
+void effects_amigaPaint(void);
+
+void effects_amigaRemovePart(void);
+
+void effects_amigaPump(
+	bool enable
+);
+
+void effects_amigaSlide(
+	bool enable
+);
+
+void effects_amigaBoltTurn(
+	bool enable
+);
+
+void effects_amigaInputError(void);
+
+void effects_amigaDrink(void);
+
+void effects_amigaBoltDone(void);
+
+void effects_amigaTireDone(void);
+
+void effects_amigaPartDone(void);
+
+void effects_amigaBolt(void);
 
 #endif // GAME_EFFECTS_H_INCLUDED

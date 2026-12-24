@@ -16,6 +16,7 @@
 #include "game/screen.h"
 
 #include "game/amiga.h"
+#include "game/effects.h"
 #include "game/hotdata.h"
 #include "game/input.h"
 #include "game/globals.h"
@@ -127,6 +128,8 @@ static int16_t screen__amigaSpotEvent(
 	uint32_t *				   pLabel,
 	bool *					   pKeyed
 );
+
+static void screen__amigaRefuse(void);
 
 static int16_t screen__amigaEdit(
 	int	   screen,
@@ -278,6 +281,36 @@ void screen_amigaWaitRetraces(
 			screen__amigaCursor(screen__pollPointer, video_amigaPointer);
 		}
 		input_amigaWaitFrame();
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wait for dos.library Delay ticks with the pointer on.
+ *
+ * \param	ticks			Ticks of 1/50 s.
+ *
+ * \details	For the pauses of the effects. The pointer is a sprite of the
+ * 			original and follows the mouse while the game stands still.
+ *
+ ******************************************************************************/
+void screen_amigaDelay(
+	int16_t ticks
+) {
+	int16_t			 frames = video_amigaDelayFrames(ticks);
+	plat_ImageHandle pointer = 0;
+
+	if (!screen__pollPointer && video_amigaPointer) {
+		pointer = screen__amigaPointer(video_amigaPointer);
+		screen__pollPointer = pointer;
+	}
+
+	screen_amigaWaitRetraces(frames);
+
+	if (pointer) {
+		screen__pollPointer = 0;
+		plat_setCursor(0, 0, 0, 0, 0);
+		plat_imageDestroy(pointer);
 	}
 }
 
@@ -1307,6 +1340,23 @@ static void screen__amigaField(
 
 /** ****************************************************************************
  *
+ * \brief	Sound the tones for a refused key and drop the input since.
+ *
+ * \details	InputErrorSound (Amiga 24:0146), then FUN_0014018c (19:018c),
+ * 			which answers all waiting messages.
+ *
+ ******************************************************************************/
+static void screen__amigaRefuse(void) {
+	input_AmigaMessage message;
+
+	effects_amigaInputError();
+
+	while (input_amigaGetMessage(&message)) {
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Change a text with a key.
  *
  * \param	pText			Text buffer, limit + 1 bytes.
@@ -1331,18 +1381,28 @@ static bool screen__amigaType(
 	if (key == 8) {
 		if (length > 0) {
 			pText[length - 1] = 0;
+		} else {
+			screen__amigaRefuse();
 		}
 
 		return true;
 	}
 
-	if (key < (numeric ? '0' : ' ') || key > (numeric ? '9' : 'Z')) {
+	if (key < ' ' || key > 'Z') {
+		return false;
+	}
+
+	if (numeric && (key < '0' || key > '9')) {
+		screen__amigaRefuse();
+
 		return false;
 	}
 
 	if (length < limit) {
 		pText[length] = (char)key;
 		pText[length + 1] = 0;
+	} else {
+		screen__amigaRefuse();
 	}
 
 	return true;
@@ -1427,6 +1487,7 @@ static int16_t screen__amigaEdit(
 			if (event == -22 || !numeric || pText[0]) {
 				break;
 			}
+			screen__amigaRefuse();
 			continue;
 		}
 		if (!event) {

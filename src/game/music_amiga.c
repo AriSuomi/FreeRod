@@ -101,6 +101,7 @@ typedef struct music__amiga_channel_tag {
 	int16_t	 pause;							/**< +10: interrupts to wait. */
 	int16_t	 heard;							/**< 57:3b1c: last volume set. */
 	bool	 started;						/**< 57:3aaa: sample started. */
+	bool	 lent;							/**< 57:3668: an effect has it. */
 } music__AmigaChannel;
 
 /*******************************************************************************
@@ -179,19 +180,6 @@ static void music__amigaEnvelopeSlow(
 
 static void music__amigaEnvelopeSet(
 	int channel
-);
-
-static void music__amigaStart(
-	int							  channel,
-	const music_AmigaInstrument * pInstrument,
-	uint16_t					  period,
-	int16_t						  volume
-);
-
-static void music__amigaSet(
-	int		 channel,
-	uint16_t period,
-	int16_t	 volume
 );
 
 static void music__amigaSetVolume(
@@ -673,8 +661,8 @@ void music_amigaStop(void) {
  *
  * \brief	Let the music go on, if it is on, allowed and stopped.
  *
- * \details	Port of MusicResume (16:11f4). Giving the channels back from
- * 			the effects (57:3660) comes with the effects.
+ * \details	Port of MusicResume (16:11f4). It also sets 57:3660, but not
+ * 			57:3668, so a lent channel still plays no notes.
  *
  ******************************************************************************/
 void music_amigaResume(void) {
@@ -799,6 +787,29 @@ void music_amigaRelease(
 
 /** ****************************************************************************
  *
+ * \brief	Lend a channel to an effect or give it back to the music.
+ *
+ * \param	channel			0..3.
+ * \param	lent			True to lend it.
+ *
+ * \details	Port of MusicLendChannel (16:01a8). The note on a lent
+ * 			channel ends, the next ones are left out. The original has
+ * 			two flags, 57:3668 and its opposite 57:3660.
+ *
+ ******************************************************************************/
+void music_amigaLend(
+	int	 channel,
+	bool lent
+) {
+	music__amigaChannels[channel].lent = lent;
+
+	if (lent) {
+		music__amigaChannels[channel].step = 0;
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Turn all sound off or back on (Ctrl).
  *
  * \param	muted			The new value of 57:3670.
@@ -916,6 +927,7 @@ static void music__amigaInterrupt(void) {
  * \details	Port of MusicRow (21:0e5e). A byte below 100 is a note and
  * 			the next one its length in rows, other bytes are commands.
  * 			The code 0xa0 ends the tune, also for the channels after it.
+ * 			A channel lent to an effect counts its notes unheard.
  *
  ******************************************************************************/
 static void music__amigaRow(void) {
@@ -933,15 +945,18 @@ static void music__amigaRow(void) {
 			uint8_t code = music__amigaNext(pChannel);
 
 			if (code < MUSIC_AMIGA_NOTES) {
-				music__amigaNote(
-					channel,
-					pChannel->nextInstrument,
-					(int16_t)(music__amigaTranspose + code),
-					pChannel->nextVolume
-				);
-				pChannel->step = 1;
-				pChannel->pause = 0;
-				pChannel->level = 0;
+				if (!pChannel->lent) {
+					music__amigaNote(
+						channel,
+						pChannel->nextInstrument,
+						(int16_t)(music__amigaTranspose + code),
+						pChannel->nextVolume
+					);
+					pChannel->step = 1;
+					pChannel->pause = 0;
+					pChannel->level = 0;
+				}
+
 				pChannel->wait = (int16_t)(music__amigaNext(pChannel) - 1);
 				done = true;
 			} else {
@@ -1164,11 +1179,13 @@ static void music__amigaNote(
 		pInstrument->envelope, MUSIC_AMIGA_RATES
 	);
 
-	music__amigaStart(
+	music_amigaSample(
 		channel,
-		pInstrument,
+		pInstrument->offset,
+		pInstrument->length,
 		period,
-		music__amigaLevel((int16_t)(rate / 0x100), volume)
+		music__amigaLevel((int16_t)(rate / 0x100), volume),
+		pInstrument->cycles
 	);
 }
 
@@ -1366,7 +1383,7 @@ static void music__amigaEnvelopeSet(
 ) {
 	music__AmigaChannel * pChannel = &music__amigaChannels[channel];
 
-	music__amigaSet(channel, pChannel->period, pChannel->level);
+	music_amigaSet(channel, pChannel->period, pChannel->level);
 
 	if (pChannel->level != 0) {
 		return;
@@ -1375,7 +1392,7 @@ static void music__amigaEnvelopeSet(
 	pChannel->step = 0;
 
 	if (pChannel->started) {
-		music__amigaSet(channel, MUSIC_AMIGA_SILENT_PERIOD, 0);
+		music_amigaSet(channel, MUSIC_AMIGA_SILENT_PERIOD, 0);
 		plat_channelStop(channel);
 		pChannel->started = false;
 	}
@@ -1386,28 +1403,27 @@ static void music__amigaEnvelopeSet(
  * \brief	Start a sample on a channel.
  *
  * \param	channel			0..3.
- * \param	pInstrument		The sample and how often to play it.
+ * \param	offset			First sample in the sample memory.
+ * \param	length			Number of samples.
  * \param	period			Color clocks per sample.
  * \param	volume			0..64.
+ * \param	cycles			Times to play it, 0 for ever.
  *
- * \details	Port of AudioStart (21:01e6).
+ * \details	Port of AudioStart (21:01e6), for the music and the effects.
  *
  ******************************************************************************/
-static void music__amigaStart(
-	int							  channel,
-	const music_AmigaInstrument * pInstrument,
-	uint16_t					  period,
-	int16_t						  volume
+void music_amigaSample(
+	int		 channel,
+	uint32_t offset,
+	uint32_t length,
+	uint16_t period,
+	int16_t	 volume,
+	uint16_t cycles
 ) {
 	music__amigaChannels[channel].heard = volume;
 	music__amigaChannels[channel].started = true;
 	plat_channelStart(
-		channel,
-		pInstrument->offset,
-		pInstrument->length,
-		period,
-		music__amigaMuted ? 0 : volume,
-		pInstrument->cycles
+		channel, offset, length, period, music__amigaMuted ? 0 : volume, cycles
 	);
 }
 
@@ -1422,7 +1438,7 @@ static void music__amigaStart(
  * \details	Port of AudioSet (21:030c).
  *
  ******************************************************************************/
-static void music__amigaSet(
+void music_amigaSet(
 	int		 channel,
 	uint16_t period,
 	int16_t	 volume

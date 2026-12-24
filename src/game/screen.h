@@ -420,6 +420,10 @@ void screen_amigaWaitRetraces(
 	int16_t count
 );
 
+void screen_amigaDelay(
+	int16_t ticks
+);
+
 const char * screen_amigaWear(
 	int	   wear,
 	char * pLine

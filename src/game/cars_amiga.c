@@ -25,8 +25,8 @@
 #include <string.h>
 
 #include "game/amiga.h"
+#include "game/effects.h"
 #include "game/exe.h"
-#include "game/garage.h"
 #include "game/hotdata.h"
 #include "game/lib.h"
 #include "game/music.h"
@@ -63,6 +63,7 @@
 #define CARS_AMIGA_DROP			8	 /**< Rows from a hub to the floor. */
 #define CARS_AMIGA_JACK_LEVEL	32	 /**< Jack cell with a level handle. */
 #define CARS_AMIGA_JACK_TRAVEL	2	 /**< Retraces per row of the jack. */
+#define CARS_AMIGA_JACK_PITCH	280	 /**< Pitch at 0, less 4 a row (0:0dba). */
 #define CARS_AMIGA_HANDLE_UP	12	 /**< Retraces with the handle up. */
 #define CARS_AMIGA_HANDLE_LEVEL 27	 /**< Retraces with it level. */
 #define CARS_AMIGA_GROUND		73	 /**< Top of the saved garage rows. */
@@ -75,10 +76,10 @@
 
 /*
  * Retraces TireChangeAnimation (33:0d84) stands still between its phases.
- * It has no Delay there: the time goes into loading pictures and blits, so
- * these are measured (Copperline, A500, NTSC, 1940 Chevrolet).
+ * The time goes into loading pictures and blits, so these are measured
+ * (Copperline, A500, NTSC, 1940 Chevrolet), less the pauses of the effects.
  */
-#define CARS_AMIGA_WAIT_JACK	48	/**< Before the jack comes up. */
+#define CARS_AMIGA_WAIT_JACK	45	/**< Before the jack comes up. */
 #define CARS_AMIGA_WAIT_STROKE	8	/**< Before the first stroke. */
 #define CARS_AMIGA_WAIT_OUT		14	/**< Before the first old wheel. */
 #define CARS_AMIGA_WAIT_OUT_2	106 /**< Before the second old wheel. */
@@ -86,9 +87,8 @@
 #define CARS_AMIGA_WAIT_IN		133 /**< Before the first new wheel. */
 #define CARS_AMIGA_WAIT_IN_2	32	/**< Before the second new wheel. */
 #define CARS_AMIGA_WAIT_ARRIVED 6	/**< New wheel below its hub. */
-#define CARS_AMIGA_WAIT_FITTED	8	/**< New wheel on its hub. */
+#define CARS_AMIGA_WAIT_FITTED	2	/**< New wheel on its hub. */
 #define CARS_AMIGA_WAIT_LOWER	26	/**< Before the car comes down. */
-#define CARS_AMIGA_WAIT_DOWN	2	/**< Before the jack goes down. */
 #define CARS_AMIGA_WAIT_END		4	/**< Before the pointer is back. */
 
 /* The same for the wipe of ApplySticker (45:0f26), WaitRetraces(2) included. */
@@ -147,6 +147,10 @@ static void cars__amigaClippedLayers(
 	int					 frame,
 	const int *			 pClip
 );
+
+static void cars__amigaStarterDraws(void);
+
+static void cars__amigaSlideDraws(void);
 
 static void cars__amigaTurnWheels(
 	int	  speed,
@@ -920,12 +924,13 @@ static void cars__amigaLift(
 		int top = position > 34 ? 123 : 157 - position;
 
 		/* The jack travels before mode 9 and after mode 10. */
-		if (position == (raising ? 0 : 34)) {
-			garage_amigaBoltSound();
+		if (!raising && position == 34) {
+			effects_amigaBoltTurn(true);
 		}
 
 		/* Each row of the car is one stroke: handle up, then level. */
 		if (position > 34) {
+			effects_amigaJack(CARS_AMIGA_JACK_PITCH - 4 * position);
 			cars__amigaJack(pCar, pSets, lift, 0, top);
 			screen_amigaWaitRetraces(CARS_AMIGA_HANDLE_UP);
 		}
@@ -934,10 +939,9 @@ static void cars__amigaLift(
 			position > 34 ? CARS_AMIGA_HANDLE_LEVEL : CARS_AMIGA_JACK_TRAVEL
 		);
 
-		if (position == 34) {
-			screen_amigaWaitRetraces(
-				raising ? CARS_AMIGA_WAIT_STROKE : CARS_AMIGA_WAIT_DOWN
-			);
+		if (raising && position == 34) {
+			effects_amigaBoltTurn(false);
+			screen_amigaWaitRetraces(CARS_AMIGA_WAIT_STROKE);
 		}
 	}
 }
@@ -1042,6 +1046,7 @@ static void cars__amigaTireOut(
 		side == 0 ? CARS_AMIGA_WAIT_OUT : CARS_AMIGA_WAIT_OUT_2
 	);
 	pSets[side] = 1;
+	effects_amigaTireRoll(true);
 
 	for (int step = 0; step <= steps; step++) {
 		cars__amigaTire(
@@ -1053,6 +1058,8 @@ static void cars__amigaTireOut(
 			screen_amigaWaitRetraces(CARS_AMIGA_WAIT_FLOOR);
 		}
 	}
+
+	effects_amigaTireRoll(false);
 }
 
 /** ****************************************************************************
@@ -1086,12 +1093,21 @@ static void cars__amigaTireIn(
 			screen_amigaWaitRetraces(
 				side == 0 ? CARS_AMIGA_WAIT_IN : CARS_AMIGA_WAIT_IN_2
 			);
+			effects_amigaTireRoll(true);
 		} else if (distance == CARS_AMIGA_DROP) {
 			screen_amigaWaitRetraces(CARS_AMIGA_WAIT_ARRIVED);
 			cars__amigaTire(pCar, pSets, side, true, distance, false);
 			screen_amigaWaitRetraces(1);
 		}
 	}
+	effects_amigaTireRoll(false);
+
+	if (side == 0) {
+		effects_amigaPartDone();
+	} else {
+		effects_amigaTireDone();
+	}
+
 	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_FITTED);
 
 	pSets[side] = 2;
@@ -1125,6 +1141,7 @@ void cars_amigaChangeTires(
 	car.wheel[1] = screen_amigaMasked(lib_indexFromAmigaId(288));
 	car.jack = screen_amigaMasked(lib_indexFromAmigaId(367));
 	video_amigaSetPointer(0);
+	effects_amigaBoltTurn(true);
 	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_JACK);
 	plat_drawImagePart(
 		screen_resourceImage(lib_indexFromAmigaId(366)),
@@ -1155,10 +1172,9 @@ void cars_amigaChangeTires(
 	for (int side = 0; side < 2; side++) {
 		cars__amigaTireIn(&car, sets, side);
 	}
-	/* FUN_0019019e (Amiga 24:019e) picks the warble period. */
-	random_amigaRuntime();
 	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_LOWER);
 	cars__amigaLift(&car, sets, false);
+	effects_amigaBoltTurn(false);
 	music_amigaRelease(music);
 	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_END);
 	plat_copyRect(1, 0, 0, 73, 320, 117);
@@ -1175,6 +1191,38 @@ void cars_amigaChangeTires(
 	cars__amigaLayers(&car, CARS_AMIGA_FLOOR, 0, sets, 0, NULL);
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Keep the game draws of the starter's sound.
+ *
+ * \details	StarterSound (Amiga 24:0068, 16:089e) draws Random(50) twice
+ *			for the periods. Step 6 of A9 replaces this with the sound.
+ *
+ ******************************************************************************/
+static void cars__amigaStarterDraws(void) {
+	random_next(50);
+	random_next(50);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Keep the game draws of an incomplete car's engine sound.
+ *
+ * \details	StartEngineSound (Amiga 24:0018) calls SlideSoundStart
+ *			(16:064c) then: Random(100) and Random(200), twice while no
+ *			music plays. Step 6 of A9 replaces this with the sound.
+ *
+ ******************************************************************************/
+static void cars__amigaSlideDraws(void) {
+	random_next(100);
+	random_next(200);
+
+	if (!music_amigaPlaying()) {
+		random_next(100);
+		random_next(200);
+	}
 }
 
 /** ****************************************************************************
@@ -1314,7 +1362,7 @@ void cars_amigaDriveIn(void) {
 	cars__amigaWheelStep = 0;
 	cars__amigaWheelTurn = 0;
 	if (!complete) {
-		garage_amigaTrackSound();
+		cars__amigaSlideDraws();
 	}
 	random_amigaRuntime();
 
@@ -1369,9 +1417,9 @@ void cars_amigaDriveOut(void) {
 	video_amigaSetPointer(0);
 	cars__amigaGround();
 	if (complete) {
-		garage_amigaBoltSound();
+		cars__amigaStarterDraws();
 	} else {
-		garage_amigaTrackSound();
+		cars__amigaSlideDraws();
 	}
 	random_amigaRuntime();
 
@@ -1626,7 +1674,7 @@ void cars_amigaSceneOut(
 	video_amigaSetPointer(0);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_START);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_OUT);
-	garage_amigaBoltSound();
+	cars__amigaStarterDraws();
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_ENGINE);
 	random_amigaRuntime();
 	cars__amigaShown = 0;
@@ -1843,9 +1891,7 @@ void cars_amigaCleanDoor(void) {
  *			the first 8 columns of hand 315 over the newest ones,
  *			showing each step after WaitRetraces(2). The last step has
  *			no hand. The blits take more frames, so the waits are
- *			measured (Copperline, A500, NTSC). StickerSound (Amiga
- *			00190098) and its stop are fixed sounds without random
- *			draws (A9).
+ *			measured (Copperline, A500, NTSC).
  *
  ******************************************************************************/
 void cars_amigaWipeSticker(
@@ -1861,6 +1907,8 @@ void cars_amigaWipeSticker(
 		plat_imageDestroy(hand);
 		return;
 	}
+	effects_amigaSticker();
+
 	for (int column = 0; column < CARS_AMIGA_DOOR_WIDTH;
 		 column += CARS_AMIGA_WIPE_STEP) {
 		bool last = column >= CARS_AMIGA_DOOR_WIDTH - CARS_AMIGA_WIPE_STEP;
@@ -1897,6 +1945,7 @@ void cars_amigaWipeSticker(
 	}
 	plat_drawImage(door, left, top);
 	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_WIPED);
+	effects_amigaGiveBack();
 	plat_imageDestroy(door);
 	plat_imageDestroy(hand);
 }

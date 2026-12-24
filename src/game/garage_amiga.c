@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "game/cars.h"
+#include "game/effects.h"
 #include "game/exe.h"
 #include "game/globals.h"
 #include "game/hotdata.h"
@@ -64,11 +65,11 @@
 #define GARAGE_AMIGA_STEP_AREA	 20 /**< Per word of the visible rows / 100. */
 
 /* Frames the original spends loading and drawing, see docs/amiga.md. */
-#define GARAGE_AMIGA_WAIT_DROP		   10 /**< Before a bolt falls. */
-#define GARAGE_AMIGA_WAIT_BOLT		   8  /**< Before a bolt comes in. */
-#define GARAGE_AMIGA_WAIT_NEXT		   5  /**< More after a part or bolt. */
-#define GARAGE_AMIGA_WAIT_NEXT_GEARBOX 8  /**< The same in the gearbox. */
-#define GARAGE_AMIGA_WAIT_WIRES		   8  /**< Before the wires of an engine. */
+#define GARAGE_AMIGA_WAIT_DROP		   1  /**< Before a bolt falls. */
+#define GARAGE_AMIGA_WAIT_BOLT		   5  /**< Before a bolt comes in. */
+#define GARAGE_AMIGA_WAIT_NEXT		   0  /**< More after a part or bolt. */
+#define GARAGE_AMIGA_WAIT_NEXT_GEARBOX 2  /**< The same in the gearbox. */
+#define GARAGE_AMIGA_WAIT_WIRES		   2  /**< Before the wires of an engine. */
 #define GARAGE_AMIGA_WAIT_FIT_ENGINE   28 /**< Before a part comes in. */
 #define GARAGE_AMIGA_WAIT_FIT_INTAKE   10
 #define GARAGE_AMIGA_WAIT_FIT_CARB	   5
@@ -76,7 +77,8 @@
 #define GARAGE_AMIGA_WAIT_FREE_ENGINE  30 /**< Before a free part is gone. */
 #define GARAGE_AMIGA_WAIT_FREE_INTAKE  62
 #define GARAGE_AMIGA_WAIT_FREE_CARB	   66
-#define GARAGE_AMIGA_WAIT_FREE_GEARBOX 26
+#define GARAGE_AMIGA_WAIT_FREE_GEARBOX 20
+#define GARAGE_AMIGA_WAIT_TONE		   6 /**< Pause of the tone before it. */
 
 /* PaintCar (Amiga 45:0992). */
 #define GARAGE_AMIGA_PAINT_SCREEN 14  /**< Paint buttons. */
@@ -113,8 +115,6 @@
 ;	S T A T I C   F U N C T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
-
-static void garage__removeSound(void);
 
 static void garage__paintSample(
 	int16_t paint
@@ -324,7 +324,7 @@ void garage_amigaModifyBody(
 		NULL
 	);
 	cars_amigaDraw(-1, CARS_AMIGA_FLOOR);
-	garage__removeSound();
+	effects_amigaRemovePart();
 	globals_gameTime += roof ? 4800 : 1200;
 	exe_writeU32(STATE_MONEY, money - price);
 	screen_amigaBankroll();
@@ -480,53 +480,6 @@ static int garage__spares(
 
 /** ****************************************************************************
  *
- * \brief	Keep the game draws of the sound that a bolt or jack starts.
- *
- * \details	FUN_001900da(1) (Amiga 24:00da) calls FUN_001107bc (Amiga
- *			16:07bc), which draws Random(50) twice for the sample
- *			periods. A9 replaces this with the sound.
- *
- ******************************************************************************/
-void garage_amigaBoltSound(void) {
-	random_next(50);
-	random_next(50);
-}
-
-/** ****************************************************************************
- *
- * \brief	Keep the game draws of the sound of a sliding part.
- *
- * \details	PC_1f38_76da(1) (Amiga 24:00c2) calls FUN_0011064c (Amiga
- *			16:064c): Random(100) and Random(200), and two more while
- *			no music plays (57:6552 clear). A9 replaces this with the
- *			sound.
- *
- ******************************************************************************/
-void garage_amigaTrackSound(void) {
-	random_next(100);
-	random_next(200);
-	if (!music_amigaPlaying()) {
-		random_next(100);
-		random_next(200);
-	}
-}
-
-/** ****************************************************************************
- *
- * \brief	Keep the game draws of the sound of a removed part.
- *
- * \details	FUN_001900a4 (Amiga 24:00a4) calls FUN_00110d30 (Amiga
- *			16:0d30), which draws Random(100) twice. A9 replaces this
- *			with the sound.
- *
- ******************************************************************************/
-static void garage__removeSound(void) {
-	random_next(100);
-	random_next(100);
-}
-
-/** ****************************************************************************
- *
  * \brief	Time of one step of SlideSprite.
  *
  * \param	words			Words a row of the sprite touches.
@@ -662,6 +615,10 @@ static void garage__bolt(
 	plat_ImageHandle image = screen_amigaMasked(lib_indexFromAmigaId(287));
 
 	if (move) {
+		if (!level) {
+			effects_amigaBolt();
+		}
+
 		screen_amigaWaitRetraces(
 			level ? GARAGE_AMIGA_WAIT_BOLT : GARAGE_AMIGA_WAIT_DROP
 		);
@@ -720,10 +677,10 @@ static int garage__fitGearbox(
 
 		if (flags & hotdata_amigaMakeMask(model)) {
 			cars_fitPart(cars_takeSparePart(part), slot);
-			garage_amigaTrackSound();
+			effects_amigaSlide(true);
 			garage__gearbox(picture, true, false);
-			/* PC_1f38_7817 (Amiga 24:01bc) uses the runtime generator. */
-			random_amigaRuntime();
+			effects_amigaSlide(false);
+			effects_amigaPartDone();
 			globals_gameTime += 900;
 			return picture;
 		}
@@ -778,10 +735,11 @@ void garage_amigaTransmission(
 				for (int bolt = 1; bolt >= 0; bolt--) {
 					loosen[bolt] = false;
 					pLevel[bolt] = 1;
-					garage_amigaBoltSound();
+					effects_amigaBoltTurn(true);
 					screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_NEXT_GEARBOX);
 					garage__bolt(bolt, 1, true);
-					random_amigaRuntime();
+					effects_amigaBoltTurn(false);
+					effects_amigaBoltDone();
 				}
 			}
 			continue;
@@ -803,22 +761,30 @@ void garage_amigaTransmission(
 			pLevel[bolt]++;
 		}
 
-		if (pLevel[bolt] < 2) {
-			garage_amigaBoltSound();
+		bool ends = pLevel[bolt] < 2;
+
+		if (ends) {
+			effects_amigaBoltTurn(true);
 		}
 		plat_drawImage(panel, 32, 10);
 		garage__gearbox(picture, false, false);
 		garage__bolt(1 - bolt, pLevel[1 - bolt], false);
-		garage__bolt(bolt, pLevel[bolt], pLevel[bolt] < 2);
-		/* PC_1f38_77e1 or BoltSound (Amiga 24:0180, 01ec). */
-		random_amigaRuntime();
+		garage__bolt(bolt, pLevel[bolt], ends);
+
+		if (ends) {
+			effects_amigaBoltTurn(false);
+			effects_amigaBoltDone();
+		} else {
+			effects_amigaBolt();
+		}
+
 		if (!pLevel[0] && !pLevel[1]) {
 			screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_FREE_GEARBOX);
 			plat_drawImage(panel, 32, 10);
 			globals_gameTime += 900;
 			picture = 0;
 			cars_removePart(slot);
-			garage__removeSound();
+			effects_amigaRemovePart();
 		}
 	}
 	plat_copyRect(3, 0, 0, 0, 320, 190);
@@ -949,6 +915,10 @@ static void garage__hoodBolts(
 			int rows = level ? 13 : 12;
 			int top = bottom - rows;
 			int start = level ? -9 : top + 3;
+
+			if (!level) {
+				effects_amigaBolt();
+			}
 
 			screen_amigaWaitRetraces(
 				level ? GARAGE_AMIGA_WAIT_BOLT : GARAGE_AMIGA_WAIT_DROP
@@ -1082,6 +1052,9 @@ static void garage__hoodClean(
  * \param	pPictures		Engine, intake and three carburetors.
  * \param	layout			Intake subtype.
  * \param	slot			Part released by the bolt or wires.
+ * \param	paused			True after the tone of a bolt, whose pause is
+ *							part of the measured wait. The sound of each
+ *							removed part has one as long.
  *
  * \details	Removal loop of PC_1000_81ab (Amiga 0030081a). RemovePart
  *			(00300000) uses the fitted price and prepends to spares.
@@ -1091,7 +1064,8 @@ static void garage__hoodRemove(
 	uint16_t car,
 	int *	 pPictures,
 	int		 layout,
-	int		 slot
+	int		 slot,
+	bool	 paused
 ) {
 	uint8_t * pCar = exe_data(car);
 
@@ -1119,11 +1093,14 @@ static void garage__hoodRemove(
 
 		cars_removePart((uint16_t)(car + STATE_CAR_ENGINE + slot * 2));
 		pPictures[slot] = 0;
-		screen_amigaWaitRetraces(wait);
+		screen_amigaWaitRetraces(
+			(int16_t)(paused ? wait - GARAGE_AMIGA_WAIT_TONE : wait)
+		);
+		paused = true;
 		garage__hoodBay(pPictures, layout);
 		garage__hoodBolts(car, pPictures, layout, -1);
 		pCar[STATE_CAR_UNKNOWN_20] = (uint8_t)(random_next(13) - 8);
-		garage__removeSound();
+		effects_amigaRemovePart();
 		if (!slot) {
 			return;
 		}
@@ -1371,12 +1348,12 @@ static void garage__hoodFit(
 		garage__hoodSpot(spot, engine, &left, &bottom);
 		screen_amigaWaitRetraces(waits[slot < 2 ? slot : 2]);
 		if (!fits) {
-			garage_amigaTrackSound();
+			effects_amigaSlide(true);
 			garage__hoodSlide(picture, left, bottom, true);
-			/* PC_1f38_7817 (Amiga 24:01bc) uses the runtime generator. */
-			random_amigaRuntime();
+			effects_amigaSlide(false);
+			effects_amigaPartDone();
 			screen_amigaMessage(25, 0);
-			garage_amigaTrackSound();
+			effects_amigaSlide(true);
 
 			/* PC_1f38_3c19 (Amiga 00200934) restores rows 4..bottom-20. */
 			plat_copyRect(
@@ -1387,6 +1364,7 @@ static void garage__hoodFit(
 				GARAGE_AMIGA_BAY_RIGHT - (left + 24),
 				bottom - 23
 			);
+			effects_amigaSlide(false);
 			if (!slot) {
 				pCar[STATE_CAR_UNKNOWN_1F] = 0;
 			}
@@ -1398,9 +1376,10 @@ static void garage__hoodFit(
 			(uint16_t)(car + STATE_CAR_ENGINE + slot * 2)
 		);
 		pPictures[slot] = picture;
-		garage_amigaTrackSound();
+		effects_amigaSlide(true);
 		garage__hoodSlide(picture, left, bottom, false);
-		random_amigaRuntime();
+		effects_amigaSlide(false);
+		effects_amigaPartDone();
 		if (slot == 0) {
 			*pSmall = picture == 290;
 			screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_WIRES);
@@ -1414,7 +1393,7 @@ static void garage__hoodFit(
 		for (int number = bolts - 1; number >= 0; number--) {
 			uint8_t * pLevel = garage__hoodLevel(car, bolt + number);
 
-			garage_amigaBoltSound();
+			effects_amigaBoltTurn(true);
 			if (slot) {
 				screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_NEXT);
 			}
@@ -1423,8 +1402,8 @@ static void garage__hoodFit(
 				pLevel[1] = 1;
 			}
 			garage__hoodBolts(car, pPictures, *pLayout, bolt + number);
-			/* PC_1f38_77e1 (Amiga 24:0180) uses the runtime generator. */
-			random_amigaRuntime();
+			effects_amigaBoltTurn(false);
+			effects_amigaBoltDone();
 			pLoosen[bolt + number] = false;
 		}
 		pCar[STATE_CAR_UNKNOWN_20] = (uint8_t)(random_next(13) - 8);
@@ -1622,6 +1601,9 @@ void garage_amigaHood(
 		int moving = -1;
 		int released = -1;
 
+		bool ends = false;
+		bool turned = false;
+
 		if (action == -1) {
 			break;
 		}
@@ -1667,11 +1649,13 @@ void garage_amigaHood(
 			if (bolt >= 3) {
 				pLevel[1] = *pLevel;
 			}
-			if (*pLevel < 2) {
-				garage_amigaBoltSound();
+			ends = *pLevel < 2;
+			turned = !ends;
+
+			if (ends) {
+				effects_amigaBoltTurn(true);
 			}
-			/* PC_1f38_77e1 or BoltSound (Amiga 24:0180, 01ec). */
-			random_amigaRuntime();
+
 			moving = bolt;
 			if (!*pLevel) {
 				released = bolt < 3 ? (bolt != 0) : bolt - 1;
@@ -1681,8 +1665,16 @@ void garage_amigaHood(
 		}
 
 		garage__hoodBolts(car, pictures, layout, moving);
+
+		if (ends) {
+			effects_amigaBoltTurn(false);
+			effects_amigaBoltDone();
+		} else if (turned) {
+			effects_amigaBolt();
+		}
+
 		if (released >= 0) {
-			garage__hoodRemove(car, pictures, layout, released);
+			garage__hoodRemove(car, pictures, layout, released, ends);
 		}
 	}
 	plat_copyRect(3, 0, 0, 0, 320, 190);
@@ -1760,7 +1752,7 @@ static void garage__paintSample(
  *			one of 13 paints. Any event other than the color and
  *			Go ahead buttons cancels, as does Go ahead with less than
  *			$20 after message 26. The sound of 45:1542 (00110ddc) has
- *			fixed periods and no draws; A9 adds it. Restoring the clean
+ *			fixed periods and no draws. Restoring the clean
  *			door (57:3d10) takes the sticker off the screen.
  *
  ******************************************************************************/
@@ -1803,6 +1795,7 @@ void garage_amigaPaint(
 
 	if (event == 3) {
 		if (exe_readU32(STATE_MONEY) >= GARAGE_AMIGA_PAINT_COST) {
+			effects_amigaPaint();
 			video_amigaDelay(18);
 			plat_copyRect(
 				2,
@@ -1816,6 +1809,7 @@ void garage_amigaPaint(
 			*exe_data((uint16_t)(car + STATE_CAR_FLAGS)) &= 0xe0;
 			*pPaint = (uint8_t)paint;
 			video_amigaSetCarPaint(paint);
+			effects_amigaGiveBack();
 			globals_gameTime += 1200;
 			exe_writeU32(
 				STATE_MONEY,

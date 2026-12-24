@@ -112,10 +112,6 @@ void garage_amigaPeek(
 	uint16_t car
 );
 
-void garage_amigaBoltSound(void);
-
-void garage_amigaTrackSound(void);
-
 void garage_amigaModifyBody(
 	uint16_t car,
 	uint16_t mod

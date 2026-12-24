@@ -48,6 +48,7 @@ add_library(freerod_core STATIC
     game/question.c
     game/question_amiga.c
     game/effects.c
+    game/effects_amiga.c
     game/music.c
     game/music_amiga.c
     game/random.c

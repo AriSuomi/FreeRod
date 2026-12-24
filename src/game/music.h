@@ -109,6 +109,26 @@ void music_amigaMute(
 	bool muted
 );
 
+void music_amigaLend(
+	int	 channel,
+	bool lent
+);
+
+void music_amigaSample(
+	int		 channel,
+	uint32_t offset,
+	uint32_t length,
+	uint16_t period,
+	int16_t	 volume,
+	uint16_t cycles
+);
+
+void music_amigaSet(
+	int		 channel,
+	uint16_t period,
+	int16_t	 volume
+);
+
 const music_AmigaInstrument * music_amigaInstrument(
 	int index
 );

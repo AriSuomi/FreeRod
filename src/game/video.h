@@ -121,6 +121,10 @@ void video_amigaPaintColors8And9(
 
 void video_amigaGreyColors8And9(void);
 
+int16_t video_amigaDelayFrames(
+	int16_t ticks
+);
+
 void video_amigaDelay(
 	int16_t ticks
 );
