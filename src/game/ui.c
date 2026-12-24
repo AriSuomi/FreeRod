@@ -1116,6 +1116,7 @@ int16_t ui_textInput(
 	int16_t keyScreen = event_restoreKeys(1);
 
 	input_beginTextInput(globals_numericInput);
+	plat_beginText(left, top, width, TEXT_ROWS, globals_numericInput != 0);
 
 	int16_t savedAnyKey = globals_anyKeyEnds;
 	int16_t length = (int16_t)strlen(pText);
@@ -1241,6 +1242,7 @@ int16_t ui_textInput(
 	*pUnknown = savedUnknown;
 	event_reset();
 	globals_anyKeyEnds = savedAnyKey;
+	plat_endText();
 	input_endTextInput();
 
 	if (keyScreen != 0) {

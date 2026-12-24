@@ -18,10 +18,25 @@ add_subdirectory(src)
 find_package(SDL3 CONFIG REQUIRED)
 find_package(SDL3_image CONFIG REQUIRED)
 
-add_executable(freerod
+set(FREEROD_PLATFORM_SOURCES
     src/platform/platform.c
     src/platform/sound.c
+    src/platform/touch.c
 )
+
+if(ANDROID)
+    # The app loads libmain.so and calls its SDL_main (see android/).
+    add_library(freerod SHARED ${FREEROD_PLATFORM_SOURCES})
+    set_target_properties(freerod PROPERTIES OUTPUT_NAME main)
+    set_source_files_properties(src/main.c
+        TARGET_DIRECTORY freerod_core
+        PROPERTIES COMPILE_DEFINITIONS main=SDL_main
+    )
+    # Nothing in the library refers to it, so take it from freerod_core.
+    target_link_options(freerod PRIVATE -Wl,-u,SDL_main)
+else()
+    add_executable(freerod ${FREEROD_PLATFORM_SOURCES})
+endif()
 
 if(WIN32)
     enable_language(RC)

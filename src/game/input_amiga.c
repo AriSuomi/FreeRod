@@ -769,6 +769,7 @@ void input_amigaSetTextInput(
 void input_amigaBeginDriving(void) {
 	input__amigaDriving = 1;
 	input__amigaDrivingBits = 0;
+	plat_setDriving(true);
 }
 
 /** ****************************************************************************
@@ -780,6 +781,7 @@ void input_amigaBeginDriving(void) {
  ******************************************************************************/
 void input_amigaEndDriving(void) {
 	input__amigaDriving = 0;
+	plat_setDriving(false);
 }
 
 /** ****************************************************************************

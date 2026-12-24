@@ -39,6 +39,7 @@
 
 #include "platform/platform.h"
 #include "platform/sound.h"
+#include "platform/touch.h"
 
 /*******************************************************************************
 ;
@@ -149,6 +150,8 @@ static bool plat__createWindow(
 );
 
 static bool plat__createLayerTextures(void);
+
+static bool plat__restoreTextures(void);
 
 static void plat__imageFreeTextures(
 	plat__Image * pImage
@@ -290,6 +293,11 @@ static void plat__setPointer(
 	int windowY
 );
 
+static void plat__setPointerOutput(
+	int outputX,
+	int outputY
+);
+
 static void plat__pushKey(
 	int	 key,
 	bool pressed
@@ -357,11 +365,13 @@ static char plat__saveDir[512] = "."; /**< Folder of the saved games. */
 static plat__KeyEvent plat__keys[KEY_QUEUE_SIZE]; /**< Ring buffer. */
 static int			  plat__keyHead;			  /**< Next write position. */
 static int			  plat__keyTail;			  /**< Next read position. */
+static bool			  plat__pressRead;			  /**< A press since the poll. */
 
 static int		plat__pointerLeft;	 /**< Pointer column, 0..319. */
 static int		plat__pointerTop;	 /**< Pointer row, 0..199. */
 static unsigned plat__buttonsHeld;	 /**< PLAT_BUTTON_* bits held now. */
 static unsigned plat__buttonsPushed; /**< Pressed since the last read. */
+static bool		plat__pointerPlaced; /**< A finger was put down. */
 
 static SDL_Joystick * plat__joystick;		/**< Joystick in use, or NULL. */
 static SDL_Gamepad *  plat__gamepad;		/**< Its gamepad view, or NULL. */
@@ -448,6 +458,11 @@ bool plat_init(
 
 	SDL_SetMainReady();
 
+	/* touch.c handles touches; Back comes as a key (Android). */
+	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+
 	if (!SDL_Init(subsystems)) {
 		SDL_LogError(LOG_APP, "SDL_Init: %s", SDL_GetError());
 		return false;
@@ -467,6 +482,8 @@ bool plat_init(
 	if (!plat__createLayerTextures()) {
 		return false;
 	}
+
+	plat_touchOpen(plat__window, plat__renderer);
 
 	memset(plat__palette, 0, sizeof plat__palette);
 	plat_setSplit(PLAT_HEIGHT);
@@ -495,6 +512,7 @@ bool plat_init(
  ******************************************************************************/
 void plat_shutdown(void) {
 	plat_soundClose();
+	plat_touchClose();
 
 	for (int id = 1; id <= MAX_IMAGES; id++) {
 		if (plat__images[id].used) {
@@ -1906,6 +1924,7 @@ void plat_present(void) {
 	SDL_SetRenderDrawColor(plat__renderer, 0, 0, 0, 255);
 	SDL_RenderClear(plat__renderer);
 	plat__renderCopy(plat__scene, NULL, &target);
+	plat_touchDraw();
 	SDL_RenderPresent(plat__renderer);
 }
 
@@ -1928,6 +1947,8 @@ bool plat_poll(void) {
 		plat__fixedMs++;
 	}
 
+	plat__pressRead = false;
+
 	while (SDL_PollEvent(&event)) {
 		if (plat__fixedClock && event.type != SDL_EVENT_QUIT &&
 			event.type != SDL_EVENT_JOYSTICK_BUTTON_DOWN) {
@@ -1941,6 +1962,14 @@ bool plat_poll(void) {
 			case SDL_EVENT_RENDER_TARGETS_RESET:
 				/* Composed textures are lost: build them again. */
 				plat__paletteVersion++;
+				break;
+
+			case SDL_EVENT_RENDER_DEVICE_RESET:
+				/* All textures are lost, as after a phone's long pause. */
+				if (!plat__restoreTextures()) {
+					return false;
+				}
+
 				break;
 
 			case SDL_EVENT_KEY_DOWN:
@@ -2032,8 +2061,13 @@ bool plat_poll(void) {
 				break;
 
 			default:
+				plat_touchEvent(&event);
 				break;
 		}
+	}
+
+	if (!plat__fixedClock) {
+		plat_touchUpdate();
 	}
 
 	return true;
@@ -2074,7 +2108,10 @@ int plat_getKey(void) {
  * \retval	false	No event is waiting.
  *
  * \details	For code that needs releases, like the original keyboard
- * 			interrupt handler, which saw make and break scan codes.
+ * 			interrupt handler, which saw make and break scan codes. The
+ * 			game keeps only the last key, but an on-screen keyboard may
+ * 			send several at once: of those only one press is given per
+ * 			poll.
  *
  ******************************************************************************/
 bool plat_getKeyEvent(
@@ -2085,9 +2122,14 @@ bool plat_getKeyEvent(
 		return false;
 	}
 
+	if (plat__pressRead && plat_touchTyping()) {
+		return false;
+	}
+
 	*pKey = plat__keys[plat__keyTail].key;
 	*pPressed = plat__keys[plat__keyTail].pressed;
 	plat__keyTail = (plat__keyTail + 1) % KEY_QUEUE_SIZE;
+	plat__pressRead = *pPressed;
 
 	return true;
 }
@@ -2114,6 +2156,27 @@ void plat_getPointer(
 	*pTop = plat__pointerTop;
 	*pButtons = plat__buttonsHeld | plat__buttonsPushed;
 	plat__buttonsPushed = 0;
+	plat_touchPointerRead();
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tell whether a finger was put on the screen since the last call.
+ *
+ * \retval	true	The pointer was placed, maybe where it already was.
+ * \retval	false	It was at most moved.
+ *
+ * \details	A mouse that rests must not move a cursor that keys or the
+ * 			game moved. A tap must bring the cursor to it even when it is
+ * 			at the same place as the last one.
+ *
+ ******************************************************************************/
+bool plat_pointerPlaced(void) {
+	bool placed = plat__pointerPlaced;
+
+	plat__pointerPlaced = false;
+
+	return placed;
 }
 
 /** ****************************************************************************
@@ -2539,12 +2602,20 @@ static bool plat__createWindow(
 	const char * pTitle,
 	int			 windowScale
 ) {
+	SDL_WindowFlags flags =
+		SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+
+#ifdef SDL_PLATFORM_ANDROID
+	/* Without the system's bars. */
+	flags |= SDL_WINDOW_FULLSCREEN;
+#endif
+
 	/* SDL3 centers new windows. */
 	plat__window = SDL_CreateWindow(
 		pTitle,
 		PLAT_WIDTH * windowScale,
 		240 * windowScale,
-		SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
+		flags
 	);
 
 	if (!plat__window) {
@@ -2600,6 +2671,39 @@ static bool plat__createLayerTextures(void) {
 	SDL_SetTextureScaleMode(plat__scene, SDL_SCALEMODE_LINEAR);
 
 	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Make the textures again after the graphics device lost them.
+ *
+ * \retval	true	The layers are ready; images follow when they are drawn.
+ * \retval	false	SDL failed; the reason is logged.
+ *
+ * \details	Replacement pictures of the mod folder are not loaded again:
+ * 			the original pictures are drawn instead.
+ *
+ ******************************************************************************/
+static bool plat__restoreTextures(void) {
+	for (int id = 1; id <= MAX_IMAGES; id++) {
+		plat__Image * pImage = &plat__images[id];
+
+		if (!pImage->used) {
+			continue;
+		}
+
+		plat__imageFreeTextures(pImage);
+
+		for (int index = 0; index < pImage->layerCount; index++) {
+			plat__imageFreeTextures(&pImage->pLayers[index].image);
+		}
+	}
+
+	SDL_DestroyTexture(plat__pixelTexture);
+	SDL_DestroyTexture(plat__scene);
+	plat__paletteVersion++;
+
+	return plat__createLayerTextures();
 }
 
 /** ****************************************************************************
@@ -3662,21 +3766,102 @@ static void plat__setPointer(
 	SDL_GetWindowSize(plat__window, &windowWidth, &windowHeight);
 	SDL_GetRenderOutputSize(plat__renderer, &outputWidth, &outputHeight);
 
-	SDL_Rect picture = plat__windowRectangle();
-
-	if (windowWidth <= 0 || windowHeight <= 0 || picture.w <= 0 ||
-		picture.h <= 0) {
+	if (windowWidth <= 0 || windowHeight <= 0) {
 		return;
 	}
 
 	/* Window coordinates differ from output pixels on high-DPI screens. */
-	int outputX = windowX * outputWidth / windowWidth;
-	int outputY = windowY * outputHeight / windowHeight;
+	plat__setPointerOutput(
+		windowX * outputWidth / windowWidth,
+		windowY * outputHeight / windowHeight
+	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the pointer position from output pixels.
+ *
+ * \param	outputX			Column in output pixels.
+ * \param	outputY			Row in output pixels.
+ *
+ * \details	See plat__setPointer.
+ *
+ ******************************************************************************/
+static void plat__setPointerOutput(
+	int outputX,
+	int outputY
+) {
+	SDL_Rect picture = plat__windowRectangle();
+
+	if (picture.w <= 0 || picture.h <= 0) {
+		return;
+	}
+
 	int left = (outputX - picture.x) * PLAT_WIDTH / picture.w;
 	int top = (outputY - picture.y) * PLAT_HEIGHT / picture.h;
 
 	plat__pointerLeft = SDL_clamp(left, 0, PLAT_WIDTH - 1);
 	plat__pointerTop = SDL_clamp(top, 0, PLAT_HEIGHT - 1);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Touch input: a key goes down or up.
+ *
+ * \param	key				PLAT_KEY_* code or ASCII code.
+ * \param	pressed			true for a press, false for a release.
+ *
+ ******************************************************************************/
+void plat_inputKey(
+	int	 key,
+	bool pressed
+) {
+	plat__pushKey(key, pressed);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Touch input: the finger that is the mouse is at a place.
+ *
+ * \param	outputX			Column in output pixels.
+ * \param	outputY			Row in output pixels.
+ *
+ ******************************************************************************/
+void plat_inputPointer(
+	float outputX,
+	float outputY
+) {
+	plat__setPointerOutput((int)outputX, (int)outputY);
+	plat__pointerPlaced = true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Touch input: the left mouse button goes down or up.
+ *
+ * \param	pressed			true for a press, false for a release.
+ *
+ ******************************************************************************/
+void plat_inputButton(
+	bool pressed
+) {
+	if (pressed) {
+		plat__buttonsHeld |= PLAT_BUTTON_LEFT;
+		plat__buttonsPushed |= PLAT_BUTTON_LEFT;
+	} else {
+		plat__buttonsHeld &= ~(unsigned)PLAT_BUTTON_LEFT;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Touch input: where the picture is.
+ *
+ * \return	The 4:3 picture in output pixels.
+ *
+ ******************************************************************************/
+SDL_Rect plat_inputPicture(void) {
+	return plat__windowRectangle();
 }
 
 /** ****************************************************************************
@@ -3771,6 +3956,9 @@ static int plat__translateKey(
 
 		case SDLK_KP_ENTER:
 			return PLAT_KEY_ENTER;
+
+		case SDLK_AC_BACK:
+			return PLAT_KEY_ESCAPE;
 
 		case SDLK_KP_MINUS:
 			return PLAT_KEY_KEYPAD_MINUS;

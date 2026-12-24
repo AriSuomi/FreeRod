@@ -369,6 +369,22 @@ void plat_getPointer(
 	unsigned * pButtons
 );
 
+bool plat_pointerPlaced(void);
+
+void plat_setDriving(
+	bool driving
+);
+
+void plat_beginText(
+	int	 left,
+	int	 top,
+	int	 width,
+	int	 height,
+	bool numeric
+);
+
+void plat_endText(void);
+
 bool plat_getJoystick(
 	int16_t *  pHorizontal,
 	int16_t *  pVertical,
