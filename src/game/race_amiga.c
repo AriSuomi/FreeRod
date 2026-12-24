@@ -7,7 +7,7 @@
  * \details	Hunk 53 of the Amiga version, the partner of race.c, which
  * 			lends it the parts that change the player's cars. Texts are
  * 			read from the Amiga data hunk 57 (A4 is hunk 57 + 0x8000).
- * 			Its sounds and music come with A9. Hook: **looks** for all
+ * 			Its sounds come with A9. Hook: **looks** for all
  * 			pictures and texts.
  *
  ******************************************************************************/
@@ -33,6 +33,7 @@
 #include "game/globals.h"
 #include "game/hotdata.h"
 #include "game/lib.h"
+#include "game/music.h"
 #include "game/random.h"
 #include "game/screen.h"
 #include "game/state.h"
@@ -221,6 +222,8 @@ int16_t race_amigaResult(void) {
 	}
 
 	if (exe_readU16(RACE_FLAGS) == RACE_JUMPED) {
+		music_amigaAllow(true);
+		music_amigaResume();
 		screen_amigaMessage(-RACE_AMIGA_JUMPED, 0);
 
 		return RACE_STREET;
@@ -236,6 +239,8 @@ int16_t race_amigaResult(void) {
 	if (exe_readU16(RACE_FLAGS) == RACE_LOST) {
 		int message = pink ? RACE_AMIGA_WALK : RACE_AMIGA_LOSE;
 
+		music_amigaAllow(true);
+		music_amigaResume();
 		race_amigaShowTimes();
 
 		if (exe_readS16(RACE_NO_DRIVER) != 0) {
@@ -307,6 +312,14 @@ static int16_t race__amigaWon(
 
 	exe_writeU16(RACE_WON, 1);
 	video_amigaSetPointer(5);
+
+	if (exe_readS16(RACE_NO_DRIVER) == 0 || exe_readS16(RACE_KIND) == 0) {
+		music_amigaAllow(true);
+		music_amigaResume();
+	} else {
+		music_amigaStartRace();
+	}
+
 	race_amigaShowTimes();
 
 	if (exe_readS16(RACE_NO_DRIVER) == 0) {
@@ -350,6 +363,8 @@ static int16_t race__amigaFined(void) {
 	int16_t fine = 0;
 	int16_t speed = exe_readS16(RACE_SPEED);
 
+	music_amigaAllow(true);
+	music_amigaResume();
 	race__amigaTicket();
 
 	if ((exe_readU16(RACE_FLAGS) & RACE_TIRES) != 0) {
@@ -396,6 +411,8 @@ static int16_t race__amigaCrashed(
 	bool	tires = (exe_readU16(RACE_FLAGS) & RACE_TIRES) != 0;
 
 	race__amigaCrashPicture();
+	music_amigaAllow(true);
+	music_amigaResume();
 
 	if (bet == RACE_BET_PINK) {
 		screen_amigaMessage(

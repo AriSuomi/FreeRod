@@ -73,6 +73,42 @@ bool music_amigaLoad(
 
 void music_amigaUnload(void);
 
+void music_amigaDisable(void);
+
+void music_amigaSetTune(
+	int tune
+);
+
+void music_amigaStartRandom(void);
+
+void music_amigaStartRace(void);
+
+void music_amigaStop(void);
+
+void music_amigaResume(void);
+
+void music_amigaToggle(void);
+
+void music_amigaAllow(
+	bool allowed
+);
+
+bool music_amigaAllowed(void);
+
+bool music_amigaOn(void);
+
+bool music_amigaPlaying(void);
+
+bool music_amigaHold(void);
+
+void music_amigaRelease(
+	bool allowed
+);
+
+void music_amigaMute(
+	bool muted
+);
+
 const music_AmigaInstrument * music_amigaInstrument(
 	int index
 );

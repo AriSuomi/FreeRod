@@ -27,6 +27,7 @@
 #include "game/race.h"
 #include "game/amigads.h"
 #include "game/exe.h"
+#include "game/music.h"
 #include "game/state.h"
 #include "platform/platform.h"
 
@@ -60,6 +61,9 @@
 #define SCREEN_SAVE_FIELD	 16			/**< Record of its name field. */
 #define SCREEN_CARET		 5			/**< Units the caret stays on or off. */
 #define SCREEN_UNSET		 0xffffffff /**< Label after OpenScreen. */
+#define SCREEN_MUSIC_EVENT	 (-40)		/**< Garage: the music button. */
+#define SCREEN_MUSIC_STOP	 0x3a1b66	/**< Its label with music on. */
+#define SCREEN_MUSIC_START	 0x3a1b73	/**< Its label with music off. */
 
 #define SCREEN_BANKROLL		 0x15e8
 #define SCREEN_AD_ROWS		 24
@@ -174,6 +178,11 @@ static uint32_t			screen__listLabel;	 /**< Status label of lists. */
 
 /** Status label of polls. */
 static uint32_t screen__pollHover = SCREEN_UNSET;
+
+/**
+ * A key picked the last hotspot of screen_amigaSelect (57:3a90 not 0).
+ */
+static bool screen__keyed;
 
 /** Station or street records by event: on, left, top, right, bottom. */
 static int screen__spots[SCREEN_SPOTS][5];
@@ -594,6 +603,7 @@ static int16_t screen__amigaEvent(
 			if (key && !(pMessage->code & INPUT_AMIGA_KEY_UP) &&
 				(screen == 6 || pMessage->code == pItem[18] ||
 				 pMessage->code == pItem[19])) {
+				screen__keyed = true;
 				return action;
 			}
 
@@ -625,6 +635,11 @@ static int16_t screen__amigaEvent(
 			if (pMessage->mouseLeft >= left && pMessage->mouseLeft < right &&
 				pMessage->mouseTop >= top && pMessage->mouseTop < bottom) {
 				label = amiga_readU32(hunk, offset + 2);
+				if (screen == 0 && action == SCREEN_MUSIC_EVENT) {
+					/* FUN_002e04d2 (Amiga 45:04d2) sets the label. */
+					label = music_amigaOn() ? SCREEN_MUSIC_STOP
+											: SCREEN_MUSIC_START;
+				}
 				int sticker = SCREEN_STICKER_EVENT - action;
 				if (screen == SCREEN_STICKERS && sticker >= 1 &&
 					sticker <= HOTDATA_AMIGA_STICKER_COUNT) {
@@ -767,11 +782,25 @@ static int16_t screen__amigaWait(
 			}
 			signals = 0;
 
-			if (!input_amigaEffectsOff() && input_amigaMusicOn()) {
+			if (!input_amigaEffectsOff() && music_amigaOn()) {
 				video_amigaCycleColors();
 			}
 		}
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Whether a key picked the last hotspot of screen_amigaSelect.
+ *
+ * \return	False for a click.
+ *
+ * \details	MainLoop (Amiga 48:09ae) tests 57:3a90, the key of WaitEvent,
+ * 			as the input handler has seen the key M already.
+ *
+ ******************************************************************************/
+bool screen_amigaKeyed(void) {
+	return screen__keyed;
 }
 
 /** ****************************************************************************
@@ -798,6 +827,7 @@ int16_t screen_amigaSelect(
 	bool rows = screen == 7 || screen == 9 || screen == SCREEN_NAMES;
 
 	screen__listLabel = SCREEN_UNSET;
+	screen__keyed = false;
 
 	uint32_t		 hover = rows ? 0 : SCREEN_UNSET;
 	int				 number = video_amigaPointer;

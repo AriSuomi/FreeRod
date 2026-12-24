@@ -435,7 +435,7 @@ static void street__amigaJailFront(
  *			car into the garage, stands up in it, kisses the player and
  *			says message 0x43. The code waits 10 retraces a pose and 4 a
  *			step of the kiss; the times here include the drawing and
- *			loading (Copperline). The music comes with A9. Hook:
+ *			loading (Copperline). The music is the tune of the race. Hook:
  *			**looks**.
  *
  ******************************************************************************/

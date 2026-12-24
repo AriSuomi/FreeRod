@@ -51,8 +51,9 @@
  * 			--move-at TICKS X Y	the same without a click: only move the
  * 								pointer; counts as one of the clicks
  * 			--keys-at TICKS TEXT	type TEXT from that time on, one key per
- * 								pass; "<" is Backspace, "!" is Enter, "~"
- * 								waits 40 ticks (up to 4 texts, in order)
+ * 								pass; "<" is Backspace, "!" is Enter, "^"
+ * 								is Ctrl, "~" waits 40 ticks (up to 4
+ * 								texts, in order)
  * 			--joystick-at TICKS X Y BUTTONS	use a test joystick and
  * 								move it from that time on: X, Y -100
  * 								(left, up) .. 100 percent, BUTTONS bit 0
@@ -78,6 +79,10 @@
  * 			--sound-test		play test tones and noise on the speaker
  * 								(about 2.5 seconds) and exit; with
  * 								--amiga play every sample
+ * 			--no-music			Amiga mode: never play music, nor draw the
+ * 								random number that picks a tune
+ * 			--tune N			Amiga mode: start with tune 1..3, or 4, that
+ * 								after beating the King
  * 			--sound-wav FILE	record the sound as a WAV file
  * 			--sound-log FILE	write every change of the speaker (time,
  * 								divisor or port bits) or of the
@@ -623,6 +628,8 @@ int main(
 
 		if (!options.skipOpening) {
 			opening_amigaShow();
+		} else {
+			music_amigaStartRandom();
 		}
 
 		bool models = hotdata_amigaLoadModels();
@@ -958,6 +965,11 @@ static bool main__parseOptions(
 			continue;
 		}
 
+		if (strcmp(pOption, "--no-music") == 0) {
+			music_amigaDisable();
+			continue;
+		}
+
 		if (strcmp(pOption, "--accept-bets") == 0) {
 			challenge_testAccept = true;
 			continue;
@@ -1027,6 +1039,15 @@ static bool main__parseOptions(
 				plat_log("--seed needs 0..%d", RANDOM_SEED_RANGE - 1);
 				return false;
 			}
+		} else if (strcmp(pOption, "--tune") == 0) {
+			int tune = (int)main__testNumber(pValue, 4);
+
+			if (tune < 1) {
+				plat_log("--tune needs 1..4");
+				return false;
+			}
+
+			music_amigaSetTune(tune);
 		} else if (strcmp(pOption, "--sound-wav") == 0) {
 			pOptions->pSoundWav = pValue;
 		} else if (strcmp(pOption, "--sound-log") == 0) {
@@ -1859,6 +1880,8 @@ static void main__testHook(void) {
 			dos_pressKey(PLAT_KEY_BACKSPACE);
 		} else if (key == '!') {
 			dos_pressKey(PLAT_KEY_ENTER);
+		} else if (key == '^') {
+			dos_pressKey(PLAT_KEY_CONTROL);
 		} else {
 			dos_pressKey(key);
 		}

@@ -40,6 +40,7 @@
 
 #include "dos/dos.h"
 #include "game/amiga.h"
+#include "game/music.h"
 #include "platform/platform.h"
 
 /*******************************************************************************
@@ -355,17 +356,6 @@ static uint16_t input__amigaAnyInput;
  * Sound effects off: the word at 57:0x3b36 whose bit 0 Ctrl toggles.
  */
 static uint16_t input__amigaEffectsOff;
-
-/**
- * Music on: the byte at 57:0x3672, toggled by M.
- */
-static bool input__amigaMusicOn;
-
-/**
- * Music allowed here: the byte at 57:0x3673. Without it M does nothing and
- * 16:11f4 starts no music. See docs/amiga.md, A9 for where it changes.
- */
-static bool input__amigaMusicAllowed;
 
 /**
  * Text input other than numbers runs: the word at 57:0x3bb4. The space bar
@@ -845,30 +835,6 @@ uint16_t input_amigaEffectsOff(void) {
 
 /** ****************************************************************************
  *
- * \brief	Whether M turned the music on.
- *
- * \return	The byte at 57:0x3672.
- *
- ******************************************************************************/
-bool input_amigaMusicOn(void) {
-	return input__amigaMusicOn;
-}
-
-/** ****************************************************************************
- *
- * \brief	Tell the handler whether music may play here.
- *
- * \param	allowed			New value of the byte at 57:0x3673.
- *
- ******************************************************************************/
-void input_amigaSetMusicAllowed(
-	bool allowed
-) {
-	input__amigaMusicAllowed = allowed;
-}
-
-/** ****************************************************************************
- *
  * \brief	The vertical blank interrupt: count the frame, run the
  * 			interrupt servers and input.device.
  *
@@ -1125,13 +1091,14 @@ static void input__amigaSend(
  * \details	Port of HUNK_22 (Amiga 22:0000), first part. For a raw key
  * 			other than a direction key only the first press passes: its
  * 			repeats and its release are dropped (57:0x3b58). Ctrl toggles
- * 			the sound effects (57:0x3b36 bit 0, then 21:03ec, which also
- * 			stops the 4 channels: A9). M, outside text input and with
- * 			music allowed, starts the music (16:11f4) or stops it (16:119a,
- * 			57:0x698c = 0: A9). Other keys, mouse buttons and fire set
- * 			57:0x3b38. Not ported: it also clears the left Amiga key's
- * 			qualifier (no Amiga-key shortcuts), and the port passes one
- * 			event at a time where input.device may pass a chain.
+ * 			all sound (57:0x3b36 bit 0, then 21:03ec). M, outside text
+ * 			input and with music allowed, starts the music (16:11f4) or
+ * 			stops it (16:119a). Clearing 57:0x698c, which starts the
+ * 			engine's sound on the road, comes with that sound. Other keys,
+ * 			mouse buttons and fire set 57:0x3b38. Not ported: it also
+ * 			clears the left Amiga key's qualifier (no Amiga-key
+ * 			shortcuts), and the port passes one event at a time where
+ * 			input.device may pass a chain.
  *
  ******************************************************************************/
 static const input__AmigaEvent * input__amigaHandler(
@@ -1154,14 +1121,13 @@ static const input__AmigaEvent * input__amigaHandler(
 		}
 
 		if (pEvent->code == INPUT_AMIGA_KEY_CONTROL) {
-			/* 21:03ec(57:0x3b36) sets 57:0x3670 and stops the sound: A9 */
 			input__amigaEffectsOff ^= 1;
+			music_amigaMute(input__amigaEffectsOff != 0);
 		}
 
 		if (input__amigaTextInput == 0 &&
-			pEvent->code == INPUT_AMIGA_KEY_M && input__amigaMusicAllowed) {
-			/* 16:11f4 starts the music, 16:119a stops it: A9 */
-			input__amigaMusicOn = !input__amigaMusicOn;
+			pEvent->code == INPUT_AMIGA_KEY_M && music_amigaAllowed()) {
+			music_amigaToggle();
 		}
 
 		if (pEvent->code != INPUT_AMIGA_KEY_CONTROL &&

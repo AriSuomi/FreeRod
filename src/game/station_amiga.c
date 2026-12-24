@@ -31,6 +31,7 @@
 #include "game/game.h"
 #include "game/globals.h"
 #include "game/lib.h"
+#include "game/music.h"
 #include "game/screen.h"
 #include "game/state.h"
 #include "game/video.h"
@@ -1035,7 +1036,7 @@ static void station__amigaPay(
  *			a nozzle in the tank is put back with the cap closed, one
  *			off the pump is hung up, each costing $10 (at most the
  *			bankroll) while the fine is due. The tank keeps at most 170
- *			units. 57:3673 (music allowed, A9) is set before DrawCar mode
+ *			units. 57:3673 (music allowed) is set before DrawCar mode
  *			2, which starts the music when the car is gone. Then
  *			CloseScreen(1), ResetTempMem, 57:451c = 1 and PC_1000_8d26
  *			drives home.
@@ -1075,6 +1076,7 @@ static void station__amigaLeave(
 		exe_writeU16(fuelAt, STATION_AMIGA_KEEP);
 	}
 	screen_amigaWaitRetraces(STATION_AMIGA_WAIT_OUT);
+	music_amigaAllow(true);
 	cars_amigaSceneOut(&pVisit->scene);
 	screen_amigaWaitRetraces(STATION_AMIGA_WAIT_HOME);
 	plat_imageDestroy(pVisit->scene.front);

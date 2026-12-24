@@ -344,6 +344,8 @@ void screen_amigaBuy(
 	bool		 car
 );
 
+bool screen_amigaKeyed(void);
+
 int16_t screen_amigaSelect(
 	int screen
 );

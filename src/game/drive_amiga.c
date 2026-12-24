@@ -33,6 +33,7 @@
 #include "game/globals.h"
 #include "game/input.h"
 #include "game/lib.h"
+#include "game/music.h"
 #include "game/race.h"
 #include "game/random.h"
 #include "game/road.h"
@@ -354,6 +355,12 @@ int16_t drive_amigaRun(void) {
 	drive__amigaShow();
 	input_amigaBeginDriving();
 
+	/* On a cruise the music plays on. */
+	if (*exe_data(DRIVE_RACING) != 0) {
+		music_amigaAllow(false);
+		music_amigaStop();
+	}
+
 	for (;;) {
 		roadstate_frame();
 		result = drive__amigaStep();
@@ -391,6 +398,7 @@ int16_t drive_amigaRun(void) {
 		}
 	}
 
+	music_amigaAllow(true);
 	input_amigaEndDriving();
 	video_amigaFadeToBlack();
 	drive__amigaLetGo();

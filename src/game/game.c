@@ -1068,7 +1068,7 @@ static int game__amigaWarning(
  *			screen zero after overlays without repeating the fade.
  *			The gas station (15) follows MakeDrivingRecord, sets
  *			57:451c to 3, drives there (PC_1000_8d26), adds 300 time
- *			units, clears 57:3673 (no music, A9) and runs
+ *			units, clears 57:3673 (no music) and runs
  *			PC_1000_b8a1 (Amiga 54:0656); another 300 units later the
  *			garage comes back with mode 1. The street (2) works the
  *			same with 57:451c = 2 and PC_1000_ab8b (Amiga 43:18d8).
@@ -1159,6 +1159,7 @@ int16_t game_amigaRun(void) {
 					globals_place = STATION_PLACE;
 					game_amigaDrive();
 					globals_gameTime += 300;
+					music_amigaAllow(false);
 					station_amigaVisit();
 					globals_gameTime += 300;
 					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
@@ -1220,6 +1221,10 @@ int16_t game_amigaRun(void) {
 					break;
 
 				case GAME_CHOICE_MUSIC:
+					/* The key M has done it in the input handler. */
+					if (!screen_amigaKeyed()) {
+						music_amigaToggle();
+					}
 					break;
 
 				case GAME_CHOICE_QUIT:
@@ -1263,8 +1268,8 @@ int16_t game_amigaRun(void) {
  *
  * \details	End of the game in MainLoop (Amiga 48:0a34). A new game keeps
  *			the player's name on the license. The summer's message and
- *			calendar show only when nothing else ended the game. Not
- *			ported: FUN_0011124e (17:124e, sound, A9).
+ *			calendar show only when nothing else ended the game. A new
+ *			or loaded game starts the music again.
  *
  ******************************************************************************/
 static int16_t game__amigaEnd(void) {
@@ -1275,7 +1280,13 @@ static int16_t game__amigaEnd(void) {
 	fame_amigaShow((globals_endFlags & FAME_END_WON) != 0);
 	globals_endFlags = 0;
 
-	return fame_amigaDialog();
+	int16_t result = fame_amigaDialog();
+
+	if (result != FAME_END_QUIT) {
+		music_amigaStartRandom();
+	}
+
+	return result;
 }
 
 /** ****************************************************************************

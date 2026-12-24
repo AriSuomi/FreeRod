@@ -28,6 +28,7 @@
 #include "game/hotdata.h"
 #include "game/input.h"
 #include "game/lib.h"
+#include "game/music.h"
 #include "game/screen.h"
 #include "game/video.h"
 #include "platform/platform.h"
@@ -255,6 +256,7 @@ void garage_amigaShow(
 			video_amigaSetScreen(8);
 		} else {
 			garage__paintSample(video_amigaPaint);
+			music_amigaAllow(true);
 			cars_amigaDriveIn();
 		}
 		video_amigaUiColors(11);
@@ -503,7 +505,7 @@ void garage_amigaBoltSound(void) {
 void garage_amigaTrackSound(void) {
 	random_next(100);
 	random_next(200);
-	if (!input_amigaMusicOn()) {
+	if (!music_amigaPlaying()) {
 		random_next(100);
 		random_next(200);
 	}
@@ -1483,7 +1485,7 @@ static void garage__gaugeFrame(
  *			(371) moves two columns per step. The engine runs faster
  *			with the setting: 4 - setting vertical blanks per frame.
  *			Leaving costs 600 seconds on top of WaitEvent's clock.
- *			The engine sound and the music stop wait for A9. Drawing
+ *			The engine sound waits for A9. Drawing
  *			goes straight to the display, not through the two
  *			swapped pages of FUN_00040776 and FUN_000407f0.
  *
@@ -1507,6 +1509,8 @@ static void garage__tune(
 
 		frames[sheet] = screen_resourceImage(lib_indexFromAmigaId(picture));
 	}
+	music_amigaAllow(false);
+	music_amigaStop();
 	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(370)), 98, 9);
 
 	do {
@@ -1523,6 +1527,8 @@ static void garage__tune(
 			*pTuned = -8;
 		}
 	} while (event != -1);
+	music_amigaAllow(true);
+	music_amigaResume();
 	screen_amigaPollEnd();
 	globals_gameTime += 600;
 }
@@ -2066,6 +2072,7 @@ void garage_amigaList(
 				return;
 			}
 			if (active) {
+				music_amigaAllow(false);
 				cars_amigaDriveOut();
 				garage__amigaClearName();
 			}

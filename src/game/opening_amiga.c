@@ -17,6 +17,7 @@
 #include "game/amiga.h"
 #include "game/lib.h"
 #include "game/input.h"
+#include "game/music.h"
 #include "game/screen.h"
 #include "game/video.h"
 #include "platform/platform.h"
@@ -29,12 +30,14 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define OPENING_HUNK	  27
-#define OPENING_BASE	  0x1c0000U
-#define OPENING_LOGO	  0x0354U
-#define OPENING_TITLE	  0x2210U
-#define OPENING_ALTERNATE 1
-#define OPENING_OPAQUE	  2
+#define OPENING_HUNK		27
+#define OPENING_BASE		0x1c0000U
+#define OPENING_LOGO		0x0354U
+#define OPENING_TITLE		0x2210U
+#define OPENING_ALTERNATE	1
+#define OPENING_OPAQUE		2
+
+#define OPENING_MUSIC_FRAME 50 /**< Title frame that starts the music. */
 
 /*******************************************************************************
 ;
@@ -120,7 +123,8 @@ static void opening__drawPart(
  *
  * \details	Port of FUN_001b0262 and FUN_001b0098 (Amiga 26:0262,
  * 			26:0098). Page 0 mirrors the visible buffer. Approximate
- * 			the beam waits with frame waits. Sound cues await A9.
+ * 			the beam waits with frame waits. The music starts at frame 50
+ * 			or when a key ends the title before. Sound cues await A9.
  *
  ******************************************************************************/
 static void opening__play(
@@ -156,6 +160,10 @@ static void opening__play(
 			video_amigaDelay(150);
 		}
 
+		if (!logo && frame == OPENING_MUSIC_FRAME) {
+			music_amigaStartRandom();
+		}
+
 		plat_selectPage(back);
 
 		for (uint32_t entry = list - OPENING_BASE;; entry += 4) {
@@ -175,6 +183,9 @@ static void opening__play(
 		if (logo) {
 			video_amigaDelay(2);
 		} else if (input_amigaAnyInput()) {
+			if (frame < OPENING_MUSIC_FRAME) {
+				music_amigaStartRandom();
+			}
 			break;
 		}
 	}

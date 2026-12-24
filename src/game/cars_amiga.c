@@ -29,6 +29,7 @@
 #include "game/garage.h"
 #include "game/hotdata.h"
 #include "game/lib.h"
+#include "game/music.h"
 #include "game/random.h"
 #include "game/screen.h"
 #include "game/state.h"
@@ -1116,6 +1117,9 @@ void cars_amigaChangeTires(
 	if (!cars__amigaPrepare(&car, -1, CARS_AMIGA_FLOOR)) {
 		return;
 	}
+
+	bool music = music_amigaHold();
+
 	int wheel = cars__amigaWord(CARS_AMIGA_WHEELS + oldTires * 2);
 	car.wheel[0] = screen_amigaMasked(lib_indexFromAmigaId(wheel));
 	car.wheel[1] = screen_amigaMasked(lib_indexFromAmigaId(288));
@@ -1155,6 +1159,7 @@ void cars_amigaChangeTires(
 	random_amigaRuntime();
 	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_LOWER);
 	cars__amigaLift(&car, sets, false);
+	music_amigaRelease(music);
 	screen_amigaWaitRetraces(CARS_AMIGA_WAIT_END);
 	plat_copyRect(1, 0, 0, 73, 320, 117);
 	plat_drawImagePart(
@@ -1298,6 +1303,9 @@ void cars_amigaDriveIn(void) {
 	if (!cars__amigaPrepare(&car, -1, CARS_AMIGA_FLOOR)) {
 		return;
 	}
+
+	bool music = music_amigaHold();
+
 	int words = (car.width + 12) / 16;
 	int columns = (20 - words) >> 1;
 
@@ -1323,6 +1331,7 @@ void cars_amigaDriveIn(void) {
 		}
 	}
 	cars__amigaMoveStep(&car, 16 * columns, 1, false, &shown);
+	music_amigaRelease(music);
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
 }
@@ -1351,6 +1360,9 @@ void cars_amigaDriveOut(void) {
 	if (!cars__amigaPrepare(&car, -1, CARS_AMIGA_FLOOR)) {
 		return;
 	}
+
+	bool music = music_amigaHold();
+
 	int words = (car.width + 12) / 16;
 	int column = (20 - words) >> 1;
 
@@ -1376,6 +1388,7 @@ void cars_amigaDriveOut(void) {
 			cars__amigaMoveStep(&car, origin, 2, true, &shown);
 		}
 	}
+	music_amigaRelease(music);
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
 }
@@ -1473,8 +1486,12 @@ void cars_amigaSceneIn(
 	if (!cars__amigaSceneCar(&car, pScene)) {
 		return;
 	}
+
+	bool music = music_amigaHold();
+
 	cars__amigaRollIn(&car, pScene);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
+	music_amigaRelease(music);
 	cars__amigaFree(&car);
 }
 
@@ -1497,9 +1514,13 @@ void cars_amigaScenePass(
 	if (!cars__amigaSceneCar(&car, pScene)) {
 		return;
 	}
+
+	bool music = music_amigaHold();
+
 	cars__amigaRollIn(&car, pScene);
 	cars__amigaRollOut(&car, pScene);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
+	music_amigaRelease(music);
 	cars__amigaFree(&car);
 }
 
@@ -1599,6 +1620,9 @@ void cars_amigaSceneOut(
 	if (!cars__amigaSceneCar(&car, pScene)) {
 		return;
 	}
+
+	bool music = music_amigaHold();
+
 	video_amigaSetPointer(0);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_START);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_OUT);
@@ -1608,6 +1632,7 @@ void cars_amigaSceneOut(
 	cars__amigaShown = 0;
 	cars__amigaRollOut(&car, pScene);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
+	music_amigaRelease(music);
 	cars__amigaFree(&car);
 }
 
