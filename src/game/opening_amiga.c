@@ -40,6 +40,23 @@
 
 #define OPENING_MUSIC_FRAME 50 /**< Title frame that starts the music. */
 
+#define OPENING_LOGO_DELAY	2 /**< Delay after a frame of the logo. */
+
+/*
+ * What drawing takes on an A500, in color clocks: fitted to the page flips
+ * of the original in Copperline, see docs/amiga.md.
+ */
+#define OPENING_COST_DELAY	143182U /**< The Delay of the logo: 1/25 s. */
+#define OPENING_COST_COPY	7500U	/**< An opaque rectangle. */
+#define OPENING_COST_MASKED 41000U	/**< A masked one: three blits. */
+#define OPENING_AREA_COPY	49U		/**< A word of a row, opaque. */
+#define OPENING_AREA_MASKED 118U	/**< The same, masked. */
+#define OPENING_COST_MUSIC	28000U	/**< The player's share of a frame. */
+
+/** Color clocks of a vertical blank: 263 lines of 227.5, PAL 313 of 227. */
+#define OPENING_BLANK	  59832U
+#define OPENING_BLANK_PAL 71051U
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -58,9 +75,18 @@ typedef struct opening__sheets_tag {
 ;
 ;-----------------------------------------------------------------------------*/
 
-static void opening__drawPart(
+static uint32_t opening__drawPart(
 	const opening__Sheets * pSheets,
 	uint32_t				offset
+);
+
+static int opening__words(
+	int column,
+	int width
+);
+
+static void opening__wait(
+	uint32_t cost
 );
 
 static void opening__cue(
@@ -92,12 +118,14 @@ static void opening__play(
  * \param	pSheets			Pictures for this sequence.
  * \param	offset			Descriptor in hunk 27.
  *
+ * \return	Color clocks the original takes for it.
+ *
  * \details	Port of HUNK_26 (Amiga 26:0000). The source rectangle
  * 			excludes its border and the vertical coordinates count up.
  * 			Only picture 1004 has masked parts in these sequences.
  *
  ******************************************************************************/
-static void opening__drawPart(
+static uint32_t opening__drawPart(
 	const opening__Sheets * pSheets,
 	uint32_t				offset
 ) {
@@ -118,6 +146,56 @@ static void opening__drawPart(
 	}
 
 	plat_drawImagePart(image, left, top, width, height, column, row, NULL);
+
+	int		 from = opening__words(left, width);
+	int		 to = opening__words(column, width);
+	uint32_t area = (uint32_t)((from > to ? from : to) * height);
+
+	if ((flags & OPENING_OPAQUE) != 0) {
+		return OPENING_COST_COPY + area * OPENING_AREA_COPY;
+	}
+
+	return OPENING_COST_MASKED + area * OPENING_AREA_MASKED;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Count the words of a bitplane row that a rectangle touches.
+ *
+ * \param	column			First column.
+ * \param	width			Its width.
+ *
+ * \return	Words of 16 pixels.
+ *
+ ******************************************************************************/
+static int opening__words(
+	int column,
+	int width
+) {
+	return (column + width - 1) / 16 - column / 16 + 1;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Wait until the original would show the page it has drawn.
+ *
+ * \param	cost			Color clocks since the last page was shown.
+ *
+ * \details	FUN_000407f0 (Amiga 3:07f0) waits for the beam at line 245
+ *			before it swaps the pages, so a frame stays for whole
+ *			vertical blanks, as many as the next one takes to draw.
+ *
+ ******************************************************************************/
+static void opening__wait(
+	uint32_t cost
+) {
+	uint32_t blank = input_amigaFrameRate() == INPUT_AMIGA_PAL_HZ
+		? OPENING_BLANK_PAL
+		: OPENING_BLANK;
+
+	for (uint32_t waited = 0; waited < cost; waited += blank) {
+		input_amigaWaitFrame();
+	}
 }
 
 /** ****************************************************************************
@@ -166,9 +244,10 @@ static void opening__cue(
  * \param	table			Frame pointer table in hunk 27.
  *
  * \details	Port of FUN_001b0262 and FUN_001b0098 (Amiga 26:0262,
- * 			26:0098). Page 0 mirrors the visible buffer. Approximate
- * 			the beam waits with frame waits. The music starts at frame 50
- * 			or when a key ends the title before. The frames before it
+ * 			26:0098). Page 0 mirrors the visible buffer. A frame is shown
+ * 			when the original has drawn it (opening__wait), in the logo
+ * 			after a Delay of 2 ticks as well. The music starts at frame
+ * 			50 or when a key ends the title before. The frames before it
  * 			have the sounds of opening__cue.
  *
  ******************************************************************************/
@@ -178,6 +257,9 @@ static void opening__play(
 ) {
 	bool logo = table == OPENING_LOGO;
 	int	 back = 1;
+
+	/* The Delay of the logo ends within the next frame's drawing. */
+	uint32_t delay = logo ? OPENING_COST_DELAY : 0;
 
 	plat_selectPage(1);
 	plat_clearPage();
@@ -209,6 +291,12 @@ static void opening__play(
 
 		plat_selectPage(back);
 
+		uint32_t cost = frame > 0 ? delay : 0;
+
+		if (music_amigaPlaying()) {
+			cost += OPENING_COST_MUSIC;
+		}
+
 		for (uint32_t entry = list - OPENING_BASE;; entry += 4) {
 			uint32_t part = amiga_readU32(OPENING_HUNK, entry);
 
@@ -216,21 +304,23 @@ static void opening__play(
 				break;
 			}
 
-			opening__drawPart(pSheets, part - OPENING_BASE);
+			cost += opening__drawPart(pSheets, part - OPENING_BASE);
 		}
 
-		input_amigaWaitFrame();
+		opening__wait(cost);
 		plat_copyRect(back, 0, 0, 0, PLAT_WIDTH, PLAT_HEIGHT);
 		back = 3 - back;
 
-		if (logo) {
-			video_amigaDelay(2);
-		} else if (input_amigaAnyInput()) {
+		if (!logo && input_amigaAnyInput()) {
 			if (frame < OPENING_MUSIC_FRAME) {
 				music_amigaStartRandom();
 			}
 			break;
 		}
+	}
+
+	if (logo) {
+		video_amigaDelay(OPENING_LOGO_DELAY);
 	}
 
 	/* FUN_00040862 (Amiga 3:0862) restores the original front page. */
