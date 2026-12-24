@@ -154,4 +154,4 @@ freerod --fixed-clock --seed 12345 --skip-opening --click-at 100 114 127 --keys-
 
 ## License
 
-Licensed under the BSD Zero Clause License (0BSD). See [LICENSE](LICENSE).
+FreeRod is released into the public domain under [The Unlicense](LICENSE).
