@@ -368,8 +368,8 @@ void game_drive(void) {
  * 			the player's record (A4+0x4b0a) and 57:4bd0 and 57:4b08 are
  * 			cleared, taken as the PC's DRIVE_STATE and DRIVE_RACING.
  * 			HUNK_42 (drive_amigaRun) then drives on the road.
- * 			Without 57:3672, FUN_0019003a (Amiga 24:003a) starts a
- * 			sound (A9).
+ * 			With the music off the engine sounds and ends here
+ * 			(StopEngineSound, Amiga 24:003a).
  *
  ******************************************************************************/
 void game_amigaDrive(void) {
@@ -393,6 +393,10 @@ void game_amigaDrive(void) {
 	exe_writeU16(DRIVE_STATE, 0);
 	*exe_data(DRIVE_RACING) = 0;
 	(void)drive_amigaRun();
+
+	if (!music_amigaOn()) {
+		effects_amigaEngine(false);
+	}
 }
 
 /** ****************************************************************************

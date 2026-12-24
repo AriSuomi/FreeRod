@@ -2,7 +2,7 @@
  *
  * \file	effects_amiga.c
  *
- * \brief	Amiga mode: the sound effects of the menus.
+ * \brief	Amiga mode: the sound effects.
  *
  * \details	Effects of hunk 16, which the game calls through the stubs of
  * 			hunk 24. Each starts one of the samples of music_amiga.c on two
@@ -10,7 +10,9 @@
  * 			music first and give them back after a pause of dos ticks, in
  * 			which the game stands still. Two generators pick the pitches:
  * 			the game's (random_next) and the C runtime's. The engine, the
- * 			road and the opening follow in step 6 of docs/amiga.md, A9.
+ * 			siren and the sounds of a drive only play while the music is
+ * 			stopped, so they lend nothing. The music's player sounds the
+ * 			notes of the opening (music_amigaCue).
  * 			Not ported: 57:3ac2, the instrument each channel played last,
  * 			which nothing reads. Hook: **looks**, but the draws and pauses
  * 			are **rules**.
@@ -39,20 +41,30 @@
 
 /* Samples: offset in the sample memory (57:50f4) and length. */
 
-#define EFFECTS_AMIGA_HUM			0x01d8 /**< Pump, rolling tires. */
+#define EFFECTS_AMIGA_HUM			0x01d8 /**< Engine, pump, rolling tires. */
 #define EFFECTS_AMIGA_HUM_SIZE		0x0200
-#define EFFECTS_AMIGA_ERROR			0x3108 /**< A key that is refused. */
+#define EFFECTS_AMIGA_STARTER		0x0408 /**< The starter. */
+#define EFFECTS_AMIGA_STARTER_SIZE	0x1b00
+#define EFFECTS_AMIGA_SQUEAL		0x1d08 /**< Tires in a turn. */
+#define EFFECTS_AMIGA_SQUEAL_SIZE	0x1000
+#define EFFECTS_AMIGA_ERROR			0x3108 /**< Refused key, opening's hits. */
 #define EFFECTS_AMIGA_ERROR_SIZE	0x0780
 #define EFFECTS_AMIGA_NOISE			0x3888 /**< Spray, sticker, freed part. */
 #define EFFECTS_AMIGA_NOISE_SIZE	0x1010
+#define EFFECTS_AMIGA_CRASH_SIZE	0x254c /**< The noise for a crash. */
 #define EFFECTS_AMIGA_WARBLE		0x5dc8 /**< Short tone. */
 #define EFFECTS_AMIGA_WARBLE_SIZE	800
 #define EFFECTS_AMIGA_METAL			0x60f4 /**< Bolts, jack, sliding parts. */
 #define EFFECTS_AMIGA_METAL_SIZE	0x0c80
+#define EFFECTS_AMIGA_SIREN			0x6d74 /**< The police. */
+#define EFFECTS_AMIGA_SIREN_SIZE	0x2600
 
 #define EFFECTS_AMIGA_LOOP			0	/**< Cycles: until it is stopped. */
 #define EFFECTS_AMIGA_ONCE			1	/**< Cycles: once. */
+#define EFFECTS_AMIGA_TWICE			2	/**< Cycles: twice. */
 #define EFFECTS_AMIGA_SILENT_PERIOD 128 /**< Period of a silent channel. */
+
+#define EFFECTS_AMIGA_ENGINE_PERIOD 400 /**< Added to an engine's pitch. */
 
 /* Pauses in dos.library Delay ticks (1/50 s). */
 
@@ -76,6 +88,15 @@ static void effects__amigaSilence(
 	int channel
 );
 
+static void effects__amigaPair(
+	int		 channel,
+	uint32_t offset,
+	uint32_t length,
+	uint16_t period,
+	int16_t	 volume,
+	uint16_t cycles
+);
+
 static void effects__amigaWarble(
 	int		pitch,
 	int16_t volume
@@ -90,6 +111,16 @@ static void effects__amigaErrorTone(
 ;	D A T A
 ;
 ;-----------------------------------------------------------------------------*/
+
+/**
+ * 57:3684: the car runs. Without it the engine only rattles.
+ */
+static bool effects__amigaRuns = true;
+
+/**
+ * 57:3686: the siren has channel 0 of the engine.
+ */
+static bool effects__amigaSirenOn;
 
 /*******************************************************************************
 ;
@@ -110,6 +141,30 @@ static void effects__amigaSilence(
 	int channel
 ) {
 	music_amigaSet(channel, EFFECTS_AMIGA_SILENT_PERIOD, 0);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Start a sample on a channel and the one after it.
+ *
+ * \param	channel			The first channel, 0..2.
+ * \param	offset			First sample in the sample memory.
+ * \param	length			Number of samples.
+ * \param	period			Color clocks per sample.
+ * \param	volume			0..64.
+ * \param	cycles			Times to play it, 0 for ever.
+ *
+ ******************************************************************************/
+static void effects__amigaPair(
+	int		 channel,
+	uint32_t offset,
+	uint32_t length,
+	uint16_t period,
+	int16_t	 volume,
+	uint16_t cycles
+) {
+	music_amigaSample(channel, offset, length, period, volume, cycles);
+	music_amigaSample(channel + 1, offset, length, period, volume, cycles);
 }
 
 /** ****************************************************************************
@@ -596,4 +651,303 @@ void effects_amigaBolt(void) {
 	screen_amigaDelay(EFFECTS_AMIGA_PAUSE);
 	music_amigaLend(1, false);
 	music_amigaLend(3, false);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Say whether the car that moves next can run.
+ *
+ * \param	complete		False for a car with missing parts.
+ *
+ * \details	57:3684, which DrawCar (33:0778) clears while an incomplete
+ * 			car leaves or enters the garage.
+ *
+ ******************************************************************************/
+void effects_amigaCarRuns(
+	bool complete
+) {
+	effects__amigaRuns = complete;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Sound the starter.
+ *
+ * \details	Port of StarterSound (24:0068, 16:089e). Draws Random(50)
+ * 			twice, but nothing for a car that does not run.
+ *
+ ******************************************************************************/
+void effects_amigaStarter(void) {
+	if (!effects__amigaRuns) {
+		return;
+	}
+
+	for (int channel = 0; channel < 2; channel++) {
+		music_amigaSample(
+			channel,
+			EFFECTS_AMIGA_STARTER,
+			EFFECTS_AMIGA_STARTER_SIZE,
+			(uint16_t)(random_next(50) + 320),
+			36,
+			EFFECTS_AMIGA_ONCE
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Start or end the sound of the engine.
+ *
+ * \param	enable			True to start it.
+ *
+ * \details	Port of StartEngineSound (24:0018, 16:033e) and
+ * 			StopEngineSound (24:003a, 16:03ec). A car that does not run
+ * 			sounds like a sliding part, with its random draws.
+ *
+ ******************************************************************************/
+void effects_amigaEngine(
+	bool enable
+) {
+	if (!effects__amigaRuns) {
+		effects_amigaSlide(enable);
+	} else if (enable) {
+		effects__amigaPair(
+			0,
+			EFFECTS_AMIGA_HUM,
+			EFFECTS_AMIGA_HUM_SIZE,
+			550,
+			20,
+			EFFECTS_AMIGA_LOOP
+		);
+	} else {
+		effects__amigaSilence(0);
+		effects__amigaSilence(1);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the sound of the engine.
+ *
+ * \param	pitch			Added to the period, higher is lower.
+ * \param	volume			Volume less 6.
+ *
+ * \details	Port of SetEngineSound (24:001e, 16:039c). The siren keeps
+ * 			channel 0.
+ *
+ ******************************************************************************/
+void effects_amigaEngineSet(
+	int pitch,
+	int volume
+) {
+	if (!effects__amigaRuns) {
+		return;
+	}
+
+	for (int channel = effects__amigaSirenOn ? 1 : 0; channel < 2; channel++) {
+		music_amigaSet(
+			channel,
+			(uint16_t)(pitch + EFFECTS_AMIGA_ENGINE_PERIOD),
+			(int16_t)(volume + 6)
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Start or end the second voice of the engine.
+ *
+ * \param	enable			True to start it.
+ *
+ * \details	Port of StartSecondEngineSound (24:0040, 16:042c) and
+ * 			StopSecondEngineSound (24:0062, 16:04c4), for the tune-up.
+ *
+ ******************************************************************************/
+void effects_amigaSecondEngine(
+	bool enable
+) {
+	if (enable) {
+		effects__amigaPair(
+			2,
+			EFFECTS_AMIGA_HUM,
+			EFFECTS_AMIGA_HUM_SIZE,
+			550,
+			30,
+			EFFECTS_AMIGA_LOOP
+		);
+	} else {
+		effects__amigaSilence(2);
+		effects__amigaSilence(3);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the second voice of the engine.
+ *
+ * \param	pitch			Added to the period, higher is lower.
+ * \param	volume			Volume less 4.
+ *
+ * \details	Port of SetSecondEngineSound (24:0046, 16:047e).
+ *
+ ******************************************************************************/
+void effects_amigaSecondEngineSet(
+	int pitch,
+	int volume
+) {
+	for (int channel = 2; channel < PLAT_CHANNELS; channel++) {
+		music_amigaSet(
+			channel,
+			(uint16_t)(pitch + EFFECTS_AMIGA_ENGINE_PERIOD),
+			(int16_t)(volume + 4)
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Start or end the siren of the police.
+ *
+ * \param	enable			True to start it.
+ *
+ * \details	Port of SetSirenSound (24:00f2, 16:10a4 and 1108). It takes
+ * 			channel 0 from the engine.
+ *
+ ******************************************************************************/
+void effects_amigaSiren(
+	bool enable
+) {
+	if (enable) {
+		effects__amigaSirenOn = true;
+		music_amigaSample(
+			0,
+			EFFECTS_AMIGA_SIREN,
+			EFFECTS_AMIGA_SIREN_SIZE,
+			150,
+			54,
+			EFFECTS_AMIGA_LOOP
+		);
+		music_amigaSample(
+			2,
+			EFFECTS_AMIGA_SIREN,
+			EFFECTS_AMIGA_SIREN_SIZE,
+			160,
+			54,
+			EFFECTS_AMIGA_LOOP
+		);
+	} else if (effects__amigaSirenOn) {
+		effects__amigaSilence(2);
+		effects__amigaSilence(0);
+		effects__amigaSirenOn = false;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Sound the tires in a turn.
+ *
+ * \details	Port of PC_1f38_7741 (24:010e, 16:1042). Draws from the C
+ * 			runtime's generator. Every step of a turn starts it again.
+ *
+ ******************************************************************************/
+void effects_amigaSqueal(void) {
+	effects__amigaPair(
+		2,
+		EFFECTS_AMIGA_SQUEAL,
+		EFFECTS_AMIGA_SQUEAL_SIZE,
+		(uint16_t)(random_amigaRuntime() % 30 + 220),
+		48,
+		EFFECTS_AMIGA_ONCE
+	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Sound the breakdown of an engine or a gearbox.
+ *
+ * \details	Port of PC_1f38_7841 (24:01da, 16:0cd8).
+ *
+ ******************************************************************************/
+void effects_amigaBreakdown(void) {
+	music_amigaSample(
+		2,
+		EFFECTS_AMIGA_NOISE,
+		EFFECTS_AMIGA_NOISE_SIZE,
+		130,
+		64,
+		EFFECTS_AMIGA_TWICE
+	);
+	music_amigaSample(
+		3,
+		EFFECTS_AMIGA_NOISE,
+		EFFECTS_AMIGA_NOISE_SIZE,
+		140,
+		64,
+		EFFECTS_AMIGA_TWICE
+	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Sound a crash.
+ *
+ * \details	Port of PC_1f38_7863 (24:01e0, 16:0bb8).
+ *
+ ******************************************************************************/
+void effects_amigaCrash(void) {
+	static const uint16_t periods[PLAT_CHANNELS] = { 280, 340, 390, 480 };
+
+	for (int channel = 0; channel < PLAT_CHANNELS; channel++) {
+		music_amigaSample(
+			channel,
+			EFFECTS_AMIGA_NOISE,
+			EFFECTS_AMIGA_CRASH_SIZE,
+			periods[channel],
+			64,
+			EFFECTS_AMIGA_ONCE
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Sound the bump of two cars.
+ *
+ * \details	Port of PC_1f38_790f (24:01e6, 16:0c5e). Draws Random(40)
+ * 			twice.
+ *
+ ******************************************************************************/
+void effects_amigaBump(void) {
+	for (int channel = 2; channel < PLAT_CHANNELS; channel++) {
+		music_amigaSample(
+			channel,
+			EFFECTS_AMIGA_NOISE,
+			EFFECTS_AMIGA_NOISE_SIZE,
+			(uint16_t)(random_next(40) + 310),
+			52,
+			EFFECTS_AMIGA_ONCE
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Sound a hit of the opening.
+ *
+ * \param	pitch			Added to the period, higher is lower.
+ *
+ * \details	Port of OpeningHit (16:0918).
+ *
+ ******************************************************************************/
+void effects_amigaHit(
+	int pitch
+) {
+	effects__amigaPair(
+		2,
+		EFFECTS_AMIGA_ERROR,
+		EFFECTS_AMIGA_ERROR_SIZE,
+		(uint16_t)(pitch + 250),
+		64,
+		EFFECTS_AMIGA_ONCE
+	);
 }

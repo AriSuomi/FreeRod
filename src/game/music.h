@@ -99,6 +99,12 @@ bool music_amigaOn(void);
 
 bool music_amigaPlaying(void);
 
+void music_amigaCue(
+	int		 first,
+	int		 second,
+	uint16_t period
+);
+
 bool music_amigaHold(void);
 
 void music_amigaRelease(

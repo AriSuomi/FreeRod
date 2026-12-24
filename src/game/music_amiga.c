@@ -63,13 +63,16 @@
 #define MUSIC_AMIGA_LATCH			 35000 /**< Timer steps per interrupt. */
 #define MUSIC_AMIGA_RACE_LATCH		 42000 /**< The same for the last tune. */
 #define MUSIC_AMIGA_IDLE_LATCH		 43000 /**< The same without music. */
-#define MUSIC_AMIGA_TEMPO			 1000  /**< Steps per unit in tunes. */
-#define MUSIC_AMIGA_ROW_TICKS		 2	   /**< Interrupts per row. */
-#define MUSIC_AMIGA_FIRST_WAIT		 2	   /**< Rows before a tune starts. */
-#define MUSIC_AMIGA_TRANSPOSE		 0x54  /**< Added to the notes at first. */
-#define MUSIC_AMIGA_LEVEL			 9	   /**< Volume of the music, of 15. */
-#define MUSIC_AMIGA_OCTAVES			 10	   /**< Octave of the period table. */
-#define MUSIC_AMIGA_LOOPS			 5	   /**< Loops per channel. */
+#define MUSIC_AMIGA_CUE_INSTRUMENT	 6	   /**< Of the opening's notes. */
+#define MUSIC_AMIGA_CUE_VOLUME		 50
+#define MUSIC_AMIGA_TEMPO			 1000 /**< Steps per unit in tunes. */
+#define MUSIC_AMIGA_ROW_TICKS		 2	  /**< Interrupts per row. */
+#define MUSIC_AMIGA_FIRST_WAIT		 2	  /**< Rows before a tune starts. */
+#define MUSIC_AMIGA_TRANSPOSE		 0x54 /**< Added to the notes at first. */
+#define MUSIC_AMIGA_FULL			 15	  /**< Volume before any music. */
+#define MUSIC_AMIGA_LEVEL			 9	  /**< Volume of the music, of 15. */
+#define MUSIC_AMIGA_OCTAVES			 10	  /**< Octave of the period table. */
+#define MUSIC_AMIGA_LOOPS			 5	  /**< Loops per channel. */
 
 #define MUSIC_AMIGA_NOTES			 100  /**< Bytes below are notes. */
 #define MUSIC_AMIGA_REST			 0x90 /**< Command: rest. */
@@ -151,6 +154,13 @@ static void music__amigaNote(
 	int16_t instrument,
 	int16_t note,
 	int16_t volume
+);
+
+static int16_t music__amigaNotePeriod(
+	int		 channel,
+	int16_t	 instrument,
+	uint16_t period,
+	int16_t	 volume
 );
 
 static int16_t music__amigaLevel(
@@ -262,7 +272,8 @@ static uint16_t music__amigaSavedLatch; /**< 57:52ea: it before a stop. */
  * \retval	true	Loaded.
  * \retval	false	A file is missing (logged). The game is silent then.
  *
- * \details	Port of the file part of SoundInit (16:01ee).
+ * \details	Port of SoundInit (16:01ee) without the audio.device. The
+ * 			volume and the latch are those of SoundInitState (16:00da).
  *
  ******************************************************************************/
 bool music_amigaLoad(
@@ -275,6 +286,8 @@ bool music_amigaLoad(
 	}
 
 	music__amigaPal = pal;
+	music__amigaScale = MUSIC_AMIGA_FULL;
+	music__amigaLatch = MUSIC_AMIGA_IDLE_LATCH;
 	plat_channelsOpen(
 		music__pAmigaSamples,
 		MUSIC_AMIGA_SIZE,
@@ -751,6 +764,46 @@ bool music_amigaPlaying(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Sound a note of the opening on two channels.
+ *
+ * \param	first			Channel, 0..3.
+ * \param	second			The other channel, one step of the period lower.
+ * \param	period			Color clocks per sample on the first.
+ *
+ * \details	Port of OpeningNoteMiddle, High and Low (16:023c, 0292, 02e6)
+ * 			with NoteStartEnvelope (21:0638). The envelope ends the note,
+ * 			so the timer runs although no tune plays.
+ *
+ ******************************************************************************/
+void music_amigaCue(
+	int		 first,
+	int		 second,
+	uint16_t period
+) {
+	const int channels[] = { first, second };
+
+	if (!music_amigaInstrument(MUSIC_AMIGA_CUE_INSTRUMENT)) {
+		return;
+	}
+
+	for (int index = 0; index < 2; index++) {
+		music__AmigaChannel * pChannel = &music__amigaChannels[channels[index]];
+
+		pChannel->level = music__amigaNotePeriod(
+			channels[index],
+			MUSIC_AMIGA_CUE_INSTRUMENT,
+			(uint16_t)(period + index),
+			MUSIC_AMIGA_CUE_VOLUME
+		);
+		pChannel->pause = 0;
+		pChannel->step = 1;
+	}
+
+	music__amigaStartTimer();
+}
+
+/** ****************************************************************************
+ *
  * \brief	Silence the music for a scene with sounds of its own.
  *
  * \return	Whether music was allowed, for music_amigaRelease.
@@ -1154,11 +1207,7 @@ static void music__amigaNote(
 	int16_t note,
 	int16_t volume
 ) {
-	music__AmigaChannel *		  pChannel = &music__amigaChannels[channel];
-	const music_AmigaInstrument * pInstrument =
-		music_amigaInstrument(instrument);
-
-	if (!pInstrument || note < 0) {
+	if (!music_amigaInstrument(instrument) || note < 0) {
 		/* Not in the original, whose tunes have none. */
 		return;
 	}
@@ -1171,6 +1220,33 @@ static void music__amigaNote(
 		period = (uint16_t)(period * 2);
 	}
 
+	(void)music__amigaNotePeriod(channel, instrument, period, volume);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Start a note with a given period.
+ *
+ * \param	channel			0..3.
+ * \param	instrument		Instrument, from 0.
+ * \param	period			Color clocks per sample.
+ * \param	volume			Volume before the envelope, 0..64.
+ *
+ * \return	The volume it starts with.
+ *
+ * \details	Port of NoteStartPeriod (21:0856) and the end of NoteStart.
+ *
+ ******************************************************************************/
+static int16_t music__amigaNotePeriod(
+	int		 channel,
+	int16_t	 instrument,
+	uint16_t period,
+	int16_t	 volume
+) {
+	music__AmigaChannel *		  pChannel = &music__amigaChannels[channel];
+	const music_AmigaInstrument * pInstrument =
+		&music__amigaInstruments[instrument];
+
 	pChannel->instrument = instrument;
 	pChannel->period = period;
 	pChannel->volume = volume;
@@ -1179,14 +1255,18 @@ static void music__amigaNote(
 		pInstrument->envelope, MUSIC_AMIGA_RATES
 	);
 
+	int16_t level = music__amigaLevel((int16_t)(rate / 0x100), volume);
+
 	music_amigaSample(
 		channel,
 		pInstrument->offset,
 		pInstrument->length,
 		period,
-		music__amigaLevel((int16_t)(rate / 0x100), volume),
+		level,
 		pInstrument->cycles
 	);
+
+	return level;
 }
 
 /** ****************************************************************************

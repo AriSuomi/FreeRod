@@ -15,6 +15,7 @@
 #include "game/opening.h"
 
 #include "game/amiga.h"
+#include "game/effects.h"
 #include "game/lib.h"
 #include "game/input.h"
 #include "game/music.h"
@@ -60,6 +61,11 @@ typedef struct opening__sheets_tag {
 static void opening__drawPart(
 	const opening__Sheets * pSheets,
 	uint32_t				offset
+);
+
+static void opening__cue(
+	bool	 logo,
+	uint32_t frame
 );
 
 static void opening__play(
@@ -116,6 +122,44 @@ static void opening__drawPart(
 
 /** ****************************************************************************
  *
+ * \brief	Start the sound of a frame.
+ *
+ * \param	logo			True in the logo, false in the title.
+ * \param	frame			Frame, from 0.
+ *
+ * \details	The cues of FUN_001b0262 and FUN_001b0098 (Amiga 26:0262,
+ * 			26:0098). The starter draws from the game's generator.
+ *
+ ******************************************************************************/
+static void opening__cue(
+	bool	 logo,
+	uint32_t frame
+) {
+	if (frame == (logo ? 4U : 19U)) {
+		music_amigaCue(0, 3, 150);
+	} else if (frame == (logo ? 9U : 4U)) {
+		music_amigaCue(0, 1, 130);
+	} else if (frame == (logo ? 15U : 12U)) {
+		music_amigaCue(1, 2, 165);
+	} else if (logo) {
+		return;
+	} else if (frame == 31 || frame == 38) {
+		effects_amigaStarter();
+	} else if (frame == 43) {
+		effects_amigaHit(100);
+	} else if (frame == 44) {
+		effects_amigaHit(200);
+	} else if (frame == 45) {
+		effects_amigaHit(150);
+	} else if (frame == 48) {
+		effects_amigaSqueal();
+	} else if (frame == OPENING_MUSIC_FRAME) {
+		music_amigaStartRandom();
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Play the lists of rectangles on alternating pages.
  *
  * \param	pSheets			Pictures for this sequence.
@@ -124,7 +168,8 @@ static void opening__drawPart(
  * \details	Port of FUN_001b0262 and FUN_001b0098 (Amiga 26:0262,
  * 			26:0098). Page 0 mirrors the visible buffer. Approximate
  * 			the beam waits with frame waits. The music starts at frame 50
- * 			or when a key ends the title before. Sound cues await A9.
+ * 			or when a key ends the title before. The frames before it
+ * 			have the sounds of opening__cue.
  *
  ******************************************************************************/
 static void opening__play(
@@ -160,9 +205,7 @@ static void opening__play(
 			video_amigaDelay(150);
 		}
 
-		if (!logo && frame == OPENING_MUSIC_FRAME) {
-			music_amigaStartRandom();
-		}
+		opening__cue(logo, frame);
 
 		plat_selectPage(back);
 

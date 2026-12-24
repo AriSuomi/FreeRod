@@ -11,7 +11,8 @@
  *			64, and its copper list changes six colors from row 117 on.
  *			The port draws both on page 0 and splits the palette
  *			(plat_setSplit). The player's car moves as on the PC
- *			(drive_moveCar in drive.c). The engine sound is not ported.
+ *			(drive_moveCar in drive.c). The engine sounds in a race, and
+ *			on a cruise while the music is off.
  *
  ******************************************************************************/
 
@@ -28,6 +29,7 @@
 #include <stdint.h>
 
 #include "game/amiga.h"
+#include "game/effects.h"
 #include "game/driving.h"
 #include "game/exe.h"
 #include "game/globals.h"
@@ -108,8 +110,9 @@
 #define DRIVE_AMIGA_MARK_LEFT  0xa9 /**< Column of the mark, straight. */
 #define DRIVE_AMIGA_MARK_SIZE  4
 
-#define DRIVE_AMIGA_LAST_SPEED 0x82 /**< Last position of a needle. */
-#define DRIVE_AMIGA_REVS_STEP  0x2b /**< Revs a position. */
+#define DRIVE_AMIGA_LAST_SPEED 0x82	  /**< Last position of a needle. */
+#define DRIVE_AMIGA_REVS_STEP  0x2b	  /**< Revs a position. */
+#define DRIVE_AMIGA_HIGH_REVS  0x157c /**< The engine sounds higher. */
 #define DRIVE_AMIGA_NEEDLE_PEN 1
 #define DRIVE_AMIGA_MARK_PEN   15
 #define DRIVE_AMIGA_NO_MARK	   100	/**< 57:6994 before the first wheel. */
@@ -204,6 +207,11 @@ static void drive__amigaPicture(
 	int	 left,
 	int	 top,
 	bool masked
+);
+
+static void drive__amigaEngine(
+	int16_t revs,
+	bool	racing
 );
 
 static void drive__amigaSetUp(void);
@@ -324,9 +332,9 @@ static uint32_t drive__amigaStartAt;
  *			of the road and a step, then the gear knob, the needles and
  *			the wheel follow. At the end the picture fades out, but for
  *			the split's colors, and the hands leave the wheel. The scene
- *			stays: the results of a race show in front of it. The start
- *			and end of the engine's sound (hunk 24) and of the siren are
- *			not ported.
+ *			stays: the results of a race show in front of it. The engine
+ *			sounds on until the results (race_amigaResult) or the end of
+ *			a cruise (game_amigaDrive).
  *
  ******************************************************************************/
 int16_t drive_amigaRun(void) {
@@ -355,10 +363,18 @@ int16_t drive_amigaRun(void) {
 	drive__amigaShow();
 	input_amigaBeginDriving();
 
-	/* On a cruise the music plays on. */
-	if (*exe_data(DRIVE_RACING) != 0) {
+	bool racing = *exe_data(DRIVE_RACING) != 0;
+	bool engine = false;
+
+	if (racing) {
 		music_amigaAllow(false);
+	}
+
+	/* On a cruise the music plays on. */
+	if (racing || !music_amigaOn()) {
 		music_amigaStop();
+		effects_amigaEngine(true);
+		drive__amigaEngine(shownRevs, false);
 	}
 
 	for (;;) {
@@ -391,6 +407,18 @@ int16_t drive_amigaRun(void) {
 			shownRevs = drive__amigaMoveNeedle(revs, shownRevs, true, false);
 		}
 
+		if (racing) {
+			drive__amigaEngine(revs, true);
+		} else if (!music_amigaOn()) {
+			/* 57:698c: a cruise starts the engine again. */
+			if (!engine) {
+				effects_amigaEngine(true);
+				engine = true;
+			}
+
+			drive__amigaEngine(revs, false);
+		}
+
 		if (wheel != exe_readS16(DRIVE_AMIGA__WHEEL)) {
 			wheel =
 				drive__amigaWheel(wheel, exe_readS16(DRIVE_AMIGA__WHEEL));
@@ -398,6 +426,7 @@ int16_t drive_amigaRun(void) {
 		}
 	}
 
+	effects_amigaSiren(false);
 	music_amigaAllow(true);
 	input_amigaEndDriving();
 	video_amigaFadeToBlack();
@@ -406,6 +435,27 @@ int16_t drive_amigaRun(void) {
 	road_amigaUnload();
 
 	return result;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the sound of the engine for its revs.
+ *
+ * \param	revs			Revs a minute.
+ * \param	racing			Whether high revs sound higher, as in a race.
+ *
+ * \details	Part of PC_1f38_7b22 (Amiga 34:0a5e).
+ *
+ ******************************************************************************/
+static void drive__amigaEngine(
+	int16_t revs,
+	bool	racing
+) {
+	if (racing && revs >= DRIVE_AMIGA_HIGH_REVS) {
+		effects_amigaEngineSet(180 - revs / 32, (revs + 19) / 256);
+	} else {
+		effects_amigaEngineSet(240 - revs / 32, (revs + 14) / 256);
+	}
 }
 
 /** ****************************************************************************

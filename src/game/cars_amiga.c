@@ -105,6 +105,16 @@
 #define CARS_AMIGA_PAUSE_ENGINE 32 /**< Before a car drives off. */
 #define CARS_AMIGA_PAUSE_END	5  /**< When the car has moved. */
 
+/*
+ * The engine of a moving car (effects_amigaEngineSet).
+ */
+#define CARS_AMIGA_ENGINE_PITCH	 200 /**< Lowest pitch, 0..9 are added. */
+#define CARS_AMIGA_ENGINE_VOLUME 17
+#define CARS_AMIGA_BRAKE_PITCH	 400 /**< A car rolls to its place. */
+#define CARS_AMIGA_BRAKE_VOLUME	 12
+#define CARS_AMIGA_GO_PITCH		 195 /**< A car speeds up. */
+#define CARS_AMIGA_GO_VOLUME	 20
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -148,9 +158,9 @@ static void cars__amigaClippedLayers(
 	const int *			 pClip
 );
 
-static void cars__amigaStarterDraws(void);
+static int cars__amigaEngineIn(void);
 
-static void cars__amigaSlideDraws(void);
+static void cars__amigaEngineOut(void);
 
 static void cars__amigaTurnWheels(
 	int	  speed,
@@ -180,7 +190,7 @@ static void cars__amigaDrawDriver(
 	const int *			 pClip
 );
 
-static void cars__amigaRollIn(
+static int cars__amigaRollIn(
 	cars__Sprite *			pCar,
 	const cars_AmigaScene * pScene
 );
@@ -1195,34 +1205,45 @@ void cars_amigaChangeTires(
 
 /** ****************************************************************************
  *
- * \brief	Keep the game draws of the starter's sound.
+ * \brief	Start the engine of a car that comes in.
  *
- * \details	StarterSound (Amiga 24:0068, 16:089e) draws Random(50) twice
- *			for the periods. Step 6 of A9 replaces this with the sound.
+ * \return	The pitch of the engine.
+ *
+ * \details	Part of DrawCar (Amiga 33:0778) for modes 1 and 3. One
+ * 			runtime rand() (0:1af0) picks the pitch.
  *
  ******************************************************************************/
-static void cars__amigaStarterDraws(void) {
-	random_next(50);
-	random_next(50);
+static int cars__amigaEngineIn(void) {
+	effects_amigaEngine(true);
+
+	int pitch = random_amigaRuntime() % 10 + CARS_AMIGA_ENGINE_PITCH;
+
+	effects_amigaEngineSet(pitch, CARS_AMIGA_ENGINE_VOLUME - 7);
+	effects_amigaEngineSet(pitch + 6, CARS_AMIGA_ENGINE_VOLUME - 4);
+
+	return pitch;
 }
 
 /** ****************************************************************************
  *
- * \brief	Keep the game draws of an incomplete car's engine sound.
+ * \brief	Start a car and its engine to drive off.
  *
- * \details	StartEngineSound (Amiga 24:0018) calls SlideSoundStart
- *			(16:064c) then: Random(100) and Random(200), twice while no
- *			music plays. Step 6 of A9 replaces this with the sound.
+ * \details	Part of DrawCar (Amiga 33:0778) for modes 2 and 4, with its
+ * 			Delays: the starter needs them to be heard, as the engine
+ * 			takes its channels. An incomplete car only rattles.
  *
  ******************************************************************************/
-static void cars__amigaSlideDraws(void) {
-	random_next(100);
-	random_next(200);
+static void cars__amigaEngineOut(void) {
+	video_amigaDelay(CARS_AMIGA_PAUSE_START);
+	video_amigaDelay(CARS_AMIGA_PAUSE_OUT);
+	effects_amigaStarter();
+	video_amigaDelay(CARS_AMIGA_PAUSE_ENGINE);
+	effects_amigaEngine(true);
 
-	if (!music_amigaPlaying()) {
-		random_next(100);
-		random_next(200);
-	}
+	int pitch = random_amigaRuntime() % 10 + CARS_AMIGA_ENGINE_PITCH;
+
+	effects_amigaEngineSet(pitch, CARS_AMIGA_ENGINE_VOLUME);
+	effects_amigaEngineSet(pitch - 3, CARS_AMIGA_ENGINE_VOLUME + 1);
 }
 
 /** ****************************************************************************
@@ -1361,10 +1382,8 @@ void cars_amigaDriveIn(void) {
 	cars__amigaGround();
 	cars__amigaWheelStep = 0;
 	cars__amigaWheelTurn = 0;
-	if (!complete) {
-		cars__amigaSlideDraws();
-	}
-	random_amigaRuntime();
+	effects_amigaCarRuns(complete);
+	(void)cars__amigaEngineIn();
 
 	for (int count = 1; count <= words + 1; count++) {
 		for (int shift = 0; shift < 16; shift += 2) {
@@ -1373,12 +1392,17 @@ void cars_amigaDriveIn(void) {
 			cars__amigaMoveStep(&car, origin, 2, false, &shown);
 		}
 	}
+
+	effects_amigaEngineSet(CARS_AMIGA_BRAKE_PITCH, CARS_AMIGA_BRAKE_VOLUME);
+
 	for (int column = 0; column < columns; column++) {
 		for (int shift = 0; shift < 16; shift++) {
 			cars__amigaMoveStep(&car, 16 * column + shift, 1, false, &shown);
 		}
 	}
 	cars__amigaMoveStep(&car, 16 * columns, 1, false, &shown);
+	effects_amigaEngine(false);
+	effects_amigaCarRuns(true);
 	music_amigaRelease(music);
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
@@ -1416,12 +1440,8 @@ void cars_amigaDriveOut(void) {
 
 	video_amigaSetPointer(0);
 	cars__amigaGround();
-	if (complete) {
-		cars__amigaStarterDraws();
-	} else {
-		cars__amigaSlideDraws();
-	}
-	random_amigaRuntime();
+	effects_amigaCarRuns(complete);
+	cars__amigaEngineOut();
 
 	do {
 		column--;
@@ -1436,6 +1456,9 @@ void cars_amigaDriveOut(void) {
 			cars__amigaMoveStep(&car, origin, 2, true, &shown);
 		}
 	}
+	effects_amigaEngine(false);
+	effects_amigaCarRuns(true);
+	video_amigaDelay(CARS_AMIGA_PAUSE_END);
 	music_amigaRelease(music);
 	cars__amigaFree(&car);
 	video_amigaSetPointer(1);
@@ -1537,7 +1560,8 @@ void cars_amigaSceneIn(
 
 	bool music = music_amigaHold();
 
-	cars__amigaRollIn(&car, pScene);
+	(void)cars__amigaRollIn(&car, pScene);
+	effects_amigaEngine(false);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
 	music_amigaRelease(music);
 	cars__amigaFree(&car);
@@ -1550,7 +1574,7 @@ void cars_amigaSceneIn(
  * \param	pScene			Bottom row, floor page and foreground.
  *
  * \details	DrawCar (Amiga 33:0778) mode 3: mode 1, then the mover of
- *			mode 2 at once, without its pauses, sounds and random
+ *			mode 2 at once, without its pauses, starter and random
  *			draws.
  *
  ******************************************************************************/
@@ -1565,8 +1589,11 @@ void cars_amigaScenePass(
 
 	bool music = music_amigaHold();
 
-	cars__amigaRollIn(&car, pScene);
+	int pitch = cars__amigaRollIn(&car, pScene);
+
+	effects_amigaEngineSet(pitch - 3, CARS_AMIGA_ENGINE_VOLUME + 1);
 	cars__amigaRollOut(&car, pScene);
+	effects_amigaEngine(false);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
 	music_amigaRelease(music);
 	cars__amigaFree(&car);
@@ -1599,10 +1626,12 @@ static void cars__amigaPause(
  * \param	pCar			Car sprites.
  * \param	pScene			Bottom row, floor page and foreground.
  *
+ * \return	The pitch of the engine.
+ *
  * \details	Mover mode 1 as described at cars_amigaSceneIn.
  *
  ******************************************************************************/
-static void cars__amigaRollIn(
+static int cars__amigaRollIn(
 	cars__Sprite *			pCar,
 	const cars_AmigaScene * pScene
 ) {
@@ -1615,7 +1644,8 @@ static void cars__amigaRollIn(
 	cars__amigaWheelStep = 0;
 	cars__amigaWheelTurn = 0;
 	cars__amigaShown = 0;
-	random_amigaRuntime();
+
+	int pitch = cars__amigaEngineIn();
 
 	for (int count = 1; count <= words + 1; count++) {
 		for (int shift = 0; shift < 16; shift += 2) {
@@ -1624,6 +1654,9 @@ static void cars__amigaRollIn(
 			cars__amigaSceneStep(pCar, pScene, origin, 0, 16 * count, 2);
 		}
 	}
+
+	effects_amigaEngineSet(CARS_AMIGA_BRAKE_PITCH, CARS_AMIGA_BRAKE_VOLUME);
+
 	for (int column = 0; column <= columns; column++) {
 		int left = 16 * column;
 		int right = 16 * (column + words + 1);
@@ -1635,6 +1668,8 @@ static void cars__amigaRollIn(
 			);
 		}
 	}
+
+	return pitch;
 }
 
 /** ****************************************************************************
@@ -1651,7 +1686,7 @@ static void cars__amigaRollIn(
  *			draws Random(50) twice (57:3684 is set), then one runtime
  *			rand(). FUN_000105c0 moves the car one pixel per step over
  *			the whole words in a window of words + 1, FUN_00010d80
- *			starts a sound, and the rest less two follows at one pixel.
+ *			revs the engine, and the rest less two follows at one pixel.
  *			Then FUN_00010604 moves two pixels per step from the rest
  *			on while the window loses a word on the left every word,
  *			its right edge fixed, until one word is left. The rest is
@@ -1672,13 +1707,10 @@ void cars_amigaSceneOut(
 	bool music = music_amigaHold();
 
 	video_amigaSetPointer(0);
-	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_START);
-	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_OUT);
-	cars__amigaStarterDraws();
-	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_ENGINE);
-	random_amigaRuntime();
+	cars__amigaEngineOut();
 	cars__amigaShown = 0;
 	cars__amigaRollOut(&car, pScene);
+	effects_amigaEngine(false);
 	cars__amigaPause(pScene, CARS_AMIGA_PAUSE_END);
 	music_amigaRelease(music);
 	cars__amigaFree(&car);
@@ -1719,7 +1751,8 @@ static void cars__amigaRollOut(
 
 	int at = column + full;
 
-	/* A9: FUN_00010d80 (Amiga 0:0d80) starts a sound here. */
+	effects_amigaEngineSet(CARS_AMIGA_GO_PITCH, CARS_AMIGA_GO_VOLUME);
+
 	if (rest > 2) {
 		for (int shift = 0; shift <= rest - 2; shift++) {
 			cars__amigaSceneStep(

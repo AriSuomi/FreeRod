@@ -7,7 +7,7 @@
  * \details	Hunk 53 of the Amiga version, the partner of race.c, which
  * 			lends it the parts that change the player's cars. Texts are
  * 			read from the Amiga data hunk 57 (A4 is hunk 57 + 0x8000).
- * 			Its sounds come with A9. Hook: **looks** for all
+ * 			Hook: **looks** for all
  * 			pictures and texts.
  *
  ******************************************************************************/
@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include "game/amiga.h"
+#include "game/effects.h"
 #include "game/cars.h"
 #include "game/driving.h"
 #include "game/exe.h"
@@ -190,6 +191,7 @@ int16_t race_amigaResult(void) {
 	bool	 drag = exe_readS16(RACE_KIND) == 0;
 	bool	 pink = bet == RACE_BET_PINK;
 
+	effects_amigaEngine(false);
 	plat_selectPage(0);
 	video_amigaSetStatusColors(1);
 	screen_amigaBankroll();
@@ -258,12 +260,14 @@ int16_t race_amigaResult(void) {
 
 	if ((flags & RACE_ENGINE) != 0) {
 		race_dropEngine();
+		effects_amigaBreakdown();
 		screen_amigaMessageAt(
 			pink ? RACE_AMIGA_PINK_ENGINE : RACE_AMIGA_ENGINE,
 			RACE_AMIGA_BUBBLE_TOP
 		);
 	} else {
 		race_dropGearbox();
+		effects_amigaBreakdown();
 		screen_amigaMessageAt(
 			pink ? RACE_AMIGA_PINK_GEARBOX : RACE_AMIGA_GEARBOX,
 			RACE_AMIGA_BUBBLE_TOP
@@ -363,6 +367,7 @@ static int16_t race__amigaFined(void) {
 	int16_t fine = 0;
 	int16_t speed = exe_readS16(RACE_SPEED);
 
+	effects_amigaSiren(false);
 	music_amigaAllow(true);
 	music_amigaResume();
 	race__amigaTicket();
@@ -518,6 +523,7 @@ static int16_t race__amigaTow(
  *
  ******************************************************************************/
 static void race__amigaCrashPicture(void) {
+	effects_amigaCrash();
 	race__amigaPicture(RACE_AMIGA_CRASH, 0, RACE_AMIGA_CRASH_TOP, true);
 
 	if (exe_readS16(RACE_SPEED) > RACE_FAST_CRASH) {

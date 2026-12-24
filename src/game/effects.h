@@ -116,4 +116,44 @@ void effects_amigaPartDone(void);
 
 void effects_amigaBolt(void);
 
+void effects_amigaCarRuns(
+	bool complete
+);
+
+void effects_amigaStarter(void);
+
+void effects_amigaEngine(
+	bool enable
+);
+
+void effects_amigaEngineSet(
+	int pitch,
+	int volume
+);
+
+void effects_amigaSecondEngine(
+	bool enable
+);
+
+void effects_amigaSecondEngineSet(
+	int pitch,
+	int volume
+);
+
+void effects_amigaSiren(
+	bool enable
+);
+
+void effects_amigaSqueal(void);
+
+void effects_amigaBreakdown(void);
+
+void effects_amigaCrash(void);
+
+void effects_amigaBump(void);
+
+void effects_amigaHit(
+	int pitch
+);
+
 #endif // GAME_EFFECTS_H_INCLUDED

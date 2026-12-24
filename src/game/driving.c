@@ -67,7 +67,6 @@
 #define DRIVING_FLAG_LOST	 0x01	/**< Race flag: crossed too late. */
 #define DRIVING_FLAG_CRASH	 0x03	/**< Race flag: crashed + lost. */
 #define DRIVING_FLAG_POLICE	 0x41	/**< Race flag: stopped by police. */
-#define DRIVING_AMIGA_BUMP	 40		/**< Random pitches of the bump sound. */
 #define DRIVING_SCREECH_ON	 12		/**< |wheel| from it: tire screech. */
 #define DRIVING_SCREECH_OFF	 10		/**< |wheel| below it: screech stops. */
 #define DRIVING_LANE_LEFT	 1500	/**< Wide road left edge. */
@@ -141,6 +140,8 @@
 #define DRIVING_UNKNOWN_58DA   0x58da /**< s16: tire screech sound flag. */
 #define DRIVING_RACING		   0x8aca /**< u8: 1 in a race, 0 on demo road. */
 #define DRIVING_DEMO_ROAD	   0x0284 /**< s16: demo road choice (1..3). */
+#define DRIVING_SQUEAL_WHEEL   12	  /**< Least turn of the wheel. */
+#define DRIVING_SQUEAL_SPEED   21	  /**< Least speed for the tires. */
 
 /*******************************************************************************
 ;
@@ -221,6 +222,10 @@ static bool driving__updatePolice(void);
 static void driving__checkProximity(void);
 
 static void driving__bumpSound(void);
+
+static void driving__siren(
+	bool enable
+);
 
 static int16_t driving__magnitude(
 	int16_t value
@@ -684,6 +689,13 @@ void driving_move(void) {
 		driving__writeS16(DRIVING_UNKNOWN_58DA, 0);
 	}
 
+	/* The Amiga has no flag: each step of a sharp turn sounds. */
+	if (amiga_active() && wheelAbs >= DRIVING_SQUEAL_WHEEL &&
+		exe_readS16(DRIVING_PLAYER + DRIVING_SPEED) >=
+			DRIVING_SQUEAL_SPEED) {
+		effects_amigaSqueal();
+	}
+
 	driving__opponentAi();
 
 	if (driving__updatePolice()) {
@@ -712,7 +724,7 @@ void driving_move(void) {
 					(uint16_t)(flags | DRIVING_FLAG_POLICE)
 				);
 			}
-			driving__writeS16(DRIVING_SIREN, 0);
+			driving__siren(false);
 		}
 		drive_stopCar(0);
 		return;
@@ -1722,7 +1734,7 @@ static bool driving__updatePolice(void) {
 			if (exe_readS16(DRIVING_UNKNOWN_7E8A) + 15 >=
 				exe_readS16(DRIVING_PLACE)) {
 				driving__writeS16(DRIVING_POLICE, 3);
-				driving__writeS16(DRIVING_SIREN, 1);
+				driving__siren(true);
 			}
 			break;
 
@@ -1840,16 +1852,34 @@ static void driving__checkProximity(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Start or end the siren of the police (FUN_1f38_7728).
+ *
+ * \param	enable			True to start it.
+ *
+ * \details	The PC's timer handler sounds it by the flag DS:0x58dc, the
+ * 			Amiga starts and stops its sample (24:00f2).
+ *
+ ******************************************************************************/
+static void driving__siren(
+	bool enable
+) {
+	driving__writeS16(DRIVING_SIREN, enable ? 1 : 0);
+
+	if (amiga_active()) {
+		effects_amigaSiren(enable);
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Sound the bump of two cars (BumpSound, 1f38:790f).
  *
- * \details	In Amiga mode (24:01e6, sound 16:0c5e) only the two random
- * 			pitches are drawn; the sound itself comes with A9.
+ * \details	In Amiga mode the sample of 24:01e6.
  *
  ******************************************************************************/
 static void driving__bumpSound(void) {
 	if (amiga_active()) {
-		(void)random_next(DRIVING_AMIGA_BUMP);
-		(void)random_next(DRIVING_AMIGA_BUMP);
+		effects_amigaBump();
 
 		return;
 	}

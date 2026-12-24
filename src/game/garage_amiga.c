@@ -1454,6 +1454,26 @@ static void garage__gaugeFrame(
 
 /** ****************************************************************************
  *
+ * \brief	Set both voices of the engine for the timing.
+ *
+ * \param	tuned			Timing, -8..4.
+ * \param	advanced		Whether it was just advanced, not retarded.
+ * \param	volume			Volume for both.
+ *
+ * \details	Part of PC_1000_7fb1 (Amiga 00300550).
+ *
+ ******************************************************************************/
+static void garage__tuneSound(
+	int	 tuned,
+	bool advanced,
+	int	 volume
+) {
+	effects_amigaEngineSet(270 - tuned * (advanced ? 13 : 10), volume);
+	effects_amigaSecondEngineSet(270 - tuned * (advanced ? 12 : 11), volume);
+}
+
+/** ****************************************************************************
+ *
  * \brief	Tune the engine with the timing gauge.
  *
  * \param	car				Active car record.
@@ -1464,7 +1484,7 @@ static void garage__gaugeFrame(
  *			(371) moves two columns per step. The engine runs faster
  *			with the setting: 4 - setting vertical blanks per frame.
  *			Leaving costs 600 seconds on top of WaitEvent's clock.
- *			The engine sound waits for A9. Drawing
+ *			Two voices of the engine sound with the setting. Drawing
  *			goes straight to the display, not through the two
  *			swapped pages of FUN_00040776 and FUN_000407f0.
  *
@@ -1491,6 +1511,9 @@ static void garage__tune(
 	music_amigaAllow(false);
 	music_amigaStop();
 	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(370)), 98, 9);
+	effects_amigaEngine(true);
+	effects_amigaSecondEngine(true);
+	garage__tuneSound(*pTuned, false, 23);
 
 	do {
 		garage__gaugeFrame(frames, frame);
@@ -1500,12 +1523,22 @@ static void garage__tune(
 		input_amigaWaitFrame();
 		screen_amigaWaitRetraces((int16_t)(4 - *pTuned));
 		event = screen_amigaPoll(31, 1);
-		if (event == -10 && ++*pTuned > 4) {
-			*pTuned = 4;
-		} else if (event == -7 && --*pTuned < -8) {
-			*pTuned = -8;
+		if (event == -10) {
+			if (++*pTuned > 4) {
+				*pTuned = 4;
+			}
+
+			garage__tuneSound(*pTuned, true, *pTuned == 0 ? 16 : 25);
+		} else if (event == -7) {
+			if (--*pTuned < -8) {
+				*pTuned = -8;
+			}
+
+			garage__tuneSound(*pTuned, false, *pTuned == 0 ? 19 : 23);
 		}
 	} while (event != -1);
+	effects_amigaEngine(false);
+	effects_amigaSecondEngine(false);
 	music_amigaAllow(true);
 	music_amigaResume();
 	screen_amigaPollEnd();
