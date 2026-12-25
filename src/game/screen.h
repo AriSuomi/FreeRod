@@ -352,14 +352,16 @@ int16_t screen_amigaSelect(
 
 int16_t screen_amigaPoll(
 	int screen,
-	int units
+	int units,
+	int ticks
 );
 
 void screen_amigaPollEnd(void);
 
 int16_t screen_amigaWaitOnce(
 	int screen,
-	int units
+	int units,
+	int ticks
 );
 
 void screen_amigaShowStatus(

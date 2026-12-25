@@ -221,7 +221,9 @@ static int16_t challenge__amigaAsk(
 	screen_amigaButtons(CHALLENGE_AMIGA_KIND);
 
 	int16_t event =
-		screen_amigaWaitOnce(CHALLENGE_AMIGA_KIND, CHALLENGE_AMIGA_WAIT);
+		screen_amigaWaitOnce(
+			CHALLENGE_AMIGA_KIND, CHALLENGE_AMIGA_WAIT, CHALLENGE_ANSWER
+		);
 
 	if (event == CHALLENGE_ESCAPE || event == 0) {
 		screen_amigaMessage(CHALLENGE_AMIGA_CHICKEN, 0);
@@ -247,7 +249,9 @@ static int16_t challenge__amigaAsk(
 
 	screen_amigaButtons(screen);
 	for (int tries = 0; tries < CHALLENGE_TRIES; tries++) {
-		event = screen_amigaWaitOnce(screen, CHALLENGE_AMIGA_WAIT);
+		event = screen_amigaWaitOnce(
+			screen, CHALLENGE_AMIGA_WAIT, CHALLENGE_ANSWER
+		);
 		exe_writeU16(CHALLENGE_EVENT, (uint16_t)event);
 		if (event == CHALLENGE_ESCAPE || event == 0) {
 			screen_amigaMessage(CHALLENGE_AMIGA_CHICKEN, 0);

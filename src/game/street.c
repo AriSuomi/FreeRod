@@ -77,14 +77,6 @@
 #define STREET_UNCOUNTED 1 /**< STREET_BET_EVENT of a race not counted. */
 
 /*
- * Ticks until the next car: after arriving, after a car, and after the
- * list of opponents was closed without a choice.
- */
-#define STREET_FIRST_WAIT 0x8c
-#define STREET_NEXT_WAIT  0x118
-#define STREET_SHORT_WAIT 5
-
-/*
  * Looking under the opponent's hood (FUN_1000_a265). The original builds the
  * opponent's car record and its seven part records in its stack frame; the
  * stack is DS:0x8f10..0x990f (SS:SP of the header), unused in the port, so

@@ -26,6 +26,7 @@
 
 #define CHALLENGE_ESCAPE  (-23) /**< event_wait: Esc. */
 #define CHALLENGE_TRIES	  2		/**< Bets the player may offer. */
+#define CHALLENGE_ANSWER  800	/**< Ticks the player has to answer. */
 #define CHALLENGE_REPLIES 5		/**< Refusals of each kind of race. */
 #define CHALLENGE_ACCEPTS 3		/**< Acceptances of each kind of race. */
 
