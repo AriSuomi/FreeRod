@@ -1090,11 +1090,19 @@ static int16_t driving__speedStep(
  * 			the player, capping speed for active police chases, climbing revs
  * 			and upshifting, then decelerates after passing the finish line.
  *
+ * 			The steps of "Get ready !" count too, so the opponent of the PC
+ * 			has a flying start. The Amiga (52:05a6) makes one step a call,
+ * 			a frame of the race, and its opponent starts at rest.
+ *
  ******************************************************************************/
 static void driving__opponentAi(void) {
 	int16_t savedSpeed = exe_readS16(DRIVING_OPPONENT + DRIVING_SPEED);
 	int16_t oppTime = exe_readS16(DRIVING_PLAYER + DRIVING_TIME);
 	int16_t steps = (int16_t)(oppTime - exe_readS16(DRIVING_UNKNOWN_54D0));
+
+	if (amiga_rules()) {
+		steps = 1;
+	}
 
 	driving__writeS16(DRIVING_UNKNOWN_54D0, oppTime);
 
