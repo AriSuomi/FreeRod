@@ -193,7 +193,7 @@ static uint8_t exe__font[EXE_FONT_BYTES];
  *
  ******************************************************************************/
 bool exe_load(void) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		return exe__loadAmiga();
 	}
 

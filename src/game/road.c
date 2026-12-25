@@ -144,7 +144,7 @@ static int16_t road__step;	 /**< DS:0x6e02: change of the curve per tile. */
  *
  ******************************************************************************/
 static int16_t road__sparse(void) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		return (int16_t)amiga_readU16(ROAD_AMIGA_DATA, ROAD_AMIGA_SPARSE);
 	}
 
@@ -258,7 +258,7 @@ void road_init(void) {
 		tile += 0x54;
 	} while (tile + 0x5a < ROAD_ROUTE_BASE);
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		road_table[ROAD_FLAGS + 0x181] |= 1;
 	} else {
 		road_table[ROAD_FLAGS + 0x181] |= 0x0100;
@@ -486,7 +486,7 @@ static void road__countryTile(
 	uint16_t * pLeft = &road_table[ROAD_LEFT + tile];
 	uint16_t * pRight = &road_table[ROAD_RIGHT + tile];
 	uint16_t * pFlags = &road_table[ROAD_FLAGS + tile];
-	bool	   amiga = amiga_active();
+	bool	   amiga = amiga_rules();
 	int16_t	   trees = (int16_t)(slow * (amiga ? 100 : 200));
 	int16_t	   posts = (int16_t)(slow * (amiga ? 50 : 100));
 	int16_t	   odds = (int16_t)(slow * (amiga ? 75 : 100));

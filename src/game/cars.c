@@ -375,7 +375,7 @@ uint16_t cars_partBasePrice(
 	int16_t	 index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
 	uint16_t entry = (uint16_t)(STATE_PARTS + index * 8);
 
-	if (!amiga_active() &&
+	if (!amiga_rules() &&
 		*exe_data((uint16_t)(entry + STATE_PARTS_KIND)) == 0 &&
 		*exe_data((uint16_t)(entry + STATE_PARTS_SUBTYPE)) == 0) {
 		return 100;
@@ -535,7 +535,7 @@ uint16_t cars_create(
 
 	int16_t paint;
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		/* CreateCar (Amiga 41:04be) draws once from all thirteen paints. */
 		paint = random_next(13);
 	} else {
@@ -581,7 +581,7 @@ uint16_t cars_create(
 		3
 	);
 
-	int16_t carbs = amiga_active()
+	int16_t carbs = amiga_rules()
 		? (int16_t)amiga_readU16(57, CARS_AMIGA_CARBS + intake * 2)
 		: exe_readS16((uint16_t)(CARS_CARB_COUNTS + intake * 2));
 
@@ -2528,7 +2528,7 @@ int16_t cars_isComplete(
 	uint16_t intake = cars__partEntry(car, STATE_CAR_INTAKE);
 	int8_t	 setup =
 		(int8_t)*exe_data((uint16_t)(intake + STATE_PARTS_SUBTYPE));
-	int16_t carbs = amiga_active()
+	int16_t carbs = amiga_rules()
 		? (int16_t)amiga_readU16(57, CARS_AMIGA_CARBS + setup * 2)
 		: exe_readS16((uint16_t)(CARS_CARB_COUNTS + setup * 2));
 
@@ -2803,7 +2803,7 @@ int16_t cars_maxSpeed(
 ) {
 	cars_Setup setup;
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		return cars_amigaMaxSpeed(model);
 	}
 

@@ -255,7 +255,7 @@ void roadstate_start(void) {
 	roadstate__write(ROADSTATE_LEFT_EDGE, ROADSTATE_LEFT_SIDE);
 	roadstate__write(ROADSTATE_RIGHT_EDGE, ROADSTATE_RIGHT_SIDE);
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		roadstate__write(ROADSTATE_LEFT_AHEAD, ROADSTATE_LEFT_SIDE);
 		roadstate__write(ROADSTATE_RIGHT_AHEAD, ROADSTATE_RIGHT_SIDE);
 	}
@@ -647,7 +647,7 @@ int16_t roadstate_aheadColumn(
 
 	apart = (int16_t)(apart * 4);
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		apart = (int16_t)(apart + distance / 2);
 	}
 
@@ -710,7 +710,7 @@ int16_t roadstate_behindColumn(
 		distance = 1;
 	}
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		apart = (int16_t)(apart + distance / 2);
 	}
 
@@ -744,7 +744,7 @@ int16_t roadstate_behindRow(
 		distance = 1;
 	}
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		below = (int16_t)(below + distance / 2);
 	}
 
@@ -909,7 +909,7 @@ static void roadstate__setUp(void) {
 static void roadstate__show(void) {
 	roadstate__setUp();
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		uint32_t blank = input_amigaFrames();
 
 		if (*exe_data(ROADSTATE_RACING) != 0) {
@@ -951,7 +951,7 @@ static void roadstate__drift(
 ) {
 	int16_t heading = roadstate__read(ROADSTATE_HEADING);
 	int16_t turn =
-		amiga_active() ? ROADSTATE_DRIFT_AMIGA : ROADSTATE_DRIFT_TURN;
+		amiga_rules() ? ROADSTATE_DRIFT_AMIGA : ROADSTATE_DRIFT_TURN;
 
 	if (direction == 1) {
 		heading = (int16_t)(heading + turn);

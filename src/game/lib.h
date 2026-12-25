@@ -10,7 +10,7 @@
  * 			Resources are numbered across both files: ids
  * 			0..lib_count() - 1, Lib1 first, then Lib2.
  *
- * 			In Amiga mode (amiga_active) the files are libstart.p and
+ * 			With Amiga looks (amiga_looks) the files are libstart.p and
  * 			lib.p instead: 6 + 375 resources, libstart.p first.
  *
  ******************************************************************************/

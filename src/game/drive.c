@@ -2034,7 +2034,7 @@ static uint16_t drive__engineDivisor(void) {
 void drive_moveCar(void) {
 	drive__Controls controls;
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		drive__amigaControls(&controls);
 		drive__amigaSteps++;
 	} else {
@@ -2316,7 +2316,7 @@ static void drive__wearParts(void) {
 		exe_writeU16(gearbox, (uint16_t)(exe_readU16(gearbox) + 1));
 	}
 
-	uint32_t steps = amiga_active() ? drive__amigaSteps : globals_biosTicks;
+	uint32_t steps = amiga_rules() ? drive__amigaSteps : globals_biosTicks;
 
 	if ((steps & DRIVE_WEAR_EVERY) == 0) {
 		exe_writeU16(engine, (uint16_t)(exe_readU16(engine) + 1));
@@ -2639,7 +2639,7 @@ void drive_stopCar(
 ) {
 	*exe_data(DRIVE_FLAGS) |= flags;
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		return;
 	}
 

@@ -246,7 +246,7 @@ void roadview_draw(void) {
 
 	roaddraw_clipView();
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		roadview__amigaBackdrop();
 		objectRows = ROADVIEW__AMIGA_ROWS;
 	} else {
@@ -257,7 +257,7 @@ void roadview_draw(void) {
 		roadview__setRow(distance);
 
 		if (distance <= exe_readS16(ROADVIEW__CREST_ROW)) {
-			roaddraw_ground(distance, amiga_active() ? 1 : kept);
+			roaddraw_ground(distance, amiga_looks() ? 1 : kept);
 		}
 
 		uint16_t flags = roadview__word(roaddraw_walk.flags);
@@ -278,7 +278,7 @@ void roadview_draw(void) {
 
 	roadview__mirror();
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		road_amigaOverlays();
 
 		if (racing) {
@@ -402,7 +402,7 @@ static void roadview__shift(
 	int16_t * pLeft
 ) {
 	int16_t heading = exe_readS16(ROADVIEW__HEADING);
-	int		mask = amiga_active() ? -1 : ROADVIEW__ROUND;
+	int		mask = amiga_looks() ? -1 : ROADVIEW__ROUND;
 
 	if (heading < 1) {
 		int16_t magnitude = (int16_t)(heading < 0 ? -heading : heading);
@@ -652,7 +652,7 @@ static void roadview__setRow(
 	pNear->pEye = &pRows->eye[nearer];
 
 	int widths =
-		amiga_active() ? ROADVIEW__AMIGA_WIDTHS : ROADVIEW__LINE_WIDTHS;
+		amiga_looks() ? ROADVIEW__AMIGA_WIDTHS : ROADVIEW__LINE_WIDTHS;
 
 	roaddraw_walk.lineWidth = (uint16_t)(widths + distance * 2);
 	roaddraw_walk.left = (uint16_t)(roadstate_cursor.left + distance);
@@ -695,7 +695,7 @@ static void roadview__across(
 	int16_t width = (int16_t)(roaddraw_lineWidth() + 1);
 	int16_t middle = (int16_t)((int16_t)(left + right) >> 1);
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		uint8_t color = ROADVIEW__AMIGA_BAR;
 
 		width--;
@@ -1068,7 +1068,7 @@ static void roadview__setMirrorRow(
 	pNear->pEye = &pRows->eye[nearer];
 
 	int widths =
-		amiga_active() ? ROADVIEW__AMIGA_MIRROR : ROADVIEW__MIRROR_WIDTH;
+		amiga_looks() ? ROADVIEW__AMIGA_MIRROR : ROADVIEW__MIRROR_WIDTH;
 
 	roaddraw_walk.lineWidth = (uint16_t)(widths + distance * 2);
 	roaddraw_walk.left = (uint16_t)(roadstate_cursor.left - behind);
@@ -1269,7 +1269,7 @@ static void roadview__mirror(void) {
 
 	roadview__setMirrorRow(ROADVIEW__MIRROR_ROWS);
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		objectRows = ROADVIEW__AMIGA_NEAR;
 		road_amigaMirrorBack();
 	} else {
@@ -1319,7 +1319,7 @@ static void roadview__mirror(void) {
 	road_amigaMirror = false;
 	roaddraw_clipView();
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		road_amigaMirrorFrame();
 
 		return;

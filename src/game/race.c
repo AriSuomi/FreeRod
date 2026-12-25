@@ -515,7 +515,7 @@ void race_takeCar(void) {
 	*exe_data((uint16_t)(wonAt + STATE_CAR_FLAGS)) = mods;
 
 	/* The Amiga copies the whole byte, which only a saved game shows. */
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		*exe_data((uint16_t)(wonAt + STATE_CAR_UNKNOWN_24)) =
 			pAd[RACE_AD_BODY] & CARS_FLAG_BLOWER;
 	}
@@ -807,7 +807,7 @@ static int16_t race__tow(
 	fpu_Real price = fpu_fromInt(exe_readS16(carAt));
 	fpu_Real sale = fpu_mul(price, fpu_fromDouble(exe_data(RACE_SALE_FACTOR)));
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		ui_addMoney(race_amigaSalePrice(exe_readS16(carAt)));
 	} else {
 		ui_addMoney((int16_t)fpu_toLong(sale));
@@ -1119,7 +1119,7 @@ static void race__crashPicture(void) {
  *
  ******************************************************************************/
 static void race__showTimes(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		race_amigaShowTimes();
 
 		return;

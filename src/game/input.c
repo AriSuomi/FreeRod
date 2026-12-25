@@ -105,7 +105,7 @@ static int16_t input__mouseStep(
  *
  ******************************************************************************/
 void input_init(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		input_amigaInit();
 		globals_timerInstalled = 1;
 
@@ -175,7 +175,7 @@ void input_init(void) {
  *
  ******************************************************************************/
 void input_shutdown(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		input_amigaShutdown();
 		globals_timerInstalled = 0;
 
@@ -726,7 +726,7 @@ static int16_t input__mouseStep(
 void input_beginTextInput(
 	int16_t numeric
 ) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		input_amigaSetTextInput(numeric == 0);
 
 		return;
@@ -752,7 +752,7 @@ void input_beginTextInput(
  *
  ******************************************************************************/
 void input_endTextInput(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		input_amigaSetTextInput(false);
 
 		return;

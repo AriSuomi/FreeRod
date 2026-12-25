@@ -1009,7 +1009,7 @@ void street_select(
 	exe_writeU16(STATE_GARAGE_BODY, body);
 	exe_writeU16(STATE_GARAGE_TIRES, (uint16_t)((fitted >> 4) & 3));
 	exe_writeU16(STATE_GARAGE_PAINT, (uint16_t)paint);
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		video_amigaPaint = paint;
 		video_amigaSetCarPaint(paint);
 	} else {
