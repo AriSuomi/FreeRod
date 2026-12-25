@@ -1084,7 +1084,9 @@ static int game__amigaWarning(
  *			same with 57:451c = 2 and PC_1000_ab8b (Amiga 43:18d8).
  *			ShowGarage returns at once when globals_endFlags is set. It
  *			checks for the end of the summer on entry, so before every
- *			choice, and again after it: the choice is dropped then.
+ *			choice, and again after it: the choice is dropped then. A
+ *			player without money and car ends it, too, and then only that
+ *			flag stays.
  *			After the newspaper a car that was there stays parked (mode
  *			2) and a car bought into an empty garage drives in (mode 1).
  *
@@ -1120,6 +1122,10 @@ int16_t game_amigaRun(void) {
 
 		for (;;) {
 			calendar_checkEnd();
+			if (globals_endFlags & GAME_END_BROKE) {
+				/* As on the PC, going broke hides the end of the summer. */
+				globals_endFlags = GAME_END_BROKE;
+			}
 			if (globals_endFlags) {
 				result = game__amigaEnd();
 				if (result == FAME_END_QUIT) {
