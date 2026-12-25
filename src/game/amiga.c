@@ -277,7 +277,9 @@ const uint8_t * amiga_loadFile(
 	snprintf(folder, sizeof folder, AMIGA_DISK_FOLDER, disk);
 	snprintf(path, sizeof path, "%s/%s", folder, pName);
 
-	return plat_loadFile(plat_fileExists(path) ? path : pName, pSize);
+	bool extracted = plat_fileExists(PLAT_FOLDER_AMIGA, path);
+
+	return plat_loadFile(PLAT_FOLDER_AMIGA, extracted ? path : pName, pSize);
 }
 
 /** ****************************************************************************
