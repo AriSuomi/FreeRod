@@ -38,6 +38,7 @@
 #include "game/garage.h"
 #include "game/globals.h"
 #include "game/hotdata.h"
+#include "game/race.h"
 #include "game/state.h"
 #include "platform/platform.h"
 
@@ -174,6 +175,9 @@ static void rules__print(
 ;-----------------------------------------------------------------------------*/
 
 static char rules__line[RULES_LINE]; /**< The line being made. */
+
+/** The first line of the times that rules_logTimes printed last. */
+static char rules__times[RACE_LINE_1_SIZE];
 
 /** Untouched, badly tuned with a chopped roof, worn without bumpers. */
 static const rules__Variant rules__variants[RULES_VARIANTS] = {
@@ -775,6 +779,34 @@ void rules_logStep(void) {
 		globals_randomSeed2,
 		globals_randomSeed3,
 		(unsigned long)rules__hash()
+	);
+	plat_print(rules__line);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Print the times of a race when they show (--drive-log).
+ *
+ * \details	Both lines, and the sum of the speeds (DS:0x82bc) that the
+ * 			result has cleared for the next race. A race without times
+ * 			prints nothing.
+ *
+ ******************************************************************************/
+void rules_logTimes(void) {
+	const char * pLine = exe_text(RACE_LINE_1);
+
+	if (strncmp(rules__times, pLine, sizeof rules__times - 1) == 0) {
+		return;
+	}
+
+	(void)snprintf(rules__times, sizeof rules__times, "%s", pLine);
+	(void)snprintf(
+		rules__line,
+		sizeof rules__line,
+		"times %s %s distance %lu",
+		pLine,
+		exe_text(RACE_LINE_2),
+		(unsigned long)exe_readU32(DRIVING_DISTANCE)
 	);
 	plat_print(rules__line);
 }

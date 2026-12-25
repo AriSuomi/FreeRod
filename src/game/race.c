@@ -314,9 +314,7 @@ int16_t race_result(void) {
 
 	broke = broke || flags == RACE_BROKE_GEARBOX;
 	broke = broke || flags == RACE_BROKE_BOTH;
-	race__limitUse((uint16_t)(carAt + STATE_CAR_GEARBOX));
-	race__limitUse((uint16_t)(carAt + STATE_CAR_ENGINE));
-	race__limitUse((uint16_t)(carAt + STATE_CAR_TIRES));
+	race_limitWear();
 	exe_writeU16(RACE_WON, 0);
 	exe_writeU16(RACE_CLEARED_A, 0);
 	exe_writeU16(RACE_CLEARED_B, 0);
@@ -402,6 +400,22 @@ int16_t race_result(void) {
 	ui_close(1);
 
 	return RACE_TOWED;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Keep the use of transmission, engine and tires in bounds.
+ *
+ * \details	Part of FUN_1000_c613, also for the results of mixed mode. The
+ * 			Amiga does it earlier, in challenge_wearCar.
+ *
+ ******************************************************************************/
+void race_limitWear(void) {
+	uint16_t carAt = exe_readU16(STATE_CAR);
+
+	race__limitUse((uint16_t)(carAt + STATE_CAR_GEARBOX));
+	race__limitUse((uint16_t)(carAt + STATE_CAR_ENGINE));
+	race__limitUse((uint16_t)(carAt + STATE_CAR_TIRES));
 }
 
 /** ****************************************************************************
@@ -1165,10 +1179,8 @@ static void race__showTimes(void) {
  * \param	formatAt		DS offset of the format: "%2.1f", then "%2d".
  * \param	number			The number for "%2d".
  *
- * \details	Part of FUN_1000_c497. The time is the float at DS:0x8bc4;
- * 			"%2.1f" becomes the time in tenths, rounded half up (the
- * 			original's sprintf rounds the exact binary value, which can
- * 			differ on a tie).
+ * \details	Part of FUN_1000_c497. "%2.1f" becomes the time in tenths
+ * 			(race_tenths).
  *
  ******************************************************************************/
 static void race__printTime(
@@ -1186,9 +1198,7 @@ static void race__printTime(
 		return;
 	}
 
-	fpu_Real time = fpu_fromSingle(exe_data(RACE_TIME));
-	fpu_Real half = fpu_div(fpu_fromInt(1), fpu_fromInt(2));
-	long	 tenths = fpu_toLong(fpu_add(fpu_mul(time, fpu_fromInt(10)), half));
+	long tenths = race_tenths();
 
 	snprintf(
 		format,
@@ -1206,6 +1216,30 @@ static void race__printTime(
 		tenths % 10,
 		number
 	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The time of the race.
+ *
+ * \return	Tenths of a second.
+ *
+ * \details	Part of FUN_1000_c497 and PC_1000_c497 (Amiga 53:0282). The PC
+ * 			keeps seconds as a float at DS:0x8bc4 and prints them with
+ * 			"%2.1f": rounded half up here (the original's sprintf rounds
+ * 			the exact binary value, which can differ on a tie). The
+ * 			Amiga keeps a word in tenths there (driving_amigaFinish).
+ *
+ ******************************************************************************/
+int32_t race_tenths(void) {
+	if (amiga_rules()) {
+		return exe_readS16(RACE_TIME);
+	}
+
+	fpu_Real time = fpu_fromSingle(exe_data(RACE_TIME));
+	fpu_Real half = fpu_div(fpu_fromInt(1), fpu_fromInt(2));
+
+	return (int32_t)fpu_toLong(fpu_add(fpu_mul(time, fpu_fromInt(10)), half));
 }
 
 /** ****************************************************************************

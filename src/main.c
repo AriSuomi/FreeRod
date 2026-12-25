@@ -2296,11 +2296,14 @@ static void main__moveStick(
  * 			tick count. Two runs that reach the race at different times
  * 			would therefore not drive alike. So the engine does not wear
  * 			before "Get ready !", and from there on both counts start the
- * 			same. The first step after that is 12 ticks later.
+ * 			same. The first step after that is 12 ticks later. The times
+ * 			follow when the result shows them.
  *
  ******************************************************************************/
 static void main__driveHook(void) {
 	bool racing = *exe_data(DRIVE_RACING) != 0;
+
+	rules_logTimes();
 
 	if (!racing || exe_readS16(DRIVE_STATE) == 0) {
 		main__driveStep = -1;

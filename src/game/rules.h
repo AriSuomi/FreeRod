@@ -43,4 +43,6 @@ void rules_test(void);
 
 void rules_logStep(void);
 
+void rules_logTimes(void);
+
 #endif // GAME_RULES_H_INCLUDED
