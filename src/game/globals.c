@@ -315,8 +315,8 @@ int16_t globals_statusValueLeft; /**< DS:0x8258: column of the money. */
 int16_t globals_moneyEndX;		 /**< DS:0x82c0: column after the money. */
 
 /**
- * DS:0x5fc: the game's own clock; the main loop adds 0x222 for actions
- * that take time. Unit not known yet.
+ * DS:0x5fc: the time actions took, in BIOS ticks (calendar_spend). The
+ * calendar adds the ticks since globals_biosTicksAtStart.
  */
 uint32_t globals_gameTime;
 

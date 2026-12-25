@@ -125,8 +125,6 @@
 #define GARAGE_STICKER_BASE		 30		/**< Offset from sticker key. */
 #define GARAGE_STICKER_MIN_KEY	 (-38)	/**< Lowest key for stickers. */
 #define GARAGE_STICKER_MAX_KEY	 (-31)	/**< Highest key for stickers. */
-#define GARAGE_PARTS_SELL_TIME	 0x444	/**< Clock ticks to sell a part. */
-#define GARAGE_CAR_SELL_TIME	 0x888	/**< Clock ticks to sell a car. */
 
 #define GARAGE_FIRST_HOTSPOT	 0x74	/**< Index of the first. */
 #define GARAGE_HOTSPOTS			 18		/**< Hotspots of the garage. */
@@ -193,9 +191,6 @@
 #define GARAGE_GEARBOX_WAIT		 3000	/**< Ticks event_wait waits. */
 #define GARAGE_GEARBOX_CHANGE	 (-2)	/**< Screen 0x14: "Change". */
 #define GARAGE_GEARBOX_DONE		 (-1)	/**< Screen 0x14: leave. */
-#define GARAGE_GEARBOX_TIME		 0x666	/**< Clock ticks: in or out. */
-#define GARAGE_MISFIT_TIME		 0x888	/**< Clock ticks: did not fit. */
-#define GARAGE_TIRES_TIME		 0x444	/**< Clock ticks: new tires. */
 #define GARAGE_PANEL_LEFT		 0x20	/**< Left edge of the panel. */
 #define GARAGE_PANEL_TOP		 10		/**< Top edge of the panel. */
 #define GARAGE_PANEL_RIGHT		 0xe7	/**< Right edge of the panel. */
@@ -1150,7 +1145,7 @@ void garage_sellParts(void) {
 			}
 
 			cars_freePart(part);
-			globals_gameTime += GARAGE_PARTS_SELL_TIME;
+			calendar_spend(CALENDAR_SELL_PART);
 			ui_addMoney((int16_t)price);
 		}
 
@@ -1323,7 +1318,7 @@ static void garage__sellCar(
 		bool cheap = price > (uint16_t)(asked * 2);
 
 		game_message(cheap ? GARAGE_TEXT_CHEAP : GARAGE_TEXT_SOLD);
-		globals_gameTime += GARAGE_CAR_SELL_TIME;
+		calendar_spend(CALENDAR_SELL_CAR);
 		ui_addMoney((int16_t)asked);
 
 		if (selection == 1 && activeCar != 0) {
@@ -1560,7 +1555,7 @@ void garage_paint(void) {
 				cars_setPaint(color);
 				video_setPaletteColor(GARAGE_BLINK_ENTRY, GARAGE_BLINK_OFF);
 				video_showPalette();
-				globals_gameTime += 0x888;
+				calendar_spend(CALENDAR_PAINT);
 				ui_addMoney(-20);
 				return;
 			}
@@ -1601,7 +1596,8 @@ void garage_modifyBody(
 	uint16_t mods = exe_readU16((uint16_t)(car + STATE_CAR_UNKNOWN_24));
 	uint16_t textOffset = 0;
 	int16_t	 cost = 0;
-	int32_t	 timeCost = 0;
+
+	calendar_Cost timeCost = CALENDAR_BUMPER;
 
 	if (partBit & CARS_FLAG_ROOF) {
 		if (exe_readS16((uint16_t)(modelParts + STATE_PARTS_ROOF)) == 0) {
@@ -1611,7 +1607,7 @@ void garage_modifyBody(
 
 		textOffset = (mods & CARS_MOD_ROOF) ? 0x28b1 : 0x28a1;
 		cost = 70;
-		timeCost = 0x2220;
+		timeCost = CALENDAR_ROOF;
 	} else if (partBit & CARS_FLAG_REAR_BUMPER) {
 		if (exe_readS16((uint16_t)(modelParts + STATE_PARTS_REAR)) == 0) {
 			game_message(0x1936);
@@ -1620,7 +1616,6 @@ void garage_modifyBody(
 
 		textOffset = (mods & CARS_MOD_REAR) ? 0x28d7 : 0x28c4;
 		cost = 15;
-		timeCost = 0x888;
 	} else if (partBit & CARS_FLAG_FRONT_BUMPER) {
 		if (exe_readS16((uint16_t)(modelParts + STATE_PARTS_FRONT)) == 0) {
 			game_message(0x1936);
@@ -1629,7 +1624,6 @@ void garage_modifyBody(
 
 		textOffset = (mods & CARS_MOD_FRONT) ? 0x28d7 : 0x28c4;
 		cost = 15;
-		timeCost = 0x888;
 	}
 
 	if (exe_readU32(STATE_MONEY) < (uint32_t)cost) {
@@ -1701,7 +1695,7 @@ void garage_modifyBody(
 
 	effects_noise7841();
 	cursor_set(CURSOR_SHOW_NOW);
-	globals_gameTime += (uint32_t)timeCost;
+	calendar_spend(timeCost);
 	ui_addMoney(-cost);
 }
 
@@ -1750,7 +1744,7 @@ void garage_stickers(void) {
 
 		*pMods = (uint8_t)((*pMods & 0xe0) | (sticker & 0x1f));
 		cars_applySticker(sticker);
-		globals_gameTime += 0x222;
+		calendar_spend(CALENDAR_STICKER);
 		ui_addMoney(-5);
 		return;
 	}
@@ -2275,7 +2269,7 @@ static bool garage__changeGearbox(
 			garage__drawGearbox(picture, true);
 			game_message(GARAGE_TEXT_NO_FIT);
 			garage__clearGearbox();
-			globals_gameTime += GARAGE_MISFIT_TIME;
+			calendar_spend(CALENDAR_GEARBOX_MISFIT);
 			exe_writeU16(GARAGE_GEARBOX_PICTURE, (uint16_t)previous);
 			continue;
 		}
@@ -2286,7 +2280,7 @@ static bool garage__changeGearbox(
 		garage__drawGearbox(picture, false);
 		effects_track76da(0);
 		effects_warble7817();
-		globals_gameTime += GARAGE_GEARBOX_TIME;
+		calendar_spend(CALENDAR_GEARBOX);
 
 		for (int bolt = GARAGE_BOLTS_PER_GEARBOX - 1; bolt >= 0; bolt--) {
 			uint16_t hotspot =
@@ -2344,7 +2338,7 @@ static void garage__turnBolt(
 		if (pModes[0] == GARAGE_BOLT_MISSING &&
 			pModes[1] == GARAGE_BOLT_MISSING) {
 			garage__clearGearbox();
-			globals_gameTime += GARAGE_GEARBOX_TIME;
+			calendar_spend(CALENDAR_GEARBOX);
 			exe_writeU16(GARAGE_GEARBOX_PICTURE, 0);
 			*exe_data((uint16_t)(carAt + STATE_CAR_WEAR + 1)) = 0;
 			*exe_data((uint16_t)(carAt + STATE_CAR_WEAR)) = 0;
@@ -3245,7 +3239,7 @@ void garage_tires(void) {
 		newTable
 	);
 	cursor_set(CURSOR_SHOW_NOW);
-	globals_gameTime += GARAGE_TIRES_TIME;
+	calendar_spend(CALENDAR_TIRES);
 }
 
 /** ****************************************************************************

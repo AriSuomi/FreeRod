@@ -2,7 +2,7 @@
  *
  * \file	random_amiga.c
  *
- * \brief	Amiga mode: the C runtime's rand.
+ * \brief	Amiga mode: the C runtime's rand and the draws for sounds.
  *
  * \details	The Amiga game draws most numbers with Random (random_next),
  * 			whose 68000 code does the same as the PC's statement for
@@ -23,6 +23,7 @@
 #include "game/random.h"
 
 #include "game/amiga.h"
+#include "game/globals.h"
 
 /*******************************************************************************
 ;
@@ -58,6 +59,12 @@
  * The seed: the word at 57:0x47a4.
  */
 static uint16_t random__amigaSeed = 1;
+
+/**
+ * Mixed mode: the three seeds of random_amigaSound, 0 before the first
+ * draw.
+ */
+static int16_t random__soundSeeds[3];
 
 /*******************************************************************************
 ;
@@ -111,4 +118,49 @@ void random_amigaRuntimeSeed(
 	int16_t seed
 ) {
 	random__amigaSeed = (uint16_t)seed;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Get a random number for a sound: a pitch or the tune.
+ *
+ * \param	range			The result is 0 .. range - 1.
+ *
+ * \return	The random number.
+ *
+ * \details	The Amiga game draws these with Random, so they move the
+ * 			numbers of the rules on. The PC game does not make these draws:
+ * 			in mixed mode they have seeds of their own, set from the time
+ * 			of day at the first draw.
+ *
+ ******************************************************************************/
+int16_t random_amigaSound(
+	int16_t range
+) {
+	if (amiga_rules()) {
+		return random_next(range);
+	}
+
+	int16_t first = globals_randomSeed1;
+	int16_t second = globals_randomSeed2;
+	int16_t third = globals_randomSeed3;
+
+	if (random__soundSeeds[0] == 0) {
+		random_next(-1);
+	} else {
+		globals_randomSeed1 = random__soundSeeds[0];
+		globals_randomSeed2 = random__soundSeeds[1];
+		globals_randomSeed3 = random__soundSeeds[2];
+	}
+
+	int16_t result = random_next(range);
+
+	random__soundSeeds[0] = globals_randomSeed1;
+	random__soundSeeds[1] = globals_randomSeed2;
+	random__soundSeeds[2] = globals_randomSeed3;
+	globals_randomSeed1 = first;
+	globals_randomSeed2 = second;
+	globals_randomSeed3 = third;
+
+	return result;
 }

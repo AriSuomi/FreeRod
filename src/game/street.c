@@ -83,7 +83,6 @@
 #define STREET_FIRST_WAIT 0x8c
 #define STREET_NEXT_WAIT  0x118
 #define STREET_SHORT_WAIT 5
-#define STREET_LOOK_TIME  0x111 /**< Game clock: looking under a hood. */
 
 /*
  * Looking under the opponent's hood (FUN_1000_a265). The original builds the
@@ -537,7 +536,7 @@ void street_visit(void) {
 				} else {
 					street__underHood();
 					looks++;
-					globals_gameTime += STREET_LOOK_TIME;
+					calendar_spend(CALENDAR_LOOK);
 				}
 			}
 		} else if (event == STREET_EVENT_LIST) {

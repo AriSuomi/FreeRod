@@ -57,7 +57,6 @@
 #define GAME_MESSAGE_SCREEN	  0x18	 /**< Screen shown under a message. */
 #define GAME_MAX_CARS		  16	 /**< Car records. */
 #define GAME_MANY_PARTS		  0x83	 /**< Parts from which there is no room. */
-#define GAME_TIME_STEP		  0x222	 /**< Clock ticks an action takes. */
 #define GAME_TEXT_CARS_FULL	  0x0e27 /**< Message: 16 cars. */
 #define GAME_TEXT_PARTS_FULL  0x0e3f /**< Message: too many parts. */
 #define GAME_TEXT_NO_CAR	  0x0efa /**< Message: no car at all. */
@@ -536,7 +535,7 @@ static bool game__play(
 				noCar = exe_readU16(STATE_CAR) == 0;
 				stored = exe_readU16(STATE_STORED_CARS) != 0;
 				mode = noCar && stored ? GARAGE_DRAW : GARAGE_WIPE_IN;
-				globals_gameTime += GAME_TIME_STEP;
+				calendar_spend(CALENDAR_TRIP);
 				break;
 
 			case GAME_CHOICE_STREET:
@@ -567,9 +566,9 @@ static bool game__play(
 					if (gas > GAME_LOW_GAS) {
 						globals_place = STREET_PLACE;
 						game_drive();
-						globals_gameTime += GAME_TIME_STEP;
+						calendar_spend(CALENDAR_TRIP);
 						street_visit();
-						globals_gameTime += GAME_TIME_STEP;
+						calendar_spend(CALENDAR_TRIP);
 						mode = GARAGE_DRAW;
 					} else {
 						game_message(GAME_TEXT_LOW_GAS);
@@ -585,9 +584,9 @@ static bool game__play(
 				} else {
 					globals_place = STATION_PLACE;
 					game_drive();
-					globals_gameTime += GAME_TIME_STEP;
+					calendar_spend(CALENDAR_TRIP);
 					station_visit();
-					globals_gameTime += GAME_TIME_STEP;
+					calendar_spend(CALENDAR_TRIP);
 					mode = GARAGE_DRAW;
 				}
 
@@ -1113,7 +1112,7 @@ int16_t game_amigaRun(void) {
 				mode = exe_readU16(STATE_STORED_CARS) ? GARAGE_AMIGA_DRIVE_IN
 													  : GARAGE_AMIGA_PARKED;
 			}
-			globals_gameTime += 300;
+			calendar_spend(CALENDAR_TRIP);
 		}
 		garage_amigaShow(mode);
 		revisit = true;
@@ -1169,10 +1168,10 @@ int16_t game_amigaRun(void) {
 					driving_prepare(-1, DRIVING_PLAYER);
 					globals_place = STATION_PLACE;
 					game_amigaDrive();
-					globals_gameTime += 300;
+					calendar_spend(CALENDAR_TRIP);
 					music_amigaAllow(false);
 					station_amigaVisit();
-					globals_gameTime += 300;
+					calendar_spend(CALENDAR_TRIP);
 					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
 					break;
 
@@ -1180,9 +1179,9 @@ int16_t game_amigaRun(void) {
 					driving_prepare(-1, DRIVING_PLAYER);
 					globals_place = STREET_PLACE;
 					game_amigaDrive();
-					globals_gameTime += 300;
+					calendar_spend(CALENDAR_TRIP);
 					street_amigaVisit();
-					globals_gameTime += 300;
+					calendar_spend(CALENDAR_TRIP);
 					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
 					break;
 

@@ -1512,7 +1512,9 @@ static void main__amigaIntervalBeat(void) {
  * 			time of as many WaitRetraces steps as vertical blanks in a
  * 			second, then of 10 WaitEvent units (6 vertical blank signals
  * 			each: 1000 ms NTSC, 1200 ms PAL) with the frames counted, and
- * 			the first 8 numbers of the runtime's rand.
+ * 			the first 8 numbers of the runtime's rand. Mixed mode also
+ * 			counts the ticks of the PC's timer in 10 seconds (728 and 182
+ * 			BIOS ticks) with the vertical blanks in the same time (600).
  *
  * \param	rate			Amiga mode: vertical blanks a second.
  *
@@ -1572,6 +1574,27 @@ static void main__timingTest(
 	}
 
 	plat_log("rand:%s", line);
+
+	if (amiga_rules()) {
+		return;
+	}
+
+	uint32_t firstTick = globals_ticks;
+	uint32_t firstBios = globals_biosTicks;
+
+	firstFrame = input_amigaFrames();
+	start = plat_ticksMs();
+
+	while (plat_ticksMs() - start < 10000) {
+		dos_service();
+	}
+
+	plat_log(
+		"10000 ms: %lu ticks, %lu BIOS ticks, %lu vertical blanks",
+		(unsigned long)(globals_ticks - firstTick),
+		(unsigned long)(globals_biosTicks - firstBios),
+		(unsigned long)(input_amigaFrames() - firstFrame)
+	);
 }
 
 /** ****************************************************************************

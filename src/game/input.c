@@ -101,12 +101,20 @@ static int16_t input__mouseStep(
  * 			others). Not ported: the values it stores at
  * 			DS:0x8ef6..0x8efc (use unknown; DS:0x79b0.. is music_init), the
  * 			critical-error handler (_harderr) and the speaker setup. In
- * 			Amiga mode input_amigaInit replaces it.
+ * 			Amiga mode input_amigaInit replaces it. Mixed mode has both
+ * 			timers: the vertical blank for the screens and the PC's timer
+ * 			for the clock and the rules.
  *
  ******************************************************************************/
 void input_init(void) {
 	if (amiga_looks()) {
 		input_amigaInit();
+
+		if (!amiga_rules()) {
+			dos_setTimerDivisor(INPUT_TIMER_DIVISOR);
+			dos_setTimerHandler(input_timerInterrupt);
+		}
+
 		globals_timerInstalled = 1;
 
 		return;
@@ -177,6 +185,7 @@ void input_init(void) {
 void input_shutdown(void) {
 	if (amiga_looks()) {
 		input_amigaShutdown();
+		dos_setTimerHandler(NULL);
 		globals_timerInstalled = 0;
 
 		return;
@@ -197,7 +206,8 @@ void input_shutdown(void) {
  * 			4th tick the original also called the BIOS handler. While the
  * 			cursor is shown, held direction keys move it one pixel per
  * 			tick, as does the joystick moved off its center. Not
- * 			ported: demo playback. The music is music_timerTick.
+ * 			ported: demo playback. The music is music_timerTick, but mixed
+ * 			mode plays the Amiga's, which has a timer of its own.
  *
  ******************************************************************************/
 void input_timerInterrupt(void) {
@@ -212,7 +222,9 @@ void input_timerInterrupt(void) {
 		globals_biosTicks++;
 	}
 
-	music_timerTick();
+	if (!amiga_looks()) {
+		music_timerTick();
+	}
 
 	if (globals_cursorShown <= 0 || globals_timerBusy) {
 		return;
