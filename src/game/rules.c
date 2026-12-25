@@ -12,6 +12,9 @@
  * 			(docs/amiga.md, "A10"). The modes draw paints differently, so
  * 			what depends on random numbers sets the generator first.
  *
+ * 			--drive-log prints both cars after each step of a race, to
+ * 			compare the driving of the two modes in the same way.
+ *
  ******************************************************************************/
 
 /*******************************************************************************
@@ -69,6 +72,25 @@
 #define RULES_HUNK	   57	  /**< Data hunk of the Amiga's parts. */
 #define RULES_MAKES	   0x371a /**< In it: makes of the first part. */
 
+/*
+ * --drive-log. The other variables of a race have names in driving.h.
+ */
+#define RULES_HASH_START	 0x811c9dc5U /**< FNV-1a: its start value. */
+#define RULES_HASH_PRIME	 0x01000193U /**< FNV-1a: its factor. */
+#define RULES_RIVAL_VARS	 0x54d0		 /**< DS: opponent and bumps. */
+#define RULES_LEFT_AHEAD	 0x70c0		 /**< DS: s16, edge 4 ahead. */
+#define RULES_CRASHED		 0x72f2		 /**< DS: s16, 1 ran into it. */
+#define RULES_POLICE_AT		 0x755a		 /**< DS: s16, where they wait. */
+#define RULES_ROAD_VARS		 0x7d2e		 /**< DS: player on the road. */
+#define RULES_PLAYER_X		 0x7d36		 /**< DS: s16, across the road. */
+#define RULES_PLAYER_HEADING 0x7d3c		 /**< DS: s16, of the view. */
+#define RULES_RIVAL_SPOT	 0x7d7c		 /**< DS: s16, where it shows. */
+#define RULES_RIVAL_X		 0x7e90		 /**< DS: s16, across the road. */
+#define RULES_POLICE		 0x7f88		 /**< DS: s16, 1..3 in a chase. */
+#define RULES_WEAVE			 0x8648		 /**< DS: s16, may change side. */
+#define RULES_CARS_NEAR		 0x8bc2		 /**< DS: s16, 1 beside. */
+#define RULES_RIGHT_EDGE	 0x8bd0		 /**< DS: s16, at the player. */
+
 /** Bytes of a driving record. */
 #define RULES_RECORD \
 	(DRIVING_GEAR_RECORDS + DRIVING_GEAR_COUNT * DRIVING_GEAR_SIZE)
@@ -78,6 +100,12 @@
 ;	T Y P E S
 ;
 ;-----------------------------------------------------------------------------*/
+
+/** Bytes of the data segment. */
+typedef struct rules__area_tag {
+	uint16_t from; /**< First DS offset. */
+	uint16_t size; /**< Number of bytes. */
+} rules__Area;
 
 /** A state of the car besides its parts. */
 typedef struct rules__variant_tag {
@@ -124,6 +152,15 @@ static int rules__sizes(
 );
 
 static void rules__seed(void);
+
+static int rules__words(
+	int				 length,
+	const char *	 pName,
+	const uint16_t * pOffsets,
+	int				 count
+);
+
+static uint32_t rules__hash(void);
 
 static void rules__print(
 	int		 length,
@@ -652,6 +689,174 @@ static void rules__seed(void) {
 	globals_randomSeed1 = RULES_SEED;
 	globals_randomSeed2 = RULES_SEED;
 	globals_randomSeed3 = RULES_SEED;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Print both cars after a step of a race (--drive-log).
+ *
+ * \details	The number of steps. The player's place, eighths, X, heading,
+ * 			speed, revs, gear, range, wheel and flags, then the wear of the
+ * 			engine, transmission and tires. The opponent's place, eighths, X,
+ * 			speed, revs, gear and flags, where it shows, whether it is
+ * 			beside or hit, and the police. The random generator, and a
+ * 			checksum of all variables of a race.
+ *
+ ******************************************************************************/
+void rules_logStep(void) {
+	static const uint16_t player[] = {
+		DRIVING_PLACE,
+		DRIVING_PLAYER_SUB,
+		RULES_PLAYER_X,
+		RULES_PLAYER_HEADING,
+		DRIVING_PLAYER + DRIVING_SPEED,
+		DRIVING_PLAYER + DRIVING_REVS,
+		DRIVING_PLAYER + DRIVING_GEAR,
+		DRIVING_PLAYER + DRIVING_RANGE_INDEX,
+		DRIVING_PLAYER + DRIVING_WHEEL,
+		DRIVING_PLAYER + DRIVING_FLAGS,
+	};
+	static const uint16_t rival[] = {
+		DRIVING_UNKNOWN_7E8A,
+		DRIVING_UNKNOWN_7E8C,
+		RULES_RIVAL_X,
+		DRIVING_OPPONENT + DRIVING_SPEED,
+		DRIVING_OPPONENT + DRIVING_REVS,
+		DRIVING_OPPONENT + DRIVING_GEAR,
+		DRIVING_OPPONENT + DRIVING_FLAGS,
+		RULES_RIVAL_SPOT,
+		RULES_CARS_NEAR,
+		RULES_CRASHED,
+		RULES_POLICE,
+	};
+
+	uint16_t car = exe_readU16(STATE_CAR);
+	uint16_t engine = exe_readU16((uint16_t)(car + STATE_CAR_ENGINE));
+	uint16_t gearbox = exe_readU16((uint16_t)(car + STATE_CAR_GEARBOX));
+	uint16_t tires = exe_readU16((uint16_t)(car + STATE_CAR_TIRES));
+
+	const uint16_t wear[] = {
+		(uint16_t)(engine + STATE_PART_KIND),
+		(uint16_t)(gearbox + STATE_PART_KIND),
+		(uint16_t)(tires + STATE_PART_KIND),
+	};
+
+	int length = snprintf(
+		rules__line,
+		sizeof rules__line,
+		"step %d",
+		exe_readS16(DRIVING_PLAYER + DRIVING_TIME)
+	);
+
+	length = rules__words(
+		length,
+		" player",
+		player,
+		(int)(sizeof player / sizeof player[0])
+	);
+	length = rules__words(
+		length,
+		" wear",
+		wear,
+		(int)(sizeof wear / sizeof wear[0])
+	);
+	length = rules__words(
+		length,
+		" rival",
+		rival,
+		(int)(sizeof rival / sizeof rival[0])
+	);
+
+	(void)snprintf(
+		rules__line + length,
+		sizeof rules__line - (size_t)length,
+		" random %d %d %d all %08lx",
+		globals_randomSeed1,
+		globals_randomSeed2,
+		globals_randomSeed3,
+		(unsigned long)rules__hash()
+	);
+	plat_print(rules__line);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Add words of the data segment to rules__line.
+ *
+ * \param	length			Characters in the line so far.
+ * \param	pName			Text before them.
+ * \param	pOffsets		Their DS offsets.
+ * \param	count			Number of words.
+ *
+ * \return	Characters in the line now.
+ *
+ ******************************************************************************/
+static int rules__words(
+	int				 length,
+	const char *	 pName,
+	const uint16_t * pOffsets,
+	int				 count
+) {
+	const int size = (int)sizeof rules__line;
+
+	length += snprintf(
+		rules__line + length,
+		(size_t)(size - length),
+		"%s",
+		pName
+	);
+
+	for (int index = 0; index < count && length + 8 < size; index++) {
+		length += snprintf(
+			rules__line + length,
+			(size_t)(size - length),
+			" %d",
+			exe_readS16(pOffsets[index])
+		);
+	}
+
+	return length;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Checksum of the variables of a race.
+ *
+ * \return	The FNV-1a hash of their bytes.
+ *
+ * \details	Both driving records and what driving.c and roadstate.c keep in
+ * 			the data segment. Left out is what only the sounds use.
+ *
+ ******************************************************************************/
+static uint32_t rules__hash(void) {
+	static const rules__Area areas[] = {
+		{ DRIVING_PLAYER,		  DRIVING_TIME + 2 },
+		{ DRIVING_OPPONENT,		DRIVING_TIME + 2 },
+		{ DRIVING_UNKNOWN_53E6, 2				  }, /* Recorded. */
+		{ RULES_RIVAL_VARS,		12			   },
+		{ DRIVING_LENGTH,		  0x12			   }, /* Rival's speeds. */
+		{ RULES_LEFT_AHEAD,		2				  },
+		{ RULES_CRASHED,		 2				   },
+		{ RULES_POLICE_AT,	   2				 },
+		{ RULES_ROAD_VARS,	   0x14				},
+		{ RULES_RIVAL_SPOT,		10			   },
+		{ DRIVING_UNKNOWN_7E8A, 8				  }, /* Rival's place. */
+		{ RULES_POLICE,			2				  },
+		{ DRIVING_DISTANCE,		4				  },
+		{ RULES_WEAVE,		   2				 },
+		{ RULES_CARS_NEAR,	   2				 },
+		{ RULES_RIGHT_EDGE,		2				  },
+	};
+	uint32_t hash = RULES_HASH_START;
+
+	for (size_t area = 0; area < sizeof areas / sizeof areas[0]; area++) {
+		for (uint16_t at = 0; at < areas[area].size; at++) {
+			hash ^= *exe_data((uint16_t)(areas[area].from + at));
+			hash *= RULES_HASH_PRIME;
+		}
+	}
+
+	return hash;
 }
 
 /** ****************************************************************************

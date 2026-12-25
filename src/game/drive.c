@@ -195,7 +195,6 @@
  * The timer handler of a drive. Variables in the data segment image.
  */
 #define DRIVE_UNKNOWN_60A  0x60a  /**< s16: cleared with the handler. */
-#define DRIVE_STEP_WAIT	   0x609  /**< s8: BIOS ticks to the next step. */
 #define DRIVE_AUTO_SHIFTS  0x6ac  /**< s16: shifts of the automatic driver. */
 #define DRIVE_SIREN_STEP   0x6e4  /**< s16: step of the siren, 0..20. */
 #define DRIVE_OVER_REVS	   0x6e6  /**< s16: steps at the top revs. */
@@ -388,13 +387,15 @@ static void drive__handPoint(
 	int16_t * pTop
 );
 
-static int16_t drive__step(void);
-
 static int16_t drive__cruise(void);
 
 static int16_t drive__race(void);
 
 static void drive__begin(
+	uint16_t textAt
+);
+
+static void drive__status(
 	uint16_t textAt
 );
 
@@ -507,7 +508,7 @@ static uint16_t drive__amigaSteps;
  * 			top rows of the windshield frame are copied to the
  * 			display and the palette is shown. Then each pass makes a
  * 			frame of the road (roadstate_frame, which waits 9 ticks)
- * 			and runs a step (drive__step) until that returns not 0;
+ * 			and runs a step (drive_step) until that returns not 0;
  * 			after a step the gear is drawn while the record's +0x1a
  * 			is set, a needle is moved when its value is more than 1
  * 			from the one shown, and the steering wheel follows the
@@ -566,7 +567,7 @@ int16_t drive_run(void) {
 	for (;;) {
 		roadstate_frame();
 		dos_service();
-		result = drive__step();
+		result = drive_step();
 
 		if (result != 0) {
 			break;
@@ -1455,10 +1456,11 @@ static void drive__handPoint(
  * \retval	other			The drive is over.
  *
  * \details	Port of FUN_1000_8ea8, whose two halves are drive__cruise
- * 			(DS:0x8aca is 0) and drive__race.
+ * 			(DS:0x8aca is 0) and drive__race. Mixed mode calls it from
+ * 			drive_amigaRun.
  *
  ******************************************************************************/
-static int16_t drive__step(void) {
+int16_t drive_step(void) {
 	if (*exe_data(DRIVE_RACING) == 0) {
 		return drive__cruise();
 	}
@@ -1624,7 +1626,7 @@ static int16_t drive__race(void) {
 
 			if ((int32_t)globals_timeout <= (int32_t)globals_ticks) {
 				exe_writeU16(DRIVE_STATE, 2);
-				ui_status(-1, exe_text(DRIVE_TEXT_GO), 0);
+				drive__status(DRIVE_TEXT_GO);
 				exe_writeU16(DRIVE_GO, 1);
 			}
 
@@ -1647,7 +1649,7 @@ static int16_t drive__race(void) {
 			}
 
 			if (drive__playerWord(DRIVING_SPEED) > 0) {
-				ui_status(-1, exe_text(DRIVE_TEXT_BLANK), 0);
+				drive__status(DRIVE_TEXT_BLANK);
 				exe_writeU16(DRIVE_STATE, 3);
 			}
 
@@ -1683,7 +1685,7 @@ static int16_t drive__race(void) {
  * 			after a race (DS:0x51ec; music_pause), the
  * 			timer handler of a drive is installed (drive_timerOn),
  * 			waiting input is dropped, DS:0x79a6 becomes 1 and the text
- * 			is shown.
+ * 			is shown. In mixed mode drive_amigaRun looks after the music.
  *
  ******************************************************************************/
 static void drive__begin(
@@ -1691,14 +1693,34 @@ static void drive__begin(
 ) {
 	exe_writeU16(DRIVE_UNKNOWN_5D6, 0);
 
-	if (exe_readS16(DRIVE_HOME) == 0) {
+	if (!amiga_looks() && exe_readS16(DRIVE_HOME) == 0) {
 		music_pause(1);
 	}
 
 	drive_timerOn();
 	input_flush();
 	exe_writeU16(DRIVE_STATE, 1);
-	ui_status(-1, exe_text(textAt), 0);
+	drive__status(textAt);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Show a text on the status line.
+ *
+ * \param	textAt			DS offset of the text.
+ *
+ * \details	Both programs have the same four texts. Mixed mode shows them in
+ * 			the Amiga's font (drive_amigaStatus).
+ *
+ ******************************************************************************/
+static void drive__status(
+	uint16_t textAt
+) {
+	if (amiga_looks()) {
+		drive_amigaStatus(exe_text(textAt));
+	} else {
+		ui_status(-1, exe_text(textAt), 0);
+	}
 }
 
 /** ****************************************************************************
@@ -1768,7 +1790,8 @@ static bool drive__needleMoved(
  * 			player's record (+2, +4) and the wait for the first step
  * 			(DS:0x609) are cleared. The speaker gets the divisor 0x1e and,
  * 			if the sound is on, is switched on (DS:0x47cf). DrawCar
- * 			(1f38:8e48) calls it too, for a car that scrolls.
+ * 			(1f38:8e48) calls it too, for a car that scrolls. In mixed
+ * 			mode the speaker stays off: the Amiga's engine sounds.
  *
  ******************************************************************************/
 void drive_timerOn(void) {
@@ -1778,6 +1801,11 @@ void drive_timerOn(void) {
 	drive__setPlayerWord(DRIVING_WHEEL, 0);
 	drive__setPlayerWord(DRIVING_STEERING, 0);
 	*exe_data(DRIVE_STEP_WAIT) = 0;
+
+	if (amiga_looks()) {
+		return;
+	}
+
 	dos_setSpeakerDivisor(DRIVE_START_TONE);
 
 	if (globals_soundOn != 0) {
@@ -1800,8 +1828,14 @@ void drive_timerOff(void) {
 	exe_writeU16(DRIVE_SIREN, 0);
 	exe_writeU16(DRIVE_SQUEAL, 0);
 	exe_writeU16(DRIVE_SLOWED, 0);
-	dos_setSpeakerPort((uint8_t)(dos_speakerPort() & ~DRIVE_SPEAKER_BITS));
-	globals_speakerOn = 0;
+
+	if (!amiga_looks()) {
+		uint8_t port = dos_speakerPort();
+
+		dos_setSpeakerPort((uint8_t)(port & ~DRIVE_SPEAKER_BITS));
+		globals_speakerOn = 0;
+	}
+
 	drive__resetInput(1);
 }
 
@@ -1841,7 +1875,8 @@ static void drive__resetInput(
  * 			those (DS:0x609; 6.07 times a second), in a race (DS:0x8aca)
  * 			with DS:0x286 at 0, the car is driven (drive_moveCar)
  * 			unless that is still running (DS:0x6e8). The other ticks
- * 			make the sound (drive__sound).
+ * 			make the sound (drive__sound), but not in mixed mode, which
+ * 			has the Amiga's.
  *
  ******************************************************************************/
 static void drive__timerInterrupt(void) {
@@ -1851,7 +1886,9 @@ static void drive__timerInterrupt(void) {
 	globals_biosCountdown--;
 
 	if (countdown != 0) {
-		drive__sound(globals_biosCountdown);
+		if (!amiga_looks()) {
+			drive__sound(globals_biosCountdown);
+		}
 
 		return;
 	}

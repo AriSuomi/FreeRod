@@ -39,13 +39,14 @@
 #define INPUT_LAST_INDEX	 0x56  /**< Table index of higher scan codes. */
 #define INPUT_MIN_CODE		 (-30) /**< Lowest direction code. */
 
-#define INPUT_HELD_KEY		 0x01 /**< globals_buttonsHeld: click key. */
-#define INPUT_HELD_JOYSTICK	 0x02 /**< globals_buttonsHeld: joystick. */
-#define INPUT_HELD_MOUSE	 0x04 /**< globals_buttonsHeld: mouse button. */
-#define INPUT_SCAN_BACKSPACE 0x0e /**< Scan code of Backspace. */
-#define INPUT_SCAN_COMMA	 0x33 /**< Scan code of the comma key. */
-#define INPUT_SCAN_PERIOD	 0x34 /**< Scan code of the period key. */
-#define INPUT_SCAN_SPACE	 0x39 /**< Scan code of the space bar. */
+#define INPUT_HELD_KEY		 0x01  /**< globals_buttonsHeld: click key. */
+#define INPUT_HELD_JOYSTICK	 0x02  /**< globals_buttonsHeld: joystick. */
+#define INPUT_HELD_MOUSE	 0x04  /**< globals_buttonsHeld: mouse button. */
+#define INPUT_SCAN_BACKSPACE 0x0e  /**< Scan code of Backspace. */
+#define INPUT_SCAN_COMMA	 0x33  /**< Scan code of the comma key. */
+#define INPUT_SCAN_PERIOD	 0x34  /**< Scan code of the period key. */
+#define INPUT_SCAN_SPACE	 0x39  /**< Scan code of the space bar. */
+#define INPUT_STICK_CENTER	 0x100 /**< Count of a centered joystick. */
 
 /*******************************************************************************
 ;
@@ -58,6 +59,8 @@
 ;	S T A T I C   F U N C T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+static void input__findMouse(void);
 
 static int16_t input__sign(
 	int value
@@ -103,7 +106,8 @@ static int16_t input__mouseStep(
  * 			critical-error handler (_harderr) and the speaker setup. In
  * 			Amiga mode input_amigaInit replaces it. Mixed mode has both
  * 			timers: the vertical blank for the screens and the PC's timer
- * 			for the clock and the rules.
+ * 			for the clock and the rules. Its joystick and mouse are for
+ * 			drives only (input_beginDriving).
  *
  ******************************************************************************/
 void input_init(void) {
@@ -153,18 +157,7 @@ void input_init(void) {
 		globals_joystickDown = (int16_t)(globals_joystickCenterY >> 1);
 	}
 
-	bool useMouse = globals_demoMode == 0 && globals_mouseAllowed != 0;
-
-	if (useMouse && input_mouseReset() == -1) {
-		globals_mousePresent = 1;
-		globals_mouseMickeysY = 0;
-		globals_mouseMickeysX = 0;
-		globals_mouseShiftX = 1;
-		globals_mouseShiftY = 1;
-	} else {
-		globals_mousePresent = 0;
-	}
-
+	input__findMouse();
 	dos_setTimerDivisor(INPUT_TIMER_DIVISOR);
 	music_init();
 	dos_setTimerHandler(input_timerInterrupt);
@@ -564,6 +557,27 @@ void input_waitTicks(
 
 /** ****************************************************************************
  *
+ * \brief	Use the mouse, unless a demo runs or the player turned it off.
+ *
+ * \details	Part of InitTimerAndInput (1000:1111).
+ *
+ ******************************************************************************/
+static void input__findMouse(void) {
+	bool useMouse = globals_demoMode == 0 && globals_mouseAllowed != 0;
+
+	if (useMouse && input_mouseReset() == -1) {
+		globals_mousePresent = 1;
+		globals_mouseMickeysY = 0;
+		globals_mouseMickeysX = 0;
+		globals_mouseShiftX = 1;
+		globals_mouseShiftY = 1;
+	} else {
+		globals_mousePresent = 0;
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Sign of a number.
  *
  * \param	value			The number.
@@ -774,4 +788,64 @@ void input_endTextInput(void) {
 	globals_keyCodes[INPUT_SCAN_COMMA] = 0;
 	globals_keyCodes[INPUT_SCAN_PERIOD] = 0;
 	globals_keyCodes[INPUT_SCAN_SPACE] = GLOBALS_CLICK_KEY;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Mixed mode: read the joystick and the mouse as the PC does.
+ *
+ * \details	Not in either original: input_amigaBeginDriving calls it, since
+ * 			outside a drive the Amiga's input handler reads both. As in
+ * 			game_drive (1000:8d26) the click sources are cleared. The PC
+ * 			takes the middle of the stick from three reads at its start.
+ * 			Here a joystick may be plugged in later and is likely to be
+ * 			held at the start of a drive, so the count of a centered one
+ * 			is taken, which gives the same limits.
+ *
+ ******************************************************************************/
+void input_beginDriving(void) {
+	int16_t countX;
+	int16_t countY;
+	uint8_t buttons;
+
+	/* This read also drops a press that is over. */
+	bool joystick = dos_joystickRead(&countX, &countY, &buttons);
+
+	globals_joystickPresent = joystick ? 1 : 0;
+	globals_joystickX = 0;
+	globals_joystickY = 0;
+	globals_joystickCenterX = INPUT_STICK_CENTER;
+	globals_joystickCenterY = INPUT_STICK_CENTER;
+	globals_joystickLeft = -(INPUT_STICK_CENTER >> 1);
+	globals_joystickRight = INPUT_STICK_CENTER >> 1;
+	globals_joystickUp = -(INPUT_STICK_CENTER >> 1);
+	globals_joystickDown = INPUT_STICK_CENTER >> 1;
+	input__findMouse();
+
+	globals_buttonsHeld = 0;
+	globals_joystickButtons = 0;
+	globals_mouseLeft = 0;
+	globals_clickKeyFlag2 = 0;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Mixed mode: leave the joystick and the mouse to the Amiga's
+ * 			input handler again.
+ *
+ * \details	Not in either original. Keys still held are forgotten, because
+ * 			the PC's keyboard handler does not see their release.
+ *
+ ******************************************************************************/
+void input_endDriving(void) {
+	globals_joystickPresent = 0;
+	globals_mousePresent = 0;
+	memset(globals_directionHeld, 0, sizeof globals_directionHeld);
+	globals_lastDirectionY = 0;
+	globals_lastDirectionX = 0;
+	globals_keyDirectionY = 0;
+	globals_keyDirectionX = 0;
+	globals_buttonsHeld = 0;
+	globals_leftClick = 0;
+	globals_lastKey = 0;
 }

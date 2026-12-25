@@ -1328,13 +1328,16 @@ void plat_log(
  * \param	pText			The line, without a line end.
  *
  * \details	The PC platform writes to the standard output, so that
- * 			scripts can read it. Works before plat_init.
+ * 			scripts can read it. Works before plat_init. The line is
+ * 			written at once: with both outputs in one file, plat_log's
+ * 			lines must not fall inside it.
  *
  ******************************************************************************/
 void plat_print(
 	const char * pText
 ) {
 	puts(pText);
+	(void)fflush(stdout);
 }
 
 /** ****************************************************************************

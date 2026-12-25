@@ -30,6 +30,7 @@
 #define DRIVE_RACING	0x8aca /**< u8: 1 race, 0 cruise to a place. */
 #define DRIVE_AUTOMATIC 0x58e6 /**< s16: 1 with the first transmission. */
 #define DRIVE_GO		0x7d66 /**< s16: 1 once "Go !" shows. */
+#define DRIVE_STEP_WAIT 0x609  /**< s8: BIOS ticks to the next step. */
 
 /*
  * Set by cars_draw (DrawCar 1f38:8e48) while a car scrolls.
@@ -57,6 +58,8 @@
 
 int16_t drive_run(void);
 
+int16_t drive_step(void);
+
 void drive_moveCar(void);
 
 void drive_timerOn(void);
@@ -74,6 +77,10 @@ void drive_stopCar(
 /* Amiga mode (drive_amiga.c) */
 
 int16_t drive_amigaRun(void);
+
+void drive_amigaStatus(
+	const char * pText
+);
 
 void drive_amigaShowGear(
 	int16_t index
