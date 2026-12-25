@@ -29,6 +29,7 @@
 #include "game/driving.h"
 #include "game/exe.h"
 #include "game/game.h"
+#include "game/globals.h"
 #include "game/hotdata.h"
 #include "game/state.h"
 #include "platform/platform.h"
@@ -48,6 +49,8 @@
 #define RULES_ENGINE   0 /**< Kind of part: engine. */
 #define RULES_GEARBOX  1 /**< Kind of part: transmission. */
 #define RULES_INTAKE   3 /**< Kind of part: manifold. */
+
+#define RULES_SEED	   1 /**< Seed for a new game: 0 would never pick a car. */
 
 /** Bytes of a driving record. */
 #define RULES_RECORD \
@@ -123,13 +126,16 @@ static const rules__Variant rules__variants[RULES_VARIANTS] = {
  *
  * \brief	Print the rules of the mode, a line for each item.
  *
- * \details	exe_load and the models must be loaded. The state of the game is
- * 			cleared and used for the cars. The top speed is in mph; a
- * 			driving record is printed as its 16-bit words in hex.
+ * \details	exe_load and the models must be loaded. Starts a new game and uses
+ * 			its state for the cars. The top speed is in mph; a driving record
+ * 			is printed as its 16-bit words in hex.
  *
  ******************************************************************************/
 void rules_test(void) {
-	game_initRecords(1);
+	globals_randomSeed1 = RULES_SEED;
+	globals_randomSeed2 = RULES_SEED;
+	globals_randomSeed3 = RULES_SEED;
+	game_initNewGame();
 	rules__parts();
 	rules__opponents();
 	rules__models();

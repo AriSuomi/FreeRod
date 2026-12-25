@@ -839,7 +839,8 @@ void game_initRecords(
  * 			0x629 in its +6 field.
  * 			MakeAds (Amiga 44:013a) has no demo substitution. It fills
  * 			record 21, the car without a driver: model 25 in paint 13,
- * 			not met and unchanged.
+ * 			not met and unchanged. The Amiga has the driver's level, skill
+ * 			and curve speed in another table, so they stay.
  *
  ******************************************************************************/
 static void game__makeAds(void) {
@@ -890,7 +891,7 @@ static void game__makeAds(void) {
 		if (amiga_rules()) {
 			uint16_t carAt = (uint16_t)(last + STATE_AD_CAR);
 
-			memset(pLast, 0, STATE_AD_SIZE);
+			memset(pLast + STATE_AD_CAR, 0, STATE_AD_SIZE - STATE_AD_CAR);
 			exe_writeU16(carAt, GAME_AMIGA_LAST_MODEL);
 		}
 
