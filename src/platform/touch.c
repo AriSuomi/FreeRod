@@ -20,6 +20,10 @@
  * 			TOUCH_SHIFT_MS; the car is moved about 6 times a second, and
  * 			that is long enough for it to see both.
  *
+ * 			A slow car without gas falls out of its gear at once. One thumb
+ * 			works GEAR+ and the gas, so GEAR+ keeps the gas on while it is
+ * 			held and for TOUCH_GAS_MS after that, unless a pedal is used.
+ *
  ******************************************************************************/
 
 /*******************************************************************************
@@ -40,13 +44,14 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define TOUCH_FINGERS		10	/**< Fingers followed at the same time. */
-#define TOUCH_SHIFT_MS		250 /**< How long a gear button works. */
-#define TOUCH_REPEAT_MS		100 /**< Repeat time of the held keys. */
-#define TOUCH_CIRCLE_POINTS 40	/**< Corners of a drawn circle. */
-#define TOUCH_FONT			8	/**< Size of SDL's debug font. */
-#define TOUCH_LEFT_CORNER	0	/**< Anchor: bottom left. */
-#define TOUCH_RIGHT_CORNER	1	/**< Anchor: bottom right. */
+#define TOUCH_FINGERS		10	 /**< Fingers followed at the same time. */
+#define TOUCH_SHIFT_MS		250	 /**< How long a gear button works. */
+#define TOUCH_GAS_MS		1000 /**< Gas after GEAR+, to reach the pedal. */
+#define TOUCH_REPEAT_MS		100	 /**< Repeat time of the held keys. */
+#define TOUCH_CIRCLE_POINTS 40	 /**< Corners of a drawn circle. */
+#define TOUCH_FONT			8	 /**< Size of SDL's debug font. */
+#define TOUCH_LEFT_CORNER	0	 /**< Anchor: bottom left. */
+#define TOUCH_RIGHT_CORNER	1	 /**< Anchor: bottom right. */
 
 /*******************************************************************************
 ;
@@ -135,6 +140,8 @@ static SDL_FPoint touch__outputPlace(
 	const SDL_TouchFingerEvent * pEvent
 );
 
+static float touch__room(void);
+
 static float touch__radius(void);
 
 static SDL_FRect touch__area(void);
@@ -217,6 +224,7 @@ static uint64_t touch__repeatAt;			 /**< When held keys repeat. */
 
 static touch__Button touch__gear = TOUCH_NONE; /**< Gear button at work. */
 static uint64_t		 touch__gearUntil;		   /**< When it is done. */
+static uint64_t		 touch__gasUntil;		   /**< Gas kept on after GEAR+. */
 
 static bool		touch__typing;	/**< The game reads a text. */
 static bool		touch__numeric; /**< Only digits. */
@@ -288,6 +296,7 @@ void plat_setDriving(
 		const bool none[TOUCH_KEYS] = { false };
 
 		touch__gear = TOUCH_NONE;
+		touch__gasUntil = 0;
 		touch__setKeys(none);
 	}
 }
@@ -423,6 +432,14 @@ void plat_touchUpdate(void) {
 		touch__gear = TOUCH_NONE;
 	}
 
+	if (touch__buttonHeld(TOUCH_GAS) || touch__buttonHeld(TOUCH_BRAKE) ||
+		touch__gear == TOUCH_GEAR_DOWN) {
+		touch__gasUntil = 0;
+	} else if (touch__buttonHeld(TOUCH_GEAR_UP) ||
+			   touch__gear == TOUCH_GEAR_UP) {
+		touch__gasUntil = now + TOUCH_GAS_MS;
+	}
+
 	bool wanted[TOUCH_KEYS];
 
 	wanted[TOUCH_KEY_LEFT] = touch__buttonHeld(TOUCH_STEER_LEFT);
@@ -435,7 +452,8 @@ void plat_touchUpdate(void) {
 	} else {
 		wanted[TOUCH_KEY_DOWN] = touch__buttonHeld(TOUCH_BRAKE);
 		wanted[TOUCH_KEY_UP] =
-			touch__buttonHeld(TOUCH_GAS) && !wanted[TOUCH_KEY_DOWN];
+			(touch__buttonHeld(TOUCH_GAS) || now < touch__gasUntil) &&
+			!wanted[TOUCH_KEY_DOWN];
 	}
 
 	touch__setKeys(wanted);
@@ -614,6 +632,7 @@ static void touch__releaseAll(void) {
 
 	memset(touch__fingers, 0, sizeof touch__fingers);
 	touch__gear = TOUCH_NONE;
+	touch__gasUntil = 0;
 	touch__endPointer();
 	touch__setKeys(none);
 }
@@ -689,6 +708,22 @@ static SDL_FRect touch__area(void) {
 
 /** ****************************************************************************
  *
+ * \brief	The room beside the picture.
+ *
+ * \return	Width of the narrower side in output pixels.
+ *
+ ******************************************************************************/
+static float touch__room(void) {
+	SDL_FRect area = touch__area();
+	SDL_Rect  picture = plat_inputPicture();
+	float	  left = (float)picture.x - area.x;
+	float	  right = area.x + area.w - (float)(picture.x + picture.w);
+
+	return SDL_min(left, right);
+}
+
+/** ****************************************************************************
+ *
  * \brief	The size of the buttons.
  *
  * \return	Radius in output pixels: two buttons fill the room beside the
@@ -697,12 +732,8 @@ static SDL_FRect touch__area(void) {
  ******************************************************************************/
 static float touch__radius(void) {
 	SDL_FRect area = touch__area();
-	SDL_Rect  picture = plat_inputPicture();
-	float	  left = (float)picture.x - area.x;
-	float	  right = area.x + area.w - (float)(picture.x + picture.w);
-	float	  room = SDL_min(left, right);
 
-	return SDL_clamp(room / 4.4f, area.h * 0.09f, area.h * 0.14f);
+	return SDL_clamp(touch__room() / 4.4f, area.h * 0.09f, area.h * 0.14f);
 }
 
 /** ****************************************************************************
@@ -713,6 +744,9 @@ static float touch__radius(void) {
  *
  * \return	Its center in output pixels.
  *
+ * \details	Without room for two columns the gear buttons are above each
+ * 			other, so that they do not hide the gear shift on the panel.
+ *
  ******************************************************************************/
 static SDL_FPoint touch__center(
 	touch__Button button
@@ -721,8 +755,16 @@ static SDL_FPoint touch__center(
 	SDL_FRect			area = touch__area();
 	float				radius = touch__radius();
 	float				step = radius * 2.2f;
-	float				side = radius * 1.1f + (float)pLook->column * step;
-	float				bottom = area.y + area.h - radius * 1.4f - (float)pLook->row * step;
+	int					column = pLook->column;
+	int					row = pLook->row;
+
+	if (button == TOUCH_GEAR_DOWN && touch__room() < step * 1.9f) {
+		column = 0;
+		row = 2;
+	}
+
+	float side = radius * 1.1f + (float)column * step;
+	float bottom = area.y + area.h - radius * 1.4f - (float)row * step;
 
 	if (pLook->corner == TOUCH_LEFT_CORNER) {
 		return (SDL_FPoint) { area.x + side, bottom };
