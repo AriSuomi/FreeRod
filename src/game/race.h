@@ -166,6 +166,10 @@ int32_t race_tenths(void);
 
 void race_takeCar(void);
 
+int16_t race_salePrice(
+	int16_t price
+);
+
 int16_t race_newTires(void);
 
 void race_dropEngine(void);

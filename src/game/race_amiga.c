@@ -514,7 +514,7 @@ static int16_t race__amigaTow(
 	}
 
 	race__amigaAddMoney(
-		race_amigaSalePrice(exe_readS16(exe_readU16(STATE_CAR)))
+		race_salePrice(exe_readS16(exe_readU16(STATE_CAR)))
 	);
 	exe_writeU16(STATE_CAR, 0);
 
@@ -741,7 +741,7 @@ void race_amigaShowTimes(void) {
  * \return	price * 4 / 10.
  *
  * \details	Part of PC_1000_c613 (Amiga 53:0a64), the partner of the
- * 			8087 code in race__tow (0.4 times the price). The product is
+ * 			8087 code in race_salePrice (0.4 times the price). The product is
  * 			a word (asl.w): a price above 8191 wraps, as in the original.
  *
  ******************************************************************************/

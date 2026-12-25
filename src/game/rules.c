@@ -504,7 +504,8 @@ static void rules__partSales(void) {
  *
  * \details	For each of some buyers the most they pay, their two offers and
  * 			the highest price that the last offer still buys the car for.
- * 			The first line is the highest price they talk about at all.
+ * 			The first line is the highest price they talk about at all,
+ * 			and what the car fetches when it is sold to the tow truck.
  *
  ******************************************************************************/
 static void rules__carSales(
@@ -519,9 +520,10 @@ static void rules__carSales(
 	int length = snprintf(
 		rules__line,
 		sizeof rules__line,
-		"car for %u highest price %u",
+		"car for %u highest price %u towed for %d",
 		(unsigned)price,
-		(unsigned)asked
+		(unsigned)asked,
+		race_salePrice((int16_t)price)
 	);
 
 	rules__print(length, 0);

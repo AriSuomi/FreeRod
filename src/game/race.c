@@ -749,8 +749,7 @@ static int16_t race__crashed(
  *
  * \details	Part of FUN_1000_c613. A player who cannot pay sees the pay
  * 			button in color 14 and its keys changed in the screen's key
- * 			map. The car sells for 0.4 times its price (8087 code,
- * 			rounded toward 0; Amiga mode: race_amigaSalePrice).
+ * 			map. The car sells for race_salePrice.
  *
  ******************************************************************************/
 static int16_t race__tow(
@@ -817,19 +816,37 @@ static int16_t race__tow(
 		return event;
 	}
 
-	uint16_t carAt = exe_readU16(STATE_CAR);
-	fpu_Real price = fpu_fromInt(exe_readS16(carAt));
-	fpu_Real sale = fpu_mul(price, fpu_fromDouble(exe_data(RACE_SALE_FACTOR)));
-
-	if (amiga_rules()) {
-		ui_addMoney(race_amigaSalePrice(exe_readS16(carAt)));
-	} else {
-		ui_addMoney((int16_t)fpu_toLong(sale));
-	}
+	ui_addMoney(race_salePrice(exe_readS16(exe_readU16(STATE_CAR))));
 	exe_writeU16(STATE_CAR, 0);
 	ui_close(1);
 
 	return RACE_TOWED;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	What a car fetches when it is sold to the tow truck.
+ *
+ * \param	price			The car's price.
+ *
+ * \return	0.4 times the price.
+ *
+ * \details	Part of FUN_1000_c613 (1000:c613), also for the tow screens of
+ * 			mixed mode: 8087 code, rounded toward 0. Amiga mode:
+ * 			race_amigaSalePrice, the same up to $8191. No car of the
+ * 			game costs that much, even with the dearest parts.
+ *
+ ******************************************************************************/
+int16_t race_salePrice(
+	int16_t price
+) {
+	if (amiga_rules()) {
+		return race_amigaSalePrice(price);
+	}
+
+	fpu_Real factor = fpu_fromDouble(exe_data(RACE_SALE_FACTOR));
+
+	return (int16_t)fpu_toLong(fpu_mul(fpu_fromInt(price), factor));
 }
 
 /** ****************************************************************************
