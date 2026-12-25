@@ -286,10 +286,6 @@ static fpu_Real garage__constant(
 	uint16_t offset
 );
 
-static uint16_t garage__partPrice(
-	uint16_t part
-);
-
 static bool garage__askPrice(
 	uint16_t * pAsked
 );
@@ -972,7 +968,7 @@ static fpu_Real garage__constant(
  * 			Amiga mode: garage_amigaPartPrice.
  *
  ******************************************************************************/
-static uint16_t garage__partPrice(
+uint16_t garage_partPrice(
 	uint16_t part
 ) {
 	if (amiga_rules()) {
@@ -1030,13 +1026,138 @@ static uint16_t garage__partPrice(
 
 /** ****************************************************************************
  *
+ * \brief	The most a buyer pays for a car.
+ *
+ * \param	price			Price paid for the car.
+ *
+ * \return	75..94 % of it, drawn at random.
+ *
+ * \details	Part of FUN_1000_49ed (1000:49ed..4a9e), with its 8087 code.
+ * 			Amiga mode: the integers of OwnedCars (Amiga 48:0480).
+ *
+ ******************************************************************************/
+uint16_t garage_saleLimit(
+	uint16_t price
+) {
+	int16_t extra = random_next(20);
+
+	if (amiga_rules()) {
+		return (uint16_t)((int16_t)price * (75 + extra) / 100);
+	}
+
+	fpu_Real percent =
+		fpu_add(fpu_fromInt(extra), garage__constant(GARAGE_FPU_LIMIT));
+
+	return (uint16_t)fpu_toLong(fpu_div(
+		fpu_mul(percent, fpu_fromInt((int16_t)price)),
+		garage__constant(GARAGE_FPU_HUNDRED)
+	));
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Whether the asking price of a car ends the deal at once.
+ *
+ * \param	price			Price paid for the car.
+ * \param	asked			Asking price.
+ *
+ * \retval	true	More than price * 1.15.
+ * \retval	false	Low enough to talk about.
+ *
+ * \details	Part of FUN_1000_49ed, with its 8087 code. Amiga mode: the
+ * 			integers of OwnedCars (Amiga 48:0480).
+ *
+ ******************************************************************************/
+bool garage_saleTooHigh(
+	uint16_t price,
+	uint16_t asked
+) {
+	if (amiga_rules()) {
+		return asked > (int16_t)price * 115 / 100;
+	}
+
+	uint16_t most = (uint16_t)fpu_toLong(fpu_mul(
+		fpu_fromInt((int16_t)price),
+		garage__constant(GARAGE_FPU_TOO_HIGH)
+	));
+
+	return most < asked;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	What the buyer of a car offers when the asking price is too high.
+ *
+ * \param	limit			The most the buyer pays (garage_saleLimit).
+ * \param	round			0 for the first offer, 1 for the second.
+ *
+ * \return	85..89 % of the limit, then 91..95 %, drawn at random.
+ *
+ * \details	Part of FUN_1000_49ed, with its 8087 code. Amiga mode: the
+ * 			integers of OwnedCars (Amiga 48:0480).
+ *
+ ******************************************************************************/
+uint16_t garage_saleOffer(
+	uint16_t limit,
+	int		 round
+) {
+	int16_t extra = random_next(5);
+
+	if (amiga_rules()) {
+		return (uint16_t)(limit * ((round ? 91 : 85) + extra) / 100);
+	}
+
+	fpu_Real percent = fpu_add(
+		fpu_fromInt(extra),
+		garage__constant(
+			round ? GARAGE_FPU_SECOND_OFFER : GARAGE_FPU_FIRST_OFFER
+		)
+	);
+
+	return (uint16_t)fpu_toLong(fpu_div(
+		fpu_mul(percent, fpu_fromInt(limit)),
+		garage__constant(GARAGE_FPU_HUNDRED)
+	));
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Whether the buyer of a car walks away at the end.
+ *
+ * \param	asked			Asking price.
+ * \param	offer			Last offer.
+ *
+ * \retval	true	90 % of the asking price is above the offer.
+ * \retval	false	The buyer pays the asking price.
+ *
+ * \details	Part of FUN_1000_49ed, with its 8087 code. Amiga mode: the
+ * 			integers of OwnedCars (Amiga 48:0480), which drop the cents
+ * 			before the comparison.
+ *
+ ******************************************************************************/
+bool garage_saleRefused(
+	uint16_t asked,
+	uint16_t offer
+) {
+	if (amiga_rules()) {
+		return offer < (uint16_t)(asked * 9) / 10;
+	}
+
+	fpu_Real share =
+		fpu_mul(fpu_fromInt(asked), garage__constant(GARAGE_FPU_SHARE));
+
+	return fpu_compare(share, fpu_fromInt(offer)) > 0;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Browse the spare parts shelf and sell parts.
  *
  * \details	Port of FUN_1000_3c8d. The list (screen 4) shows the spare
  * 			parts with how worn they are; its button reads "Sell it"
  * 			while it runs (texts DS:0x4f5c and DS:0x4f64 copied to
  * 			DS:0x2a3e, key byte at the pointer DS:0x57a7). A chosen part
- * 			gets a price (garage__partPrice) in a speech bubble over
+ * 			gets a price (garage_partPrice) in a speech bubble over
  * 			screen 16 and is sold unless the player declines. The message
  * 			for an empty shelf depends on whether the list was shown
  * 			before.
@@ -1107,7 +1228,7 @@ void garage_sellParts(void) {
 		selection = choice == GARAGE_PARTS_SELL ? ui_listSelection() : choice;
 		part = parts[selection];
 
-		uint16_t price = garage__partPrice(part);
+		uint16_t price = garage_partPrice(part);
 		int16_t	 index = exe_readS16((uint16_t)(part + STATE_PART_VALUE));
 		uint16_t entry = (uint16_t)(STATE_PARTS + index * 8);
 		uint16_t text = exe_readU16((uint16_t)(entry + STATE_PARTS_TEXT));
@@ -1212,12 +1333,7 @@ static int16_t garage__haggle(
 		return 0;
 	}
 
-	uint16_t most = (uint16_t)fpu_toLong(fpu_mul(
-		fpu_fromInt((int16_t)price),
-		garage__constant(GARAGE_FPU_TOO_HIGH)
-	));
-
-	if (most < *pAsked) {
+	if (garage_saleTooHigh(price, *pAsked)) {
 		return GARAGE_TEXT_TOO_HIGH;
 	}
 
@@ -1233,20 +1349,9 @@ static int16_t garage__haggle(
 		}
 	}
 
-	const uint16_t rounds[2] = { GARAGE_FPU_FIRST_OFFER,
-								 GARAGE_FPU_SECOND_OFFER };
-
 	for (int round = 0; round < 2; round++) {
 		if (*pAsked > offer) {
-			fpu_Real percent = fpu_add(
-				fpu_fromInt(random_next(5)),
-				garage__constant(rounds[round])
-			);
-
-			offer = (uint16_t)fpu_toLong(fpu_div(
-				fpu_mul(percent, fpu_fromInt(limit)),
-				garage__constant(GARAGE_FPU_HUNDRED)
-			));
+			offer = garage_saleOffer(limit, round);
 
 			if (*pAsked > offer &&
 				garage__counterOffer(&offer) == GARAGE_COUNTER_ACCEPT) {
@@ -1259,12 +1364,7 @@ static int16_t garage__haggle(
 		}
 	}
 
-	fpu_Real share = fpu_mul(
-		fpu_fromInt(*pAsked),
-		garage__constant(GARAGE_FPU_SHARE)
-	);
-
-	if (fpu_compare(share, fpu_fromInt(offer)) > 0) {
+	if (garage_saleRefused(*pAsked, offer)) {
 		return GARAGE_TEXT_NO_DEAL;
 	}
 
@@ -1295,14 +1395,7 @@ static void garage__sellCar(
 	uint16_t modelAt = (uint16_t)(STATE_MODELS + model * STATE_MODEL_SIZE);
 	uint16_t text = exe_readU16((uint16_t)(modelAt + STATE_MODEL_TEXT));
 	uint16_t nameAt = (uint16_t)(GARAGE_MESSAGES + text);
-	fpu_Real percent = fpu_add(
-		fpu_fromInt(random_next(20)),
-		garage__constant(GARAGE_FPU_LIMIT)
-	);
-	uint16_t limit = (uint16_t)fpu_toLong(fpu_div(
-		fpu_mul(percent, fpu_fromInt((int16_t)price)),
-		garage__constant(GARAGE_FPU_HUNDRED)
-	));
+	uint16_t limit = garage_saleLimit(price);
 
 	strcpy((char *)exe_data(GARAGE_SELLING_NAME), exe_text(nameAt));
 	*exe_data(GARAGE_INPUT_BUFFER) = '\0';

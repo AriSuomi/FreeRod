@@ -38,6 +38,14 @@
 #define STREET_MET		  1		 /**< STREET_AD_STATE: met. */
 
 /*
+ * Ticks until the next car: after arriving, after a car, and after the
+ * list of opponents was closed without a choice.
+ */
+#define STREET_FIRST_WAIT 0x8c
+#define STREET_NEXT_WAIT  0x118
+#define STREET_SHORT_WAIT 5
+
+/*
  * Events of the street screen (PC 0x25, Amiga 21).
  */
 #define STREET_EVENT_HOME  1 /**< The road at the bottom: drive home. */

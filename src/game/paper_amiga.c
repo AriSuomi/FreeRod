@@ -144,7 +144,7 @@ static int paper__open(
 							  address,
 							  lines,
 							  part,
-							  (int16_t)amiga_readU16(PAPER_DATA, at),
+							  exe_readS16((uint16_t)(STATE_PARTS + part * 8)),
 							  false };
 		}
 	}

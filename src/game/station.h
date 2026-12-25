@@ -21,7 +21,9 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define STATION_PLACE 3 /**< globals_place at the gas station. */
+#define STATION_PLACE	   3	/**< globals_place at the gas station. */
+#define STATION_TICKS	   0x14 /**< Ticks between idle checks. */
+#define STATION_FILL_TICKS 0x4c /**< Ticks per fill of 30 units. */
 
 /*******************************************************************************
 ;

@@ -140,7 +140,7 @@ static void garage__paintSample(
  * \return	The price, a multiple of 5.
  *
  * \details	Part of SellSpareParts (Amiga 48:021c..02d0), the partner of
- * 			garage__partPrice. The base is the part record's own price
+ * 			garage_partPrice. The base is the part record's own price
  * 			(the PC takes 100 for the stock engine; the Amiga's parts
  * 			table has 100 there). With c = (10000 - wear) / 100, engines
  * 			and transmissions fetch base * 9c / 1000 (the PC adds part
@@ -374,7 +374,7 @@ void garage_amigaSticker(
 		GARAGE_AMIGA_STICKER_TOP
 	);
 	do {
-		event = screen_amigaPoll(GARAGE_AMIGA_STICKER_SCREEN, 3000);
+		event = screen_amigaPoll(GARAGE_AMIGA_STICKER_SCREEN, 3000, 0);
 	} while (!event);
 	plat_copyRect(
 		2,
@@ -1523,7 +1523,7 @@ static void garage__tune(
 		plat_drawImage(needle, *pTuned * 2 + 124, 22);
 		input_amigaWaitFrame();
 		screen_amigaWaitRetraces((int16_t)(4 - *pTuned));
-		event = screen_amigaPoll(31, 1);
+		event = screen_amigaPoll(31, 1, 0);
 		if (event == -10) {
 			if (++*pTuned > 4) {
 				*pTuned = 4;
@@ -1669,6 +1669,10 @@ void garage_amigaHood(
 			uint8_t * pLevel = garage__hoodLevel(car, bolt);
 
 			calendar_spend(CALENDAR_BOLT);
+			if (bolt >= 3 && !amiga_rules()) {
+				/* The picture has one bolt for the PC's two of a carb. */
+				calendar_spend(CALENDAR_BOLT);
+			}
 			if (loosen[bolt]) {
 				if (--*pLevel < 2) {
 					*pLevel = 0;
@@ -1920,7 +1924,7 @@ void garage_amigaInfo(
 		STATE_CAR_TIRES,
 	};
 	int			 top = 41;
-	int			 speed = cars_isComplete(car, 1) ? cars_amigaMaxSpeed(-1) : 0;
+	int			 speed = cars_isComplete(car, 1) ? cars_maxSpeed(-1) : 0;
 	int			 gas = exe_readS16((uint16_t)(car + STATE_CAR_FUEL)) / 10;
 	const char * pFuel = amigads_text(amiga_readU32(57, 0x440c));
 	const char * pSpeed = amigads_text(amiga_readU32(57, 0x4424));
@@ -1958,7 +1962,8 @@ void garage_amigaInfo(
  *
  * \return	Agreed price or zero.
  *
- * \details	OwnedCars and AskCounterOffer (Amiga 48:0480, 036a).
+ * \details	OwnedCars and AskCounterOffer (Amiga 48:0480, 036a). The sums
+ *			are the PC's in mixed mode (garage_saleLimit and the others).
  *
  ******************************************************************************/
 static int garage__amigaHaggle(
@@ -1967,14 +1972,14 @@ static int garage__amigaHaggle(
 ) {
 	char	 digits[6] = { 0 };
 	uint16_t price = exe_readU16((uint16_t)(car + STATE_CAR_PRICE));
-	int		 limit = (int16_t)price * (75 + random_next(20)) / 100;
-	int		 offer = limit;
+	uint16_t limit = garage_saleLimit(price);
+	uint16_t offer = limit;
 	int		 asked = screen_amigaPrice(pName, digits);
 
 	if (asked < 0) {
 		return 0;
 	}
-	if (asked > (int16_t)price * 115 / 100) {
+	if (garage_saleTooHigh(price, (uint16_t)asked)) {
 		screen_amigaMessage(10, 0);
 		return 0;
 	}
@@ -1990,10 +1995,10 @@ static int garage__amigaHaggle(
 		}
 	}
 	for (int round = 0; round < 2 && asked > offer; round++) {
-		offer = limit * ((round ? 91 : 85) + random_next(5)) / 100;
+		offer = garage_saleOffer(limit, round);
 		if (offer < asked) {
 			if (offer % 5) {
-				offer -= offer % 5;
+				offer = (uint16_t)(offer - offer % 5);
 				if (!offer) {
 					offer = 5;
 				}
@@ -2009,7 +2014,7 @@ static int garage__amigaHaggle(
 			}
 		}
 	}
-	if (offer < (uint16_t)(asked * 9) / 10) {
+	if (garage_saleRefused((uint16_t)asked, offer)) {
 		screen_amigaMessage(13, 0);
 		return 0;
 	}
@@ -2124,7 +2129,7 @@ void garage_amigaList(
 				continue;
 			}
 		} else {
-			price = garage_amigaPartPrice(item);
+			price = garage_partPrice(item);
 			if (!screen_amigaOffer(title, price ? 6 : 7, price)) {
 				continue;
 			}

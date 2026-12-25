@@ -196,6 +196,8 @@
 
 static void street__amigaDraw(void);
 
+static void street__amigaEmpty(void);
+
 static void street__amigaFigure(void);
 
 static void street__amigaFigureFrame(
@@ -325,9 +327,7 @@ static int street__amigaChallenge(void) {
 
 		raced = true;
 		street__amigaDraw();
-		exe_writeU16(STREET_HERE, 0);
-		exe_writeU16(STREET_CALLED, 0);
-		exe_writeU16(STREET_WAITRESS, 0);
+		street__amigaEmpty();
 
 		if (exe_readS16(STREET_ROAD_NEXT) == 0) {
 			return STREET_AMIGA_RACE_BACK;
@@ -350,17 +350,18 @@ static int street__amigaChallenge(void) {
 static void street__amigaJail(void) {
 	int16_t chance = 0;
 	int		wait = STREET_AMIGA_FIRST;
+	int		ticks = STREET_FIRST_WAIT;
 
 	globals_place = STREET_AMIGA_JAIL;
 	street__amigaDraw();
-	exe_writeU16(STREET_HERE, 0);
-	exe_writeU16(STREET_CALLED, 0);
-	exe_writeU16(STREET_WAITRESS, 0);
+	street__amigaEmpty();
 
 	for (;;) {
-		int16_t event = screen_amigaWaitOnce(STREET_AMIGA_JAIL_ROAD, wait);
+		int16_t event =
+			screen_amigaWaitOnce(STREET_AMIGA_JAIL_ROAD, wait, ticks);
 
 		wait = STREET_AMIGA_NEXT;
+		ticks = STREET_NEXT_WAIT;
 
 		if (event == STREET_EVENT_HOME) {
 			break;
@@ -679,6 +680,8 @@ static void street__amigaWinEnd(void) {
  *			chance of a car without a driver (43:03a8) is worked out on
  *			every pass. 57:99c8 (set to 1 here) is never read.
  *			A race can end the visit (street__amigaChallenge).
+ *			Mixed mode has the PC's waits and its first car, which never
+ *			is the one without a driver (FUN_1000_ab8b).
  *
  ******************************************************************************/
 void street_amigaVisit(void) {
@@ -693,10 +696,8 @@ void street_amigaVisit(void) {
 		street__amigaFigure();
 	}
 
-	exe_writeU16(STREET_HERE, 0);
 	globals_place = STREET_PLACE;
-	exe_writeU16(STREET_CALLED, 0);
-	exe_writeU16(STREET_WAITRESS, 0);
+	street__amigaEmpty();
 
 	for (;;) {
 		bool here = exe_readS16(STREET_HERE) != 0;
@@ -707,6 +708,12 @@ void street_amigaVisit(void) {
 
 		int16_t chance = street_strangerChance();
 		int		wait = first ? STREET_AMIGA_FIRST : STREET_AMIGA_NEXT;
+		int		ticks = first ? STREET_FIRST_WAIT : STREET_NEXT_WAIT;
+
+		if (first && !amiga_rules()) {
+			/* The first car on the PC always has a driver. */
+			chance = 0;
+		}
 
 		calendar_checkEnd();
 		if (globals_endFlags != 0) {
@@ -714,7 +721,9 @@ void street_amigaVisit(void) {
 		}
 
 		int16_t event = screen_amigaWaitOnce(
-			STREET_AMIGA_SCREEN, soon ? STREET_AMIGA_SOON : wait
+			STREET_AMIGA_SCREEN,
+			soon ? STREET_AMIGA_SOON : wait,
+			soon ? STREET_SHORT_WAIT : ticks
 		);
 
 		soon = false;
@@ -790,6 +799,21 @@ void street_amigaVisit(void) {
 				break;
 		}
 	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Leave the street without a car, an order and the waitress.
+ *
+ * \details	The three words both programs clear after street__amigaDraw. The
+ *			PC writes -1 to STREET_WAITRESS: she is off until a car has
+ *			stopped.
+ *
+ ******************************************************************************/
+static void street__amigaEmpty(void) {
+	exe_writeU16(STREET_HERE, 0);
+	exe_writeU16(STREET_CALLED, 0);
+	exe_writeU16(STREET_WAITRESS, amiga_rules() ? 0 : 0xffff);
 }
 
 /** ****************************************************************************
@@ -922,7 +946,7 @@ static void street__amigaFigure(void) {
 
 	for (int step = 0; step < STREET_AMIGA_FIGURE_STEPS; step++) {
 		int16_t event =
-			screen_amigaWaitOnce(STREET_AMIGA_ANY, wait > 0 ? wait : 1);
+			screen_amigaWaitOnce(STREET_AMIGA_ANY, wait > 0 ? wait : 1, 0);
 
 		if (event == -26) {
 			break;
@@ -1050,7 +1074,10 @@ static void street__amigaScene(
  *			words until it fits. The waitress may come or go before the
  *			car stops and after every move. A car that drives by counts
  *			as gone. In jail she is 10 percent more likely to come, and
- *			the car passes behind the bars.
+ *			the car passes behind the bars. In mixed mode she comes as
+ *			often as on the PC: after a car by 5 percent, not 13, also
+ *			before one that drives by, and not until the first car has
+ *			stopped (FUN_1000_92a4), so never to the jail.
  *
  ******************************************************************************/
 static void street__amigaCar(
@@ -1084,9 +1111,16 @@ static void street__amigaCar(
 	bool here = mode == STREET_AMIGA_OUT;
 	bool jail = globals_place == STREET_AMIGA_JAIL;
 	int	 more = jail ? 10 : 0;
+	int	 after = 0xd;
+	bool before = mode == STREET_AMIGA_IN;
+
+	if (!amiga_rules()) {
+		after = 5;
+		before = mode != STREET_AMIGA_OUT;
+	}
 
 	exe_writeU16(STREET_HERE, here ? 1 : 0);
-	if (mode == STREET_AMIGA_IN &&
+	if (before &&
 		!street__amigaWaitress(false, here, (int16_t)(called + more + 5), 10)) {
 		(void)street__amigaWaitress(true, here, 0x14, 0);
 	}
@@ -1122,10 +1156,13 @@ static void street__amigaCar(
 		screen_amigaShowStatus(NULL);
 	}
 	exe_writeU16(STREET_HERE, here ? 1 : 0);
+	if (here && exe_readS16(STREET_WAITRESS) < 0) {
+		exe_writeU16(STREET_WAITRESS, 0);
+	}
 
 	called = (int16_t)(exe_readS16(STREET_CALLED) * 0x4b);
 	if (!street__amigaWaitress(
-			false, here, (int16_t)(called + more + 0xd), here ? 0 : 8
+			false, here, (int16_t)(called + more + after), here ? 0 : 8
 		)) {
 		(void)street__amigaWaitress(true, here, 0x28, 0);
 	}

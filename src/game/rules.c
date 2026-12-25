@@ -6,10 +6,11 @@
  *
  * \details	Not in the original. --rules-test prints as text what the game
  * 			calculates with: the time actions take, parts, opponents, bets,
- * 			models, and the top speed and driving record of every model with
- * 			every size of engine, transmission and manifold. Mixed mode must
- * 			print the same as PC mode (docs/amiga.md, "A10"). Nothing here
- * 			may depend on a random number: the modes draw paints differently.
+ * 			models, ads, what buyers pay, and the top speed and driving
+ * 			record of every model with every size of engine, transmission
+ * 			and manifold. Mixed mode must print the same as PC mode
+ * 			(docs/amiga.md, "A10"). The modes draw paints differently, so
+ * 			what depends on random numbers sets the generator first.
  *
  ******************************************************************************/
 
@@ -25,11 +26,13 @@
 #include <stdio.h> /* snprintf only */
 #include <string.h>
 
+#include "game/amiga.h"
 #include "game/calendar.h"
 #include "game/cars.h"
 #include "game/driving.h"
 #include "game/exe.h"
 #include "game/game.h"
+#include "game/garage.h"
 #include "game/globals.h"
 #include "game/hotdata.h"
 #include "game/state.h"
@@ -55,6 +58,16 @@
 
 #define RULES_TUNINGS  8  /**< Times to tune the engine for. */
 #define RULES_TUNED	   60 /**< BIOS ticks from one of them to the next. */
+
+#define RULES_SALES	   30	/**< Buyers of each car. */
+#define RULES_WEARS	   5	/**< States of wear of each part for sale. */
+#define RULES_WORN	   2333 /**< Wear from one of them to the next. */
+#define RULES_AD_SPACE 200	/**< Characters of an ad to look for a price. */
+
+#define RULES_MESSAGES 0x2c02 /**< DS: the PC's ad texts count from. */
+#define RULES_FITS	   3	  /**< Makes in an entry of the PC's parts. */
+#define RULES_HUNK	   57	  /**< Data hunk of the Amiga's parts. */
+#define RULES_MAKES	   0x371a /**< In it: makes of the first part. */
 
 /** Bytes of a driving record. */
 #define RULES_RECORD \
@@ -87,6 +100,14 @@ static void rules__opponents(void);
 
 static void rules__models(void);
 
+static void rules__ads(void);
+
+static void rules__partSales(void);
+
+static void rules__carSales(
+	uint16_t price
+);
+
 static void rules__cars(void);
 
 static void rules__car(
@@ -101,6 +122,8 @@ static int rules__sizes(
 	int		  kind,
 	int16_t * pParts
 );
+
+static void rules__seed(void);
 
 static void rules__print(
 	int		 length,
@@ -138,14 +161,21 @@ static const rules__Variant rules__variants[RULES_VARIANTS] = {
  *
  ******************************************************************************/
 void rules_test(void) {
-	globals_randomSeed1 = RULES_SEED;
-	globals_randomSeed2 = RULES_SEED;
-	globals_randomSeed3 = RULES_SEED;
+	rules__seed();
 	game_initNewGame();
 	rules__clock();
 	rules__parts();
 	rules__opponents();
 	rules__models();
+	rules__ads();
+	rules__partSales();
+
+	for (int model = 0; model < STATE_MODEL_COUNT; model++) {
+		rules__carSales(exe_readU16(
+			(uint16_t)(STATE_MODELS + model * STATE_MODEL_SIZE)
+		));
+	}
+
 	rules__cars();
 }
 
@@ -332,6 +362,158 @@ static void rules__models(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Print the price in the ad of each model and the parts that fit.
+ *
+ * \details	The ad's text holds the price once more. Which parts fit comes
+ * 			from the tables that the screens of the mode use: a bit per
+ * 			entry of the parts table.
+ *
+ ******************************************************************************/
+static void rules__ads(void) {
+	for (int model = 0; model < STATE_MODEL_COUNT; model++) {
+		uint16_t	 at = (uint16_t)(STATE_MODELS + model * STATE_MODEL_SIZE);
+		uint8_t		 makes = *exe_data((uint16_t)(at + STATE_MODEL_FITTED));
+		uint16_t	 name = exe_readU16((uint16_t)(at + STATE_MODEL_TEXT));
+		uint32_t	 fits[2] = { 0, 0 };
+		int			 lines = 0;
+		const char * pText = amiga_looks()
+			? hotdata_amigaAd(model, &lines)
+			: exe_text((uint16_t)(RULES_MESSAGES + name));
+
+		/* The strings of an ad follow each other. */
+		const char * pDollar = memchr(pText, '$', RULES_AD_SPACE);
+		int			 price = 0;
+
+		while (pDollar && pDollar[1] >= '0' && pDollar[1] <= '9') {
+			pDollar++;
+			price = price * 10 + *pDollar - '0';
+		}
+
+		for (int part = 0; part < STATE_PARTS_COUNT; part++) {
+			uint16_t entry = (uint16_t)(STATE_PARTS + part * 8);
+			unsigned same;
+
+			if (amiga_looks()) {
+				same = hotdata_amigaMakeMask(model) &
+					amiga_readU16(RULES_HUNK, RULES_MAKES + part * 14);
+			} else {
+				same = makes & *exe_data((uint16_t)(entry + RULES_FITS)) & 0xfU;
+			}
+
+			if (same) {
+				fits[part / 32] |= (uint32_t)1 << (part % 32);
+			}
+		}
+
+		int length = snprintf(
+			rules__line,
+			sizeof rules__line,
+			"ad %d price %d fits %03lx%08lx",
+			model,
+			price,
+			(unsigned long)fits[1],
+			(unsigned long)fits[0]
+		);
+
+		rules__print(length, 0);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Print what a buyer pays for each part, new and worn.
+ *
+ ******************************************************************************/
+static void rules__partSales(void) {
+	uint16_t record = cars_allocPart();
+
+	for (int16_t part = 0; part < STATE_PARTS_COUNT; part++) {
+		uint16_t entry = (uint16_t)(STATE_PARTS + part * 8);
+		uint8_t	 kind = *exe_data((uint16_t)(entry + STATE_PARTS_KIND));
+
+		for (int wear = 0; wear < RULES_WEARS; wear++) {
+			cars_setPart(record, part, (int16_t)(kind & 7));
+			exe_writeU16(
+				(uint16_t)(record + STATE_PART_KIND),
+				(uint16_t)(wear * RULES_WORN)
+			);
+			rules__seed();
+
+			int length = snprintf(
+				rules__line,
+				sizeof rules__line,
+				"part %d wear %d sells for %u",
+				part,
+				wear * RULES_WORN,
+				(unsigned)garage_partPrice(record)
+			);
+
+			rules__print(length, 0);
+		}
+	}
+
+	cars_freePart(record);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Print how buyers haggle over a car.
+ *
+ * \param	price			Price paid for the car.
+ *
+ * \details	For each of some buyers the most they pay, their two offers and
+ * 			the highest price that the last offer still buys the car for.
+ * 			The first line is the highest price they talk about at all.
+ *
+ ******************************************************************************/
+static void rules__carSales(
+	uint16_t price
+) {
+	uint16_t asked = price;
+
+	while (!garage_saleTooHigh(price, (uint16_t)(asked + 1))) {
+		asked++;
+	}
+
+	int length = snprintf(
+		rules__line,
+		sizeof rules__line,
+		"car for %u highest price %u",
+		(unsigned)price,
+		(unsigned)asked
+	);
+
+	rules__print(length, 0);
+	rules__seed();
+
+	for (int sale = 0; sale < RULES_SALES; sale++) {
+		uint16_t limit = garage_saleLimit(price);
+		uint16_t first = garage_saleOffer(limit, 0);
+		uint16_t second = garage_saleOffer(limit, 1);
+
+		asked = second;
+
+		while (!garage_saleRefused((uint16_t)(asked + 1), second)) {
+			asked++;
+		}
+
+		length = snprintf(
+			rules__line,
+			sizeof rules__line,
+			"car for %u limit %u offers %u %u sold up to %u",
+			(unsigned)price,
+			(unsigned)limit,
+			(unsigned)first,
+			(unsigned)second,
+			(unsigned)asked
+		);
+
+		rules__print(length, 0);
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Print the player's car as every model with every size of part.
  *
  ******************************************************************************/
@@ -459,6 +641,17 @@ static int rules__sizes(
 	}
 
 	return count;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the random generator to the same numbers in every mode.
+ *
+ ******************************************************************************/
+static void rules__seed(void) {
+	globals_randomSeed1 = RULES_SEED;
+	globals_randomSeed2 = RULES_SEED;
+	globals_randomSeed3 = RULES_SEED;
 }
 
 /** ****************************************************************************

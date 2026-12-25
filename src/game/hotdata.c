@@ -21,6 +21,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h> /* snprintf only */
 #include <string.h>
 
 #include "game/amiga.h"
@@ -87,6 +88,11 @@ static void hotdata__amigaRules(
 
 static uint16_t hotdata__amigaFitted(
 	unsigned bits
+);
+
+static void hotdata__amigaAdPrice(
+	int			 model,
+	const char * pEnd
 );
 
 static uint16_t hotdata__betAt(
@@ -249,7 +255,8 @@ void hotdata_loadHallOfFame(void) {
  * 			three kind bits where game_makeAd reads them. Repack the
  * 			fitted parts for cars_create and resolve the ad offsets in
  * 			block eleven. In mixed mode the levels, bets, prices, classes
- * 			and fitted parts of hotdata_load stay (hotdata__amigaRules).
+ * 			and fitted parts of hotdata_load stay (hotdata__amigaRules), and
+ * 			the ads name those prices (hotdata__amigaAdPrice).
  *
  ******************************************************************************/
 bool hotdata_amigaLoadModels(void) {
@@ -360,6 +367,9 @@ bool hotdata_amigaLoadModels(void) {
 		}
 		hotdata__starts[index] = (uint16_t)start;
 		hotdata__lines[index] = pModel[10];
+		if (!amiga_rules()) {
+			hotdata__amigaAdPrice(index, pNext);
+		}
 		if (index < STATE_MODEL_COUNT) {
 			int group = pModel[2] / 3;
 
@@ -482,6 +492,49 @@ int16_t hotdata_betWord(
 	int word
 ) {
 	return exe_readS16(hotdata__betAt(word));
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Write the price of a model into its ad.
+ *
+ * \param	model			Model index.
+ * \param	pEnd			End of the ad's strings.
+ *
+ * \details	Not in the original: for mixed mode, where a car costs what it
+ * 			does on the PC ($475 for model 16, $575 on the Amiga). The price
+ * 			is the last number after a dollar sign. An ad has no room for a
+ * 			price with more or fewer digits and keeps its own then.
+ *
+ ******************************************************************************/
+static void hotdata__amigaAdPrice(
+	int			 model,
+	const char * pEnd
+) {
+	uint16_t at = (uint16_t)(STATE_MODELS + model * STATE_MODEL_SIZE);
+	size_t	 end = (size_t)(pEnd - hotdata__text);
+	size_t	 first = end;
+	char	 digits[8];
+	int		 length = snprintf(digits, sizeof digits, "%d", exe_readS16(at));
+
+	while (first > hotdata__starts[model] && hotdata__text[first - 1] != '$') {
+		first--;
+	}
+
+	if (first == hotdata__starts[model]) {
+		return; /* The King's car is not for sale. */
+	}
+
+	size_t last = first;
+
+	while (last < end && hotdata__text[last] >= '0' &&
+		   hotdata__text[last] <= '9') {
+		last++;
+	}
+
+	if (length > 0 && last - first == (size_t)length) {
+		memcpy(hotdata__text + first, digits, (size_t)length);
+	}
 }
 
 /** ****************************************************************************

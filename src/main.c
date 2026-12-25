@@ -79,6 +79,8 @@
  * 								random generator once the road is made
  * 								(1..30000), so that captures do not
  * 								depend on what the road used
+ * 			--random-at TICKS A B C	the same in every mode, at that time
+ * 								(up to 8, in order)
  * 			--accept-bets		the opponent on the street takes every
  * 								bet (for automated runs)
  * 			--sound-test		play test tones and noise on the speaker
@@ -165,6 +167,7 @@
 #define MAIN_MAX_KEYS		 4	/**< Key texts at most. */
 #define MAIN_MAX_MOVES		 16 /**< Test joystick moves at most. */
 #define MAIN_MAX_POKES		 32 /**< Test writes at most. */
+#define MAIN_MAX_DRAWS		 8	/**< Test random states at most. */
 
 #define MAIN_BEATS			 8	   /**< Beats of the interval timer test. */
 #define MAIN_BEAT_LATCH		 35000 /**< Timer latch of the first beats. */
@@ -206,6 +209,8 @@ typedef struct main__options_tag {
 	int			 moveNext;	  /**< Next test joystick move to make. */
 	int			 pokeCount;	  /**< Test writes given. */
 	int			 pokeNext;	  /**< Next test write to make. */
+	int			 drawCount;	  /**< Test random states given. */
+	int			 drawNext;	  /**< Next test random state to set. */
 	bool		 soundTest;	  /**< Play the test sounds and exit. */
 	const char * pSoundWav;	  /**< Sound recording, or NULL. */
 	const char * pSoundLog;	  /**< Log of the speaker, or NULL. */
@@ -266,6 +271,14 @@ typedef struct main__poke_tag {
 	uint8_t	 value;	 /**< The new byte. */
 } main__Poke;
 
+/**
+ * A state of the random generator (--random-at).
+ */
+typedef struct main__draw_tag {
+	long tick;	   /**< Tick of the game clock. */
+	int	 state[3]; /**< The three words. */
+} main__Draw;
+
 /*******************************************************************************
 ;
 ;	S T A T I C   F U N C T I O N S
@@ -285,6 +298,16 @@ static void main__testHook(void);
 static long main__testNumber(
 	const char * pValue,
 	long		 maximum
+);
+
+static bool main__parseRandom(
+	const char * pOption,
+	char **		 pWords,
+	int *		 pState
+);
+
+static void main__setRandom(
+	const int * pState
 );
 
 static void main__soundTest(void);
@@ -394,6 +417,11 @@ static main__JoystickMove main__moves[MAIN_MAX_MOVES];
  * The test writes of the --poke-at options, in order.
  */
 static main__Poke main__pokes[MAIN_MAX_POKES];
+
+/**
+ * The test random states of the --random-at options, in order.
+ */
+static main__Draw main__draws[MAIN_MAX_DRAWS];
 
 /**
  * Amiga viewer palette override, or -1 to follow the picture.
@@ -661,7 +689,7 @@ int main(
 
 	bool testing = options.shotAt >= 0 || options.clickCount > 0 ||
 		options.keysCount > 0 || options.moveCount > 0 ||
-		options.pokeCount > 0;
+		options.pokeCount > 0 || options.drawCount > 0;
 
 	if (testing) {
 		dos_setServiceHook(main__testHook);
@@ -685,9 +713,7 @@ int main(
 		road_init();
 
 		if (options.random[0] != 0) {
-			globals_randomSeed1 = (int16_t)options.random[0];
-			globals_randomSeed2 = (int16_t)options.random[1];
-			globals_randomSeed3 = (int16_t)options.random[2];
+			main__setRandom(options.random);
 		}
 
 		video_amigaFadeToBlack();
@@ -945,6 +971,53 @@ static bool main__parseSwitch(
 
 /** ****************************************************************************
  *
+ * \brief	Read the three words of the random generator.
+ *
+ * \param	pOption			Name of the option, for the message.
+ * \param	pWords			Three command-line values.
+ * \param	pState			Output: the words.
+ *
+ * \return	True when all three are in 1..RANDOM_SEED_RANGE.
+ *
+ ******************************************************************************/
+static bool main__parseRandom(
+	const char * pOption,
+	char **		 pWords,
+	int *		 pState
+) {
+	for (int word = 0; word < 3; word++) {
+		pState[word] = atoi(pWords[word]);
+
+		if (pState[word] < 1 || pState[word] > RANDOM_SEED_RANGE) {
+			plat_log(
+				"%s needs three numbers in 1..%d",
+				pOption,
+				RANDOM_SEED_RANGE
+			);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the random generator of the game.
+ *
+ * \param	pState			The three words.
+ *
+ ******************************************************************************/
+static void main__setRandom(
+	const int * pState
+) {
+	globals_randomSeed1 = (int16_t)pState[0];
+	globals_randomSeed2 = (int16_t)pState[1];
+	globals_randomSeed3 = (int16_t)pState[2];
+}
+
+/** ****************************************************************************
+ *
  * \brief	Read a nonnegative decimal test argument.
  *
  * \param	pValue			Command-line value.
@@ -1146,20 +1219,33 @@ static bool main__parseOptions(
 				return false;
 			}
 
-			for (int word = 0; word < 3; word++) {
-				const char * pWord = word == 0 ? pValue : pArgv[++index];
-				int			 state = atoi(pWord);
-
-				if (state < 1 || state > RANDOM_SEED_RANGE) {
-					plat_log(
-						"--random-state needs three numbers in 1..%d",
-						RANDOM_SEED_RANGE
-					);
-					return false;
-				}
-
-				pOptions->random[word] = state;
+			if (!main__parseRandom(
+					pOption, pArgv + index, pOptions->random
+				)) {
+				return false;
 			}
+
+			index += 2;
+		} else if (strcmp(pOption, "--random-at") == 0) {
+			if (index + 3 >= argc || pOptions->drawCount == MAIN_MAX_DRAWS) {
+				plat_log(
+					"--random-at needs TICKS A B C (at most %d)",
+					MAIN_MAX_DRAWS
+				);
+				return false;
+			}
+
+			main__Draw * pDraw = &main__draws[pOptions->drawCount++];
+
+			pDraw->tick = atol(pValue);
+
+			if (!main__parseRandom(
+					pOption, pArgv + index + 1, pDraw->state
+				)) {
+				return false;
+			}
+
+			index += 3;
 		} else if (strcmp(pOption, "--game-time") == 0) {
 			long units = main__testNumber(pValue, INT32_MAX);
 
@@ -2001,6 +2087,11 @@ static void main__testHook(void) {
 		const main__Poke * pPoke = &main__pokes[main__options.pokeNext++];
 
 		*exe_data(pPoke->offset) = pPoke->value;
+	}
+
+	while (main__options.drawNext < main__options.drawCount &&
+		   ticks >= (uint32_t)main__draws[main__options.drawNext].tick) {
+		main__setRandom(main__draws[main__options.drawNext++].state);
 	}
 
 	int	 click = main__options.clickNext;

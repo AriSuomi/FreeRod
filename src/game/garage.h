@@ -86,6 +86,31 @@ void garage_listSpares(
 	int16_t	   first
 );
 
+/* The sums of a sale, for the screens of both programs */
+
+uint16_t garage_partPrice(
+	uint16_t part
+);
+
+uint16_t garage_saleLimit(
+	uint16_t price
+);
+
+bool garage_saleTooHigh(
+	uint16_t price,
+	uint16_t asked
+);
+
+uint16_t garage_saleOffer(
+	uint16_t limit,
+	int		 round
+);
+
+bool garage_saleRefused(
+	uint16_t asked,
+	uint16_t offer
+);
+
 /* Amiga mode (garage_amiga.c) */
 
 void garage_amigaShow(

@@ -26,6 +26,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "game/amiga.h"
 #include "game/cars.h"
 #include "game/effects.h"
 #include "game/exe.h"
@@ -280,7 +281,9 @@ static void station__amigaDraw(
  *			up and leaves after gas was bought or without the money
  *			for a fill; the attendant (3), a message; the cap (4),
  *			which takes the nozzle out or puts it in and starts the
- *			gas. The windshields (5, 6) do nothing.
+ *			gas. The windshields (5, 6) do nothing. Prices, fills and the
+ *			fine are the PC's. Mixed mode has its times, too: 20 ticks per
+ *			idle poll and 76 per fill (0.27 and 1.04 s, not 0.3 and 1.2).
  *
  ******************************************************************************/
 void station_amigaVisit(void) {
@@ -402,8 +405,13 @@ void station_amigaVisit(void) {
 	station__amigaSpotsStart(&visit);
 
 	for (;;) {
-		int16_t event =
-			screen_amigaPoll(STATION_AMIGA_SCREEN, STATION_AMIGA_WAIT);
+		int ticks = visit.pumping
+			? STATION_FILL_TICKS / (STATION_AMIGA_FLOW + 1)
+			: STATION_TICKS;
+
+		int16_t event = screen_amigaPoll(
+			STATION_AMIGA_SCREEN, STATION_AMIGA_WAIT, ticks
+		);
 		int32_t money = (int32_t)exe_readU32(STATE_MONEY);
 
 		switch (event) {
@@ -976,6 +984,10 @@ static void station__amigaMeter(
 	if (step == 1) {
 		pVisit->meter = 0;
 		effects_amigaPump(true);
+		if (!amiga_rules()) {
+			/* The PC counts a fill from the start of the pump. */
+			pVisit->ticks = 0;
+		}
 	} else if (step == 2) {
 		uint8_t pen = (pVisit->meter & 1) ? STATION_AMIGA_LIGHT : 0;
 

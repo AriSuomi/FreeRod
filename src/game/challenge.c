@@ -50,7 +50,6 @@
 #define CHALLENGE_DRAG_SCREEN 0x12 /**< Screen: the bets of a drag race. */
 #define CHALLENGE_ROAD_SCREEN 0x13 /**< Screen: the bet of a road race. */
 #define CHALLENGE_WAIT		  3000 /**< Ticks event_wait waits. */
-#define CHALLENGE_ANSWER	  800  /**< Ticks the player has to answer. */
 
 /*
  * DS variables of driving (kept in the data segment image).
