@@ -82,6 +82,50 @@ cmake --preset gcc
 cmake --build --preset gcc-debug
 ```
 
+The executable is written to `build/<gcc|clang>/<Debug|Release>/freerod`.
+
+#### Building SDL3 from source
+
+Some distributions, such as Linux Mint 22.3, have no SDL3 packages. On Debian,
+Ubuntu, and Mint, first install the build tools and the headers SDL needs for
+window and sound support:
+
+```sh
+sudo apt install build-essential cmake git ninja-build pkg-config \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+  libxfixes-dev libxss-dev libxtst-dev libxkbcommon-dev \
+  libwayland-dev wayland-protocols libdecor-0-dev \
+  libegl-dev libgl-dev libgles-dev libdrm-dev libgbm-dev \
+  libasound2-dev libpulse-dev libpipewire-0.3-dev \
+  libudev-dev libdbus-1-dev libpng-dev
+```
+
+Then, in a directory outside FreeRod, build SDL3 and SDL3_image and install
+them into `~/.local`:
+
+```sh
+git clone --depth 1 -b release-3.4.22 https://github.com/libsdl-org/SDL.git
+cmake -S SDL -B build-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake --build build-sdl
+cmake --install build-sdl
+
+git clone --depth 1 -b release-3.4.10 https://github.com/libsdl-org/SDL_image.git
+cmake -S SDL_image -B build-sdl-image -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local" -DCMAKE_PREFIX_PATH="$HOME/.local" \
+  -DSDLIMAGE_VENDORED=OFF -DSDLIMAGE_AVIF=OFF -DSDLIMAGE_JXL=OFF \
+  -DSDLIMAGE_TIF=OFF -DSDLIMAGE_WEBP=OFF
+cmake --build build-sdl-image
+cmake --install build-sdl-image
+```
+
+Finally, tell CMake where to find them when configuring FreeRod:
+
+```sh
+cmake --preset gcc -DCMAKE_PREFIX_PATH="$HOME/.local"
+cmake --build --preset gcc-debug
+```
+
 ### Android
 
 The Android app is in `android/`. Open that folder in Android Studio, or build it with the Android SDK (platform 36, CMake 3.22.1 and NDK 28.2.13676358) and JDK 17 or later:
