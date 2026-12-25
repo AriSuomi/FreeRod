@@ -75,6 +75,7 @@
  */
 #define STATE_ADS		  0x7ff8 /**< The ad records. */
 #define STATE_AD_SIZE	  18	 /**< Bytes of an ad record. */
+#define STATE_AD_DRIVER	  3		 /**< First bytes: level, skill, curve drop. */
 #define STATE_AD_PRICE	  6		 /**< s16: set to 0x629 for the demo's ad. */
 #define STATE_AD_CAR	  8		 /**< s16: index of the car model. */
 #define STATE_AD_COLOR	  10	 /**< u8: PC 0..5, Amiga 0..12. */

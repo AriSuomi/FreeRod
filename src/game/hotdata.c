@@ -385,9 +385,10 @@ bool hotdata_amigaLoadModels(void) {
  *
  * \param	pFile			The file, checked for its length.
  *
- * \details	Part of LoadHotData (Amiga 1:01f4): the level of each opponent,
- * 			the three bet tables and the class, price and fitted parts of
- * 			each model. PC and mixed mode have them from Hot_data.
+ * \details	Part of LoadHotData (Amiga 1:01f4): the level, skill and speed
+ * 			lost in curves of each opponent, the three bet tables and the
+ * 			class, price and fitted parts of each model. PC and
+ * 			mixed mode have them from Hot_data.
  *
  ******************************************************************************/
 static void hotdata__amigaRules(
@@ -403,8 +404,11 @@ static void hotdata__amigaRules(
 	}
 
 	for (int driver = 0; driver < HOTDATA_AMIGA_DRIVER_COUNT; driver++) {
-		*exe_data((uint16_t)(STATE_ADS + driver * STATE_AD_SIZE)) =
-			pFile[driver * HOTDATA_AMIGA_WHO];
+		memcpy(
+			exe_data((uint16_t)(STATE_ADS + driver * STATE_AD_SIZE)),
+			pFile + driver * HOTDATA_AMIGA_WHO,
+			STATE_AD_DRIVER
+		);
 	}
 
 	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
