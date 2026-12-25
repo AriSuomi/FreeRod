@@ -64,6 +64,13 @@
  * 								(left, up) .. 100 percent, BUTTONS bit 0
  * 								button 1, bit 1 button 2 (up to 16, in
  * 								order)
+ * 			--drive-log			log both cars after each step of a race, by
+ * 								the PC's rules. To compare two runs, each
+ * 								race starts with the same BIOS tick count
+ * 								modulo 48 and the same wait for a step
+ * 			--drive-at STEP X Y BUTTONS	with --drive-log, --joystick-at
+ * 								after that step of a race (up to 32, in
+ * 								order; every race starts over)
  * 			--race-result FLAGS SPEED	ends every race at "Go !" with
  * 								this outcome (bits 0..7 for
  * 								DS:0x799c, 0x100 won, 0x200 against
@@ -136,6 +143,8 @@
 #include "game/road.h"
 #include "game/challenge.h"
 #include "game/cursor.h"
+#include "game/drive.h"
+#include "game/driving.h"
 #include "game/exe.h"
 #include "game/game.h"
 #include "game/globals.h"
@@ -167,7 +176,13 @@
 #define MAIN_MAX_KEYS		 4	/**< Key texts at most. */
 #define MAIN_MAX_MOVES		 16 /**< Test joystick moves at most. */
 #define MAIN_MAX_POKES		 32 /**< Test writes at most. */
+#define MAIN_MAX_STEERS		 32 /**< Test joystick moves of a race at most. */
 #define MAIN_MAX_DRAWS		 8	/**< Test random states at most. */
+
+#define MAIN_BIOS_EVERY		 3	/**< Countdown to a BIOS tick, at its start. */
+#define MAIN_STEP_EVERY		 3	/**< BIOS ticks between steps of a race. */
+#define MAIN_STEP_CYCLE		 48 /**< Steps and wear meet again after so many. */
+#define MAIN_WEAR_CYCLE		 16 /**< BIOS ticks between wear of the engine. */
 
 #define MAIN_BEATS			 8	   /**< Beats of the interval timer test. */
 #define MAIN_BEAT_LATCH		 35000 /**< Timer latch of the first beats. */
@@ -207,6 +222,9 @@ typedef struct main__options_tag {
 	int			 keysNext;	  /**< Key text being typed. */
 	int			 moveCount;	  /**< Test joystick moves given. */
 	int			 moveNext;	  /**< Next test joystick move to make. */
+	bool		 driveLog;	  /**< Log the steps of a race. */
+	int			 steerCount;  /**< Joystick moves of a race given. */
+	int			 steerNext;	  /**< Next one to make. */
 	int			 pokeCount;	  /**< Test writes given. */
 	int			 pokeNext;	  /**< Next test write to make. */
 	int			 drawCount;	  /**< Test random states given. */
@@ -294,6 +312,17 @@ static int main__rulesTest(
 );
 
 static void main__testHook(void);
+
+static void main__parseMove(
+	char **				 pWords,
+	main__JoystickMove * pMove
+);
+
+static void main__moveStick(
+	const main__JoystickMove * pMove
+);
+
+static void main__driveHook(void);
 
 static long main__testNumber(
 	const char * pValue,
@@ -414,6 +443,14 @@ static main__Keys main__keys[MAIN_MAX_KEYS];
 static main__JoystickMove main__moves[MAIN_MAX_MOVES];
 
 /**
+ * The test joystick moves of the --drive-at options, in order, by step.
+ */
+static main__JoystickMove main__steers[MAIN_MAX_STEERS];
+
+/** Last step of a race that was logged, or -1 outside a race. */
+static int16_t main__driveStep = -1;
+
+/**
  * The test writes of the --poke-at options, in order.
  */
 static main__Poke main__pokes[MAIN_MAX_POKES];
@@ -492,6 +529,8 @@ int main(
 		.keysCount = 0,
 		.keysNext = 0,
 		.moveCount = 0,
+		.driveLog = false,
+		.steerCount = 0,
 		.moveNext = 0,
 		.soundTest = false,
 		.pSoundWav = NULL,
@@ -572,7 +611,9 @@ int main(
 
 	plat_setModDir(pModDir);
 
-	if (options.moveCount > 0 && !plat_attachTestJoystick()) {
+	bool stick = options.moveCount > 0 || options.steerCount > 0;
+
+	if (stick && !plat_attachTestJoystick()) {
 		plat_shutdown();
 		return 1;
 	}
@@ -688,7 +729,7 @@ int main(
 	main__options = options;
 
 	bool testing = options.shotAt >= 0 || options.clickCount > 0 ||
-		options.keysCount > 0 || options.moveCount > 0 ||
+		options.keysCount > 0 || options.moveCount > 0 || options.driveLog ||
 		options.pokeCount > 0 || options.drawCount > 0;
 
 	if (testing) {
@@ -1094,6 +1135,11 @@ static bool main__parseOptions(
 			continue;
 		}
 
+		if (strcmp(pOption, "--drive-log") == 0) {
+			pOptions->driveLog = true;
+			continue;
+		}
+
 		if (strcmp(pOption, "--viewer") == 0) {
 			pOptions->viewerOnly = true;
 			continue;
@@ -1300,12 +1346,20 @@ static bool main__parseOptions(
 				return false;
 			}
 
-			main__JoystickMove * pMove = &main__moves[pOptions->moveCount++];
+			main__parseMove(
+				&pArgv[index], &main__moves[pOptions->moveCount++]
+			);
+			index += 3;
+		} else if (strcmp(pOption, "--drive-at") == 0) {
+			if (index + 3 >= argc || pOptions->steerCount == MAIN_MAX_STEERS) {
+				plat_log("--drive-at needs STEP X Y BUTTONS (at most 32)");
+				return false;
+			}
 
-			pMove->tick = atol(pValue);
-			pMove->horizontal = main__percentToAxis(atoi(pArgv[++index]));
-			pMove->vertical = main__percentToAxis(atoi(pArgv[++index]));
-			pMove->buttons = (unsigned)atoi(pArgv[++index]);
+			main__parseMove(
+				&pArgv[index], &main__steers[pOptions->steerCount++]
+			);
+			index += 3;
 		} else {
 			plat_log("unknown option: %s", pOption);
 			return false;
@@ -1319,6 +1373,11 @@ static bool main__parseOptions(
 
 	/* Mixed mode is Amiga mode with other rules. */
 	pOptions->amiga = pOptions->amiga || pOptions->mixed;
+
+	if (pOptions->steerCount > 0 && !pOptions->driveLog) {
+		plat_log("--drive-at needs --drive-log");
+		return false;
+	}
 
 	if (pOptions->fixedClock && pOptions->pSoundWav) {
 		plat_log("--fixed-clock disables audio playback and --sound-wav");
@@ -2128,11 +2187,11 @@ static void main__testHook(void) {
 
 	if (moveDue) {
 		main__options.moveNext++;
-		plat_setTestJoystick(
-			main__moves[move].horizontal,
-			main__moves[move].vertical,
-			main__moves[move].buttons
-		);
+		main__moveStick(&main__moves[move]);
+	}
+
+	if (main__options.driveLog) {
+		main__driveHook();
 	}
 
 	while (main__options.keysNext < main__options.keysCount &&
@@ -2194,6 +2253,86 @@ static void main__testHook(void) {
 		lib_close();
 		exe_unload();
 		exit(saved ? 0 : 1);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Read a move of the test joystick.
+ *
+ * \param	pWords			Time or step, X and Y in percent, buttons.
+ * \param	pMove			Output: the move.
+ *
+ ******************************************************************************/
+static void main__parseMove(
+	char **				 pWords,
+	main__JoystickMove * pMove
+) {
+	pMove->tick = atol(pWords[0]);
+	pMove->horizontal = main__percentToAxis(atoi(pWords[1]));
+	pMove->vertical = main__percentToAxis(atoi(pWords[2]));
+	pMove->buttons = (unsigned)atoi(pWords[3]);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Move the test joystick.
+ *
+ * \param	pMove			Where to.
+ *
+ ******************************************************************************/
+static void main__moveStick(
+	const main__JoystickMove * pMove
+) {
+	plat_setTestJoystick(pMove->horizontal, pMove->vertical, pMove->buttons);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Follow a race for --drive-log and --drive-at.
+ *
+ * \details	The timer moves the player's car every 12th tick, counted from
+ * 			whenever the program started, and the engine wears by the BIOS
+ * 			tick count. Two runs that reach the race at different times
+ * 			would therefore not drive alike. So the engine does not wear
+ * 			before "Get ready !", and from there on both counts start the
+ * 			same. The first step after that is 12 ticks later.
+ *
+ ******************************************************************************/
+static void main__driveHook(void) {
+	bool racing = *exe_data(DRIVE_RACING) != 0;
+
+	if (!racing || exe_readS16(DRIVE_STATE) == 0) {
+		main__driveStep = -1;
+		main__options.steerNext = 0;
+
+		if (racing) {
+			globals_biosTicks -= globals_biosTicks % MAIN_WEAR_CYCLE;
+			globals_biosTicks++;
+		}
+
+		return;
+	}
+
+	if (main__driveStep < 0) {
+		globals_biosCountdown = MAIN_BIOS_EVERY;
+		*exe_data(DRIVE_STEP_WAIT) = MAIN_STEP_EVERY;
+		globals_biosTicks += MAIN_STEP_CYCLE - 1;
+		globals_biosTicks -= globals_biosTicks % MAIN_STEP_CYCLE;
+	}
+
+	int16_t step = exe_readS16(DRIVING_PLAYER + DRIVING_TIME);
+
+	if (step == main__driveStep) {
+		return;
+	}
+
+	main__driveStep = step;
+	rules_logStep();
+
+	while (main__options.steerNext < main__options.steerCount &&
+		   step >= main__steers[main__options.steerNext].tick) {
+		main__moveStick(&main__steers[main__options.steerNext++]);
 	}
 }
 

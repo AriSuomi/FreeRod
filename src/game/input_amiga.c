@@ -123,6 +123,10 @@ static void input__amigaAddHandler(void);
 
 static void input__amigaInputDevice(void);
 
+static void input__amigaDriveKey(
+	uint8_t scanCode
+);
+
 static void input__amigaKeyboard(
 	uint8_t scanCode
 );
@@ -345,6 +349,11 @@ static uint16_t input__amigaKeyDown;
  * pointer. The word at 57:0x3b34 (set by 22:0a46, cleared by 22:0a52).
  */
 static uint16_t input__amigaDriving;
+
+/**
+ * Not in the original: a drive in mixed mode, whose input is the PC's.
+ */
+static bool input__amigaPcInput;
 
 /**
  * A key, a mouse button or fire was pressed: the word at 57:0x3b38, which
@@ -762,23 +771,45 @@ void input_amigaSetTextInput(
  * \brief	Let the handler keep the driving bits.
  *
  * \details	Port of FUN_00170a46 (Amiga 22:0a46): 57:0x3b34 = 1 and the
- * 			bits cleared.
+ * 			bits cleared. In mixed mode the PC's keyboard handler, joystick
+ * 			and mouse drive the car instead (input__amigaDriveKey,
+ * 			input_beginDriving), and input.device rests: it would take
+ * 			the presses of the joystick's button and the mouse's motion.
  *
  ******************************************************************************/
 void input_amigaBeginDriving(void) {
 	input__amigaDriving = 1;
 	input__amigaDrivingBits = 0;
+
+	if (!amiga_rules()) {
+		input__amigaPcInput = true;
+		input__amigaKeyDown = 0;
+		dos_setKeyboardHandler(input__amigaDriveKey);
+		input_beginDriving();
+	}
 }
 
 /** ****************************************************************************
  *
  * \brief	Go back to moving the pointer.
  *
- * \details	Port of FUN_00170a52 (Amiga 22:0a52): 57:0x3b34 = 0.
+ * \details	Port of FUN_00170a52 (Amiga 22:0a52): 57:0x3b34 = 0. In mixed
+ * 			mode input.device takes over again. What is still held then
+ * 			counts as seen, so it does not click.
  *
  ******************************************************************************/
 void input_amigaEndDriving(void) {
 	input__amigaDriving = 0;
+
+	if (input__amigaPcInput) {
+		input_endDriving();
+		dos_setKeyboardHandler(input__amigaKeyboard);
+		input__amigaKeyDown = 0;
+		input__amigaRepeatKey = INPUT_AMIGA_NO_KEY;
+		input__amigaButtons = dos_mouseButtons();
+		input__amigaFireHeld = 1;
+		input__amigaPcInput = false;
+	}
 }
 
 /** ****************************************************************************
@@ -838,7 +869,8 @@ uint16_t input_amigaEffectsOff(void) {
  * 			interrupt servers and input.device.
  *
  * \details	Not in the original (the machine's interrupt). The only server
- * 			is the game's, once added.
+ * 			is the game's, once added. input.device rests during a drive in
+ * 			mixed mode.
  *
  ******************************************************************************/
 static void input__amigaVerticalBlank(void) {
@@ -848,7 +880,7 @@ static void input__amigaVerticalBlank(void) {
 		input__amigaServer();
 	}
 
-	if (input__amigaHandlerAdded) {
+	if (input__amigaHandlerAdded && !input__amigaPcInput) {
 		input__amigaInputDevice();
 	}
 }
@@ -901,6 +933,7 @@ static void input__amigaAddServer(void) {
 static void input__amigaAddHandler(void) {
 	input__amigaKeyDown = 0;
 	input__amigaDriving = 0;
+	input__amigaPcInput = false;
 	input__amigaAnyInput = 0;
 	input__amigaDrivingBits = 0;
 	input__amigaStickUsed = 0;
@@ -1002,6 +1035,47 @@ static void input__amigaInputDevice(void) {
 	while (input__amigaTimerWait <= 0) {
 		input__amigaSend(INPUT_AMIGA_CLASS_TIMER, 0, 0, 0);
 		input__amigaTimerWait += INPUT_AMIGA_TIMER_MS;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The dos keyboard handler of a drive in mixed mode.
+ *
+ * \param	scanCode		Scan code set 1, bit 7 set for a release.
+ *
+ * \details	The keys drive as on the PC (input_keyboardInterrupt). Only Ctrl
+ * 			and M stay those of the Amiga (input__amigaHandler), since its
+ * 			sound plays: Ctrl turns all sound off or on, M the music, where
+ * 			it is allowed. Only the first press counts.
+ *
+ ******************************************************************************/
+static void input__amigaDriveKey(
+	uint8_t scanCode
+) {
+	uint8_t index = scanCode & 0x7f;
+	bool	released = (scanCode & 0x80) != 0;
+	uint8_t rawKey = index < sizeof input__amigaRawKeys
+		? input__amigaRawKeys[index]
+		: INPUT_AMIGA_NO_KEY;
+
+	if (rawKey != INPUT_AMIGA_KEY_CONTROL && rawKey != INPUT_AMIGA_KEY_M) {
+		input_keyboardInterrupt(scanCode);
+
+		return;
+	}
+
+	if (released) {
+		input__amigaKeyDown = 0;
+	} else if (input__amigaKeyDown == 0) {
+		input__amigaKeyDown = 1;
+
+		if (rawKey == INPUT_AMIGA_KEY_CONTROL) {
+			input__amigaEffectsOff ^= 1;
+			music_amigaMute(input__amigaEffectsOff != 0);
+		} else if (music_amigaAllowed()) {
+			music_amigaToggle();
+		}
 	}
 }
 

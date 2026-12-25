@@ -148,6 +148,8 @@ void driving_setupOpponent(void);
 
 int16_t driving_run(void);
 
+void driving_end(void);
+
 void driving_setRaceColors(
 	int16_t paint
 );

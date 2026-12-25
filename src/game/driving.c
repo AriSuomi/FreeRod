@@ -567,10 +567,8 @@ void driving_setupOpponent(void) {
  * 			is blanked (video table entry 7). DS:0x7d66 and DS:0x8228
  * 			are cleared, the car's paint is set and, for a race, the
  * 			race colors of the paint DS:0x827c
- * 			(driving_setRaceColors). After the drive (drive_run)
- * 			FUN_1f38_7741(0) and FUN_1f38_7728(0) clear DS:0x58da and
- * 			DS:0x58dc and the cursor goes back where driving_reset took
- * 			it from.
+ * 			(driving_setRaceColors). After the drive (drive_run) come
+ * 			the steps of driving_end.
  *
  ******************************************************************************/
 int16_t driving_run(void) {
@@ -594,14 +592,29 @@ int16_t driving_run(void) {
 
 	int16_t result = drive_run();
 
+	driving_end();
+
+	return result;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	End the sounds of a drive and put the cursor back.
+ *
+ * \details	The end of FUN_1000_8e2d: FUN_1f38_7741(0) and
+ * 			FUN_1f38_7728(0) clear DS:0x58da and DS:0x58dc and the cursor
+ * 			goes back where driving_reset took it from, since the drive
+ * 			uses its place for the steering. Mixed mode calls it from
+ * 			drive_amigaRun.
+ *
+ ******************************************************************************/
+void driving_end(void) {
 	exe_writeU16(DRIVING_UNKNOWN_58DA, 0);
 	exe_writeU16(DRIVING_SIREN, 0);
 	globals_cursorX = globals_savedCursorX;
 	globals_cursorY = globals_savedCursorY;
 	globals_savedCursorX = 0;
 	globals_savedCursorY = 0;
-
-	return result;
 }
 
 /** ****************************************************************************
