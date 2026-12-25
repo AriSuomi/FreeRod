@@ -281,7 +281,7 @@ void driving_prepare(
 ) {
 	cars_Setup setup;
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving_amigaPrepare(model, drivingAt);
 
 		return;
@@ -358,7 +358,7 @@ void driving_prepare(
 void driving_reset(
 	uint16_t drivingAt
 ) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving_amigaReset(drivingAt);
 
 		return;
@@ -507,7 +507,7 @@ void driving_setupOpponent(void) {
 	uint16_t rival = DRIVING_OPPONENT;
 	uint16_t adAt = exe_readU16(DRIVING_RIVAL_AD);
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving__writeS16(DRIVING_UNKNOWN_70C0, DRIVING_LANE_LEFT);
 		driving__writeS16(DRIVING_ROAD_LEFT, DRIVING_LANE_LEFT);
 		driving__writeS16(DRIVING_UNKNOWN_7D2E, DRIVING_LANE_RIGHT);
@@ -690,7 +690,7 @@ void driving_move(void) {
 	}
 
 	/* The Amiga has no flag: each step of a sharp turn sounds. */
-	if (amiga_active() && wheelAbs >= DRIVING_SQUEAL_WHEEL &&
+	if (amiga_looks() && wheelAbs >= DRIVING_SQUEAL_WHEEL &&
 		exe_readS16(DRIVING_PLAYER + DRIVING_SPEED) >=
 			DRIVING_SQUEAL_SPEED) {
 		effects_amigaSqueal();
@@ -1569,19 +1569,19 @@ static void driving__spawnPolice(void) {
 	);
 	driving__matchGear(speed, DRIVING_OPPONENT);
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		video_amigaGreyColors8And9();
 	} else {
 		driving_setRaceColors(DRIVING_POLICE_COLOR);
 	}
 
-	int cars = amiga_active() ? ROADPIC_POSITIONS : DRIVING_POLICE_CARS;
+	int cars = amiga_looks() ? ROADPIC_POSITIONS : DRIVING_POLICE_CARS;
 
 	for (int position = 0; position < cars; position++) {
 		roadpic_set.pOpponent[position] = roadpic_set.pPolice[position];
 	}
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving_amigaPoliceSpeeds();
 
 		return;
@@ -1618,7 +1618,7 @@ static void driving__spawnPolice(void) {
  *
  ******************************************************************************/
 static void driving__finish(void) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving_amigaFinish();
 
 		return;
@@ -1865,7 +1865,7 @@ static void driving__siren(
 ) {
 	driving__writeS16(DRIVING_SIREN, enable ? 1 : 0);
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		effects_amigaSiren(enable);
 	}
 }
@@ -1878,7 +1878,7 @@ static void driving__siren(
  *
  ******************************************************************************/
 static void driving__bumpSound(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		effects_amigaBump();
 
 		return;

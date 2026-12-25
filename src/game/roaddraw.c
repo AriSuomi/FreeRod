@@ -279,7 +279,7 @@ void roaddraw_clipView(void) {
 	exe_writeU16(ROADDRAW__CLIP_TOP, 0x12);
 	exe_writeU16(
 		ROADDRAW__CLIP_BOTTOM,
-		amiga_active() ? ROAD_AMIGA_ROWS - 1 : ROADDRAW__LOWEST_ROW
+		amiga_looks() ? ROAD_AMIGA_ROWS - 1 : ROADDRAW__LOWEST_ROW
 	);
 	exe_writeU16(ROADDRAW__CLIP_RIGHT, 0x13f);
 }
@@ -298,7 +298,7 @@ void roaddraw_clipMirror(void) {
 	exe_writeU16(ROADDRAW__CLIP_RIGHT, 0x13d);
 	exe_writeU16(
 		ROADDRAW__CLIP_BOTTOM,
-		amiga_active() ? ROADDRAW__AMIGA_LAST : ROADDRAW__MIRROR_LAST
+		amiga_looks() ? ROADDRAW__AMIGA_LAST : ROADDRAW__MIRROR_LAST
 	);
 }
 
@@ -427,7 +427,7 @@ void roaddraw_span(
 	int16_t clipLeft = exe_readS16(ROADDRAW__CLIP_LEFT);
 	int16_t clipRight = exe_readS16(ROADDRAW__CLIP_RIGHT);
 
-	if (amiga_active() && left > right) {
+	if (amiga_looks() && left > right) {
 		int16_t first = right;
 
 		right = left;
@@ -477,7 +477,7 @@ void roaddraw_selectPage(void) {
  *
  ******************************************************************************/
 void roaddraw_show(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		road_amigaShow();
 
 		return;
@@ -592,7 +592,7 @@ void roaddraw_object(
 	int16_t side,
 	int16_t object
 ) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		road_amigaObject(column, row, distance, object);
 
 		return;
@@ -637,7 +637,7 @@ void roaddraw_crossObject(
 	int16_t distance,
 	int16_t side
 ) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		road_amigaObject(column, row, distance, ROADDRAW__CROSS_OBJECT);
 
 		return;
@@ -690,7 +690,7 @@ void roaddraw_strip(
 	bool	clipLeft,
 	int16_t strip
 ) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		road_amigaStrip(column, row, distance, anchor, clipLeft, strip);
 
 		return;
@@ -831,7 +831,7 @@ void roaddraw_mirrorGround(void) {
  *
  ******************************************************************************/
 int16_t roaddraw_lineWidth(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		return (int16_t)amiga_readU16(57, roaddraw_walk.lineWidth);
 	}
 
@@ -846,7 +846,7 @@ int16_t roaddraw_lineWidth(void) {
  *
  ******************************************************************************/
 static const roaddraw__Colors * roaddraw__colors(void) {
-	return amiga_active() ? &roaddraw__amigaColors : &roaddraw__pcColors;
+	return amiga_looks() ? &roaddraw__amigaColors : &roaddraw__pcColors;
 }
 
 /** ****************************************************************************
@@ -981,7 +981,7 @@ static void roaddraw__quad(
 	int16_t highTo,
 	int16_t highFrom
 ) {
-	if (amiga_active() &&
+	if (amiga_looks() &&
 		!roaddraw__clipQuad(
 			&fromColumn,
 			&toColumn,
@@ -1237,7 +1237,7 @@ static void roaddraw__road(
 
 	int16_t lowest = ROADDRAW__LOWEST_ROW;
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		lowest = ROAD_AMIGA_ROWS - 1;
 	}
 
@@ -1380,7 +1380,7 @@ static void roaddraw__mirrorRoad(void) {
 
 	int16_t last = ROADDRAW__MIRROR_LAST;
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		last = ROADDRAW__AMIGA_LAST;
 	}
 

@@ -806,7 +806,7 @@ static void main__showResource(
 
 	char kind[32];
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		snprintf(
 			kind,
 			sizeof kind,
@@ -1418,7 +1418,7 @@ static void main__amigaIntervalBeat(void) {
 static void main__timingTest(
 	int16_t rate
 ) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		uint32_t start = plat_ticksMs();
 
 		screen_waitRetraces(73);
@@ -1491,7 +1491,7 @@ static void main__timingTest(
  *
  ******************************************************************************/
 static void main__inputTest(void) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		plat_log("--input-test: Amiga mode only");
 
 		return;
@@ -1601,7 +1601,7 @@ static void main__pointerTest(void) {
  *
  ******************************************************************************/
 static void main__paletteTest(void) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		plat_log("--palette-test: Amiga mode only");
 
 		return;
@@ -1779,10 +1779,10 @@ static void main__runViewer(
 				running = false;
 			}
 
-			bool paletteKey = amiga_active() && key >= '0' &&
+			bool paletteKey = amiga_looks() && key >= '0' &&
 				key < '0' + AMIGA_PALETTE_COUNT;
 
-			if (paletteKey || (amiga_active() && key == 'a')) {
+			if (paletteKey || (amiga_looks() && key == 'a')) {
 				main__amigaPalette = paletteKey ? key - '0' : -1;
 				main__showResource(shown);
 			}
@@ -1817,7 +1817,7 @@ static void main__runViewer(
 static int main__setViewerPalette(
 	int id
 ) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		video_setGamePalette();
 
 		return 0;
@@ -1869,7 +1869,7 @@ static int main__setViewerPalette(
  *
  ******************************************************************************/
 static void main__testHook(void) {
-	uint32_t ticks = amiga_active() ? input_amigaFrames() : globals_ticks;
+	uint32_t ticks = amiga_looks() ? input_amigaFrames() : globals_ticks;
 
 	while (main__options.pokeNext < main__options.pokeCount &&
 		   ticks >= (uint32_t)main__pokes[main__options.pokeNext].tick) {
@@ -1884,12 +1884,12 @@ static void main__testHook(void) {
 
 	if (clickDue) {
 		main__options.clickNext++;
-		if (amiga_active() && main__clicks[click].move) {
+		if (amiga_looks() && main__clicks[click].move) {
 			input_amigaTestMove(
 				(int16_t)main__clicks[click].column,
 				(int16_t)main__clicks[click].row
 			);
-		} else if (amiga_active()) {
+		} else if (amiga_looks()) {
 			input_amigaTestClick(
 				(int16_t)main__clicks[click].column,
 				(int16_t)main__clicks[click].row

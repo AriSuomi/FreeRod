@@ -561,7 +561,7 @@ void fame_save(void) {
 	size_t			size = (size_t)count * FAME_ENTRY;
 	const uint8_t * pEntries = exe_data(FAME_ENTRIES);
 
-	bool		 amiga = amiga_active();
+	bool		 amiga = amiga_rules();
 	const char * pName = amiga ? FAME_AMIGA_FILE : FAME_FILE;
 
 	/* The 68000 writes the high byte first. */

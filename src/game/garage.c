@@ -980,7 +980,7 @@ static fpu_Real garage__constant(
 static uint16_t garage__partPrice(
 	uint16_t part
 ) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		return garage_amigaPartPrice(part);
 	}
 

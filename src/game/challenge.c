@@ -607,7 +607,7 @@ void challenge_wearCar(void) {
 		return;
 	}
 
-	bool	  amiga = amiga_active();
+	bool	  amiga = amiga_rules();
 	uint16_t  car = exe_readU16(STATE_CAR);
 	uint8_t * pTuning = exe_data((uint16_t)(car + STATE_CAR_UNKNOWN_20));
 

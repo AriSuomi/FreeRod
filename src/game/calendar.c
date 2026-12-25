@@ -95,7 +95,7 @@ static int32_t calendar__elapsed(void);
  ******************************************************************************/
 int16_t calendar_day(void) {
 	int32_t dayTicks =
-		amiga_active() ? CALENDAR_AMIGA_DAY : CALENDAR_DAY_TICKS;
+		amiga_rules() ? CALENDAR_AMIGA_DAY : CALENDAR_DAY_TICKS;
 	int32_t day = calendar__elapsed() / dayTicks;
 
 	if (day > CALENDAR_LAST_DAY) {
@@ -191,7 +191,7 @@ void calendar_timeOfDay(
 	uint16_t * pHour,
 	uint16_t * pMinute
 ) {
-	bool	amiga = amiga_active();
+	bool	amiga = amiga_rules();
 	int32_t dayTicks = amiga ? CALENDAR_AMIGA_DAY : CALENDAR_DAY_TICKS;
 	int		hourTicks = amiga ? CALENDAR_AMIGA_HOUR : CALENDAR_HOUR_TICKS;
 	int32_t elapsed = calendar__elapsed();
@@ -315,7 +315,7 @@ void calendar_checkEnd(void) {
  *
  ******************************************************************************/
 static int32_t calendar__elapsed(void) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		return (int32_t)globals_gameTime;
 	}
 

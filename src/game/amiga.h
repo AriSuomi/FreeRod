@@ -56,7 +56,11 @@ bool amiga_load(void);
 
 void amiga_unload(void);
 
-bool amiga_active(void);
+void amiga_usePcRules(void);
+
+bool amiga_looks(void);
+
+bool amiga_rules(void);
 
 const uint8_t * amiga_loadFile(
 	const char * pName,

@@ -172,7 +172,7 @@ bool hotdata_load(void) {
  ******************************************************************************/
 void hotdata_loadHallOfFame(void) {
 	size_t			fileSize;
-	bool			amiga = amiga_active();
+	bool			amiga = amiga_rules();
 	const uint8_t * pFile = plat_readSave(
 		amiga ? HOTDATA_AMIGA_HALL : HOTDATA_HALL_FILE, &fileSize
 	);

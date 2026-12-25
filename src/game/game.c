@@ -759,13 +759,13 @@ static int16_t game__newGame(void) {
  *
  ******************************************************************************/
 void game_initNewGame(void) {
-	bool	 demo = !amiga_active() && globals_demoMode != 0;
+	bool	 demo = !amiga_looks() && globals_demoMode != 0;
 	uint32_t money = demo ? GAME_DEMO_MONEY : GAME_START_MONEY;
 
 	game_initRecords(1);
 	exe_writeU32(STATE_MONEY, money);
 	exe_writeU16(STATE_UNKNOWN_AE, GAME_UNKNOWN_AE);
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		game__makeAds();
 		road_build(ROAD_NEW_ROUTE);
 	} else {
@@ -859,7 +859,7 @@ static void game__makeAds(void) {
 		lists[list][++lists[list][0]] = model;
 	}
 
-	if (!amiga_active() && globals_demoMode != 0) {
+	if (!amiga_looks() && globals_demoMode != 0) {
 		lists[0][0]--;
 	}
 
@@ -873,7 +873,7 @@ static void game__makeAds(void) {
 
 	*exe_data(STATE_ADS_DONE) = 0;
 
-	if (!amiga_active() && globals_demoMode != 0) {
+	if (!amiga_looks() && globals_demoMode != 0) {
 		int16_t demoAd = exe_readS16(STATE_DEMO_AD);
 		int		record = STATE_ADS + demoAd * STATE_AD_SIZE;
 
@@ -883,12 +883,17 @@ static void game__makeAds(void) {
 		exe_writeU16((uint16_t)(record + STATE_AD_PRICE), GAME_DEMO_PRICE);
 	}
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		uint16_t  last = STATE_ADS + STREET_NOBODY * STATE_AD_SIZE;
 		uint8_t * pLast = exe_data(last);
 
-		memset(pLast, 0, STATE_AD_SIZE);
-		exe_writeU16((uint16_t)(last + STATE_AD_CAR), GAME_AMIGA_LAST_MODEL);
+		if (amiga_rules()) {
+			uint16_t carAt = (uint16_t)(last + STATE_AD_CAR);
+
+			memset(pLast, 0, STATE_AD_SIZE);
+			exe_writeU16(carAt, GAME_AMIGA_LAST_MODEL);
+		}
+
 		pLast[STATE_AD_COLOR] = GAME_AMIGA_LAST_PAINT;
 	}
 }
@@ -919,7 +924,7 @@ void game_makeAd(
 ) {
 	int16_t color;
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		color = random_next(13);
 	} else {
 		do {

@@ -221,7 +221,7 @@ static const uint8_t * lib__pTokenValues = lib__tokenValues; /**< Values. */
  *
  ******************************************************************************/
 bool lib_open(void) {
-	bool amiga = amiga_active();
+	bool amiga = amiga_looks();
 	int	 expected = amiga ? LIB_AMIGA_RESOURCES : LIB_TOTAL_RESOURCES;
 
 	const lib__File * pFiles = amiga ? lib__amigaFiles : lib__pcFiles;
@@ -360,7 +360,7 @@ const lib_Resource * lib_get(
 int lib_indexFromGameId(
 	int gameId
 ) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		for (int entry = 0; entry < LIB_AMIGA_PICTURE_COUNT; entry++) {
 			if (lib__amigaPictures[entry].gameId == gameId) {
 				return lib_indexFromAmigaId(lib__amigaPictures[entry].amigaId);
@@ -393,7 +393,7 @@ int lib_indexFromGameId(
 int lib_indexFromAmigaId(
 	int amigaId
 ) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		return -1;
 	}
 
@@ -467,7 +467,7 @@ bool lib_decodePixels(
 	int	 planeSize = bytesPerRow * height;
 	int	 planeCount = pResource->planeCount;
 	int	 bufferPlanes = planeCount > LIB_PC_PLANES ? planeCount : LIB_PC_PLANES;
-	bool pcMono = planeCount == 1 && !amiga_active();
+	bool pcMono = planeCount == 1 && !amiga_looks();
 
 	uint8_t * pPlanar = calloc((size_t)planeSize, (size_t)bufferPlanes);
 
@@ -790,7 +790,7 @@ static int lib__unpack(
 	const uint8_t * pSource = pResource->pPacked;
 	int				remaining = pResource->packedSize;
 	int				written = 0;
-	bool			amiga = amiga_active();
+	bool			amiga = amiga_looks();
 
 	while (remaining > 0) {
 		uint8_t code = *pSource++;
