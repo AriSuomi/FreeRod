@@ -9,13 +9,13 @@
  * 			or four channels. Most of them lend their channels from the
  * 			music first and give them back after a pause of dos ticks, in
  * 			which the game stands still. Two generators pick the pitches:
- * 			the game's (random_next) and the C runtime's. The engine, the
+ * 			the game's (random_amigaSound) and the C runtime's. The engine, the
  * 			siren and the sounds of a drive only play while the music is
  * 			stopped, so they lend nothing. The music's player sounds the
  * 			notes of the opening (music_amigaCue).
  * 			Not ported: 57:3ac2, the instrument each channel played last,
- * 			which nothing reads. Hook: **looks**, but the draws and pauses
- * 			are **rules**.
+ * 			which nothing reads. Hook: **looks**. In mixed mode the draws do
+ * 			not touch the numbers of the rules.
  *
  ******************************************************************************/
 
@@ -375,7 +375,7 @@ void effects_amigaRemovePart(void) {
 		1,
 		EFFECTS_AMIGA_NOISE,
 		EFFECTS_AMIGA_NOISE_SIZE,
-		(uint16_t)(random_next(100) + 140),
+		(uint16_t)(random_amigaSound(100) + 140),
 		40,
 		EFFECTS_AMIGA_ONCE
 	);
@@ -383,7 +383,7 @@ void effects_amigaRemovePart(void) {
 		3,
 		EFFECTS_AMIGA_NOISE,
 		EFFECTS_AMIGA_NOISE_SIZE,
-		(uint16_t)(random_next(100) + 145),
+		(uint16_t)(random_amigaSound(100) + 145),
 		40,
 		EFFECTS_AMIGA_ONCE
 	);
@@ -477,7 +477,7 @@ void effects_amigaSlide(
 		1,
 		EFFECTS_AMIGA_METAL,
 		EFFECTS_AMIGA_METAL_SIZE,
-		(uint16_t)(random_next(100) + 857),
+		(uint16_t)(random_amigaSound(100) + 857),
 		32,
 		EFFECTS_AMIGA_LOOP
 	);
@@ -485,7 +485,7 @@ void effects_amigaSlide(
 		3,
 		EFFECTS_AMIGA_METAL,
 		EFFECTS_AMIGA_METAL_SIZE,
-		(uint16_t)(random_next(200) + 924),
+		(uint16_t)(random_amigaSound(200) + 924),
 		32,
 		EFFECTS_AMIGA_LOOP
 	);
@@ -495,7 +495,7 @@ void effects_amigaSlide(
 			0,
 			EFFECTS_AMIGA_METAL,
 			EFFECTS_AMIGA_METAL_SIZE,
-			(uint16_t)(random_next(100) + 450),
+			(uint16_t)(random_amigaSound(100) + 450),
 			32,
 			EFFECTS_AMIGA_LOOP
 		);
@@ -503,7 +503,7 @@ void effects_amigaSlide(
 			2,
 			EFFECTS_AMIGA_METAL,
 			EFFECTS_AMIGA_METAL_SIZE,
-			(uint16_t)(random_next(200) + 552),
+			(uint16_t)(random_amigaSound(200) + 552),
 			32,
 			EFFECTS_AMIGA_LOOP
 		);
@@ -539,7 +539,7 @@ void effects_amigaBoltTurn(
 		1,
 		EFFECTS_AMIGA_METAL,
 		EFFECTS_AMIGA_METAL_SIZE,
-		(uint16_t)(random_next(50) + 150),
+		(uint16_t)(random_amigaSound(50) + 150),
 		9,
 		EFFECTS_AMIGA_LOOP
 	);
@@ -547,7 +547,7 @@ void effects_amigaBoltTurn(
 		2,
 		EFFECTS_AMIGA_METAL,
 		EFFECTS_AMIGA_METAL_SIZE,
-		(uint16_t)(random_next(50) + 150),
+		(uint16_t)(random_amigaSound(50) + 150),
 		9,
 		EFFECTS_AMIGA_LOOP
 	);
@@ -687,7 +687,7 @@ void effects_amigaStarter(void) {
 			channel,
 			EFFECTS_AMIGA_STARTER,
 			EFFECTS_AMIGA_STARTER_SIZE,
-			(uint16_t)(random_next(50) + 320),
+			(uint16_t)(random_amigaSound(50) + 320),
 			36,
 			EFFECTS_AMIGA_ONCE
 		);
@@ -923,7 +923,7 @@ void effects_amigaBump(void) {
 			channel,
 			EFFECTS_AMIGA_NOISE,
 			EFFECTS_AMIGA_NOISE_SIZE,
-			(uint16_t)(random_next(40) + 310),
+			(uint16_t)(random_amigaSound(40) + 310),
 			52,
 			EFFECTS_AMIGA_ONCE
 		);

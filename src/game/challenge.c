@@ -25,6 +25,7 @@
 #include <stdint.h>
 
 #include "game/amiga.h"
+#include "game/calendar.h"
 #include "game/cursor.h"
 #include "game/driving.h"
 #include "game/event.h"
@@ -45,13 +46,11 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define CHALLENGE_KIND_SCREEN 0x16	/**< Screen: drag race or road race. */
-#define CHALLENGE_DRAG_SCREEN 0x12	/**< Screen: the bets of a drag race. */
-#define CHALLENGE_ROAD_SCREEN 0x13	/**< Screen: the bet of a road race. */
-#define CHALLENGE_WAIT		  3000	/**< Ticks event_wait waits. */
-#define CHALLENGE_ANSWER	  800	/**< Ticks the player has to answer. */
-#define CHALLENGE_DRAG_TIME	  0x444 /**< Game clock: a drag race. */
-#define CHALLENGE_ROAD_TIME	  0x777 /**< Game clock: a road race. */
+#define CHALLENGE_KIND_SCREEN 0x16 /**< Screen: drag race or road race. */
+#define CHALLENGE_DRAG_SCREEN 0x12 /**< Screen: the bets of a drag race. */
+#define CHALLENGE_ROAD_SCREEN 0x13 /**< Screen: the bet of a road race. */
+#define CHALLENGE_WAIT		  3000 /**< Ticks event_wait waits. */
+#define CHALLENGE_ANSWER	  800  /**< Ticks the player has to answer. */
 
 /*
  * DS variables of driving (kept in the data segment image).
@@ -693,9 +692,10 @@ static void challenge__limitWear(
  ******************************************************************************/
 static int16_t challenge__begin(void) {
 	challenge__prepare();
-	globals_gameTime += exe_readS16(CHALLENGE_KIND) == CHALLENGE_DRAG
-		? CHALLENGE_DRAG_TIME
-		: CHALLENGE_ROAD_TIME;
+	calendar_spend(
+		exe_readS16(CHALLENGE_KIND) == CHALLENGE_DRAG ? CALENDAR_DRAG_RACE
+													  : CALENDAR_ROAD_RACE
+	);
 
 	return 2;
 }

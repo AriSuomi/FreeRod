@@ -752,7 +752,8 @@ static int16_t screen__amigaEvent(
  * \return	The selected event number.
  *
  * \details	Port of WaitEvent(1) (Amiga 19:01c6) for the manual
- * 			question and WaitEvent(5) for text. Each unit takes six signals.
+ * 			question and WaitEvent(5) for text. Each unit takes six signals
+ * 			and moves the game's clock on; mixed mode has the PC's clock.
  * 			A click beside the hotspots ends a text wait without a key.
  * 			Only the loop of AskManualQuestion (50:0000) cycles colors, once
  * 			a unit while the music is on.
@@ -804,7 +805,10 @@ static int16_t screen__amigaWait(
 		input_amigaNullEvent();
 
 		if (++signals % 6 == 0) {
-			globals_gameTime++;
+			if (amiga_rules()) {
+				globals_gameTime++;
+			}
+
 			if (pKey) {
 				int units = screen__timeout ? screen__timeout : SCREEN_CARET;
 

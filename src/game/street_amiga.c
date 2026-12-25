@@ -58,7 +58,6 @@
 #define STREET_AMIGA_FIRST	20	/**< WaitEvent units before the first car. */
 #define STREET_AMIGA_NEXT	40	/**< WaitEvent units otherwise. */
 #define STREET_AMIGA_SOON	5	/**< Units after the list was left. */
-#define STREET_AMIGA_LOOK	150 /**< Time units: looking under a hood. */
 #define STREET_AMIGA_BAY	110 /**< Units the engine bay shows (0x6e). */
 
 /*
@@ -765,7 +764,7 @@ void street_amigaVisit(void) {
 				if (looks < 1 && exe_readS16(STREET_NO_DRIVER) == 0) {
 					street__amigaUnderHood();
 					looks++;
-					globals_gameTime += STREET_AMIGA_LOOK;
+					calendar_spend(CALENDAR_LOOK);
 				} else {
 					screen_amigaMessage(STREET_AMIGA_LOOKED, 0);
 					street__amigaCar(STREET_AMIGA_OUT);

@@ -6,9 +6,9 @@
  *
  * \details	Time passes with the BIOS clock (18.2 ticks a second) since
  * 			the game started, plus globals_gameTime, which actions add
- * 			to. A day is 0x1998 = 6552 of these ticks, 6 minutes of
- * 			playing. The Amiga has only globals_gameTime, with 3600
- * 			units a day.
+ * 			to (calendar_spend). A day is 0x1998 = 6552 of these ticks, 6
+ * 			minutes of playing. The Amiga has only globals_gameTime, with
+ * 			3600 units a day. Mixed mode has the PC's clock and costs.
  *
  ******************************************************************************/
 
@@ -57,6 +57,7 @@
 #define CALENDAR_FIRST_WEEK	 0x5052 /**< DS: first week per month. */
 #define CALENDAR_STATUS_TEXT 0x505a /**< DS: calendar status text. */
 #define CALENDAR_WAIT_TICKS	 500	/**< Ticks calendar stays up. */
+#define CALENDAR_TUNING_RATE 3		/**< Clock ticks per BIOS tick tuned. */
 
 /*******************************************************************************
 ;
@@ -64,19 +65,56 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+/**
+ * What an action costs in both versions of the game.
+ */
+typedef struct calendar__time_tag {
+	int16_t pcTicks;	/**< Clock ticks, 6552 a day. */
+	int16_t amigaUnits; /**< Time units, 3600 a day. */
+} calendar__Time;
+
 /*******************************************************************************
 ;
 ;	S T A T I C   F U N C T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
 
-static int32_t calendar__elapsed(void);
-
 /*******************************************************************************
 ;
 ;	D A T A
 ;
 ;-----------------------------------------------------------------------------*/
+
+/**
+ * The costs by calendar_Cost. Constants in the code of both originals.
+ * 182 ticks are 100 units; only a bolt and the wires are a little off.
+ */
+static const calendar__Time calendar__costs[CALENDAR_COSTS] = {
+	{ 0x222,	 300	 }, /**< CALENDAR_TRIP */
+	{ 0x444,	 600	 }, /**< CALENDAR_BUY_CAR */
+	{ 0x222,	 300	 }, /**< CALENDAR_BUY_PART */
+	{ 0x888,	 1200  }, /**< CALENDAR_SELL_CAR */
+	{ 0x444,	 600	 }, /**< CALENDAR_SELL_PART */
+	{ 0x888,	 1200  }, /**< CALENDAR_PAINT */
+	{ 0x222,	 300	 }, /**< CALENDAR_STICKER */
+	{ 0x2220, 4800  }, /**< CALENDAR_ROOF */
+	{ 0x888,	 1200  }, /**< CALENDAR_BUMPER */
+	{ 0x444,	 600	 }, /**< CALENDAR_TIRES */
+	{ 0x666,	 900	 }, /**< CALENDAR_GEARBOX */
+	{ 0x888,	 1200  }, /**< CALENDAR_GEARBOX_MISFIT */
+	{ 0x666,	 900	 }, /**< CALENDAR_ENGINE */
+	{ 0x888,	 1200  }, /**< CALENDAR_ENGINE_MISFIT */
+	{ 0x333,	 450	 }, /**< CALENDAR_MANIFOLD */
+	{ 0x444,	 600	 }, /**< CALENDAR_MANIFOLD_MISFIT */
+	{ 0x199,	 225	 }, /**< CALENDAR_CARB */
+	{ 0x222,	 300	 }, /**< CALENDAR_CARB_MISFIT */
+	{ 0x36,	29	   }, /**< CALENDAR_BOLT */
+	{ 0x6d,	59	   }, /**< CALENDAR_WIRES */
+	{ 0x444,	 600	 }, /**< CALENDAR_TUNING */
+	{ 0x111,	 150	 }, /**< CALENDAR_LOOK */
+	{ 0x444,	 600	 }, /**< CALENDAR_DRAG_RACE */
+	{ 0x777,	 0x41a }, /**< CALENDAR_ROAD_RACE */
+};
 
 /*******************************************************************************
 ;
@@ -96,7 +134,7 @@ static int32_t calendar__elapsed(void);
 int16_t calendar_day(void) {
 	int32_t dayTicks =
 		amiga_rules() ? CALENDAR_AMIGA_DAY : CALENDAR_DAY_TICKS;
-	int32_t day = calendar__elapsed() / dayTicks;
+	int32_t day = calendar_elapsed() / dayTicks;
 
 	if (day > CALENDAR_LAST_DAY) {
 		day = CALENDAR_LAST_DAY;
@@ -194,7 +232,7 @@ void calendar_timeOfDay(
 	bool	amiga = amiga_rules();
 	int32_t dayTicks = amiga ? CALENDAR_AMIGA_DAY : CALENDAR_DAY_TICKS;
 	int		hourTicks = amiga ? CALENDAR_AMIGA_HOUR : CALENDAR_HOUR_TICKS;
-	int32_t elapsed = calendar__elapsed();
+	int32_t elapsed = calendar_elapsed();
 
 	if (elapsed > dayTicks * CALENDAR_LAST_DAY) {
 		elapsed = dayTicks * CALENDAR_LAST_DAY;
@@ -314,7 +352,7 @@ void calendar_checkEnd(void) {
  * 			clock of the machine.
  *
  ******************************************************************************/
-static int32_t calendar__elapsed(void) {
+int32_t calendar_elapsed(void) {
 	if (amiga_rules()) {
 		return (int32_t)globals_gameTime;
 	}
@@ -322,4 +360,82 @@ static int32_t calendar__elapsed(void) {
 	uint32_t now = globals_gameTime + globals_biosTicks;
 
 	return (int32_t)(now - globals_biosTicksAtStart);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the time since the start of the game.
+ *
+ * \param	elapsed			Clock ticks, or time units on the Amiga.
+ *
+ * \details	Not in the original; for a game loaded from an Amiga file,
+ * 			which holds the sum calendar_elapsed returns.
+ *
+ ******************************************************************************/
+void calendar_setElapsed(
+	uint32_t elapsed
+) {
+	globals_gameTime = elapsed;
+
+	if (!amiga_rules()) {
+		globals_biosTicksAtStart = globals_biosTicks;
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Get what an action costs.
+ *
+ * \param	cost			The action.
+ *
+ * \return	Clock ticks, or time units on the Amiga.
+ *
+ ******************************************************************************/
+int16_t calendar_cost(
+	calendar_Cost cost
+) {
+	const calendar__Time * pTime = &calendar__costs[cost];
+
+	return amiga_rules() ? pTime->amigaUnits : pTime->pcTicks;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Move the game's clock on by the time an action takes.
+ *
+ * \param	cost			The action.
+ *
+ * \details	Stands for the additions to DS:0x5fc (57:3a92 on the Amiga) in
+ * 			the code of both originals.
+ *
+ ******************************************************************************/
+void calendar_spend(
+	calendar_Cost cost
+) {
+	globals_gameTime += (uint32_t)calendar_cost(cost);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Move the game's clock on after tuning the engine.
+ *
+ * \param	startedAt		Low word of globals_biosTicks when it began.
+ *
+ * \details	The end of FUN_1000_7fb1: 3 ticks for each BIOS tick, in 16
+ * 			bits, at most 0x444. The Amiga (PC_1000_7fb1, 00300550) always
+ * 			adds the most.
+ *
+ ******************************************************************************/
+void calendar_spendTuning(
+	uint16_t startedAt
+) {
+	uint16_t most = (uint16_t)calendar_cost(CALENDAR_TUNING);
+	uint16_t spent = (uint16_t)(((uint16_t)globals_biosTicks - startedAt) *
+								CALENDAR_TUNING_RATE);
+
+	if (amiga_rules() || spent > most) {
+		spent = most;
+	}
+
+	globals_gameTime += spent;
 }

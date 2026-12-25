@@ -10,9 +10,9 @@
  * 			task each frame. WaitEvent counts 6 signals as one unit of its
  * 			timeout and of the game clock (57:0x3a92), so a unit is 0.1 s
  * 			on an NTSC Amiga (60 Hz, the default) and 0.12 s on a PAL one
- * 			(50 Hz, --pal). The port's vertical blank is the dos timer at
- * 			that rate (dos_setTimerRate). Amiga addresses are hunk:offset
- * 			(docs/amiga.md); hunk 57 is the data hunk.
+ * 			(50 Hz, --pal). The port's vertical blank is dos_blankStart.
+ * 			Amiga addresses are hunk:offset (docs/amiga.md); hunk 57 is the
+ * 			data hunk.
  *
  * 			Input reaches the game through input.device: the game adds a
  * 			handler (22:0000) in front of Intuition. In menus it turns the
@@ -505,8 +505,7 @@ void input_amigaInit(void) {
 	input__amigaBeam = 0;
 	input__amigaFrames = 0;
 	input__amigaSignal = false;
-	dos_setTimerRate(input__amigaRate);
-	dos_setTimerHandler(input__amigaVerticalBlank);
+	dos_blankStart(input__amigaRate, input__amigaVerticalBlank);
 	input__amigaAddServer();
 	input__amigaAddHandler();
 }
@@ -532,7 +531,7 @@ void input_amigaShutdown(void) {
 	}
 
 	if (input__amigaServerAdded) {
-		dos_setTimerHandler(NULL);
+		dos_blankStop();
 	}
 }
 

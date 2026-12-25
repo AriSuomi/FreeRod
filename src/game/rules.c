@@ -5,11 +5,11 @@
  * \brief	Prints the rules of the running mode for comparisons.
  *
  * \details	Not in the original. --rules-test prints as text what the game
- * 			calculates with: parts, opponents, bets, models, and the top
- * 			speed and driving record of every model with every size of
- * 			engine, transmission and manifold. Mixed mode must print the
- * 			same as PC mode (docs/amiga.md, step A10.2). Nothing here may
- * 			depend on a random number: the modes draw paints differently.
+ * 			calculates with: the time actions take, parts, opponents, bets,
+ * 			models, and the top speed and driving record of every model with
+ * 			every size of engine, transmission and manifold. Mixed mode must
+ * 			print the same as PC mode (docs/amiga.md, "A10"). Nothing here
+ * 			may depend on a random number: the modes draw paints differently.
  *
  ******************************************************************************/
 
@@ -25,6 +25,7 @@
 #include <stdio.h> /* snprintf only */
 #include <string.h>
 
+#include "game/calendar.h"
 #include "game/cars.h"
 #include "game/driving.h"
 #include "game/exe.h"
@@ -52,6 +53,9 @@
 
 #define RULES_SEED	   1 /**< Seed for a new game: 0 would never pick a car. */
 
+#define RULES_TUNINGS  8  /**< Times to tune the engine for. */
+#define RULES_TUNED	   60 /**< BIOS ticks from one of them to the next. */
+
 /** Bytes of a driving record. */
 #define RULES_RECORD \
 	(DRIVING_GEAR_RECORDS + DRIVING_GEAR_COUNT * DRIVING_GEAR_SIZE)
@@ -74,6 +78,8 @@ typedef struct rules__variant_tag {
 ;	S T A T I C   F U N C T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+static void rules__clock(void);
 
 static void rules__parts(void);
 
@@ -136,10 +142,86 @@ void rules_test(void) {
 	globals_randomSeed2 = RULES_SEED;
 	globals_randomSeed3 = RULES_SEED;
 	game_initNewGame();
+	rules__clock();
 	rules__parts();
 	rules__opponents();
 	rules__models();
 	rules__cars();
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Print what each action costs and the clock after it.
+ *
+ * \details	Time does not pass by itself here. The engine is tuned for 0 to
+ * 			23 seconds. The last line is the end of the summer: the first
+ * 			time with globals_endFlags set.
+ *
+ ******************************************************************************/
+static void rules__clock(void) {
+	uint32_t started = globals_biosTicks;
+
+	calendar_setElapsed(0);
+
+	for (int cost = 0; cost < CALENDAR_COSTS; cost++) {
+		uint16_t hour;
+		uint16_t minute;
+
+		calendar_spend((calendar_Cost)cost);
+		calendar_timeOfDay(&hour, &minute);
+
+		int length = snprintf(
+			rules__line,
+			sizeof rules__line,
+			"cost %d time %d clock %ld day %d hour %u minute %u",
+			cost,
+			calendar_cost((calendar_Cost)cost),
+			(long)calendar_elapsed(),
+			calendar_day(),
+			(unsigned)hour,
+			(unsigned)minute
+		);
+
+		rules__print(length, 0);
+	}
+
+	for (int tuning = 0; tuning < RULES_TUNINGS; tuning++) {
+		uint32_t before = globals_gameTime;
+		uint32_t ticks = (uint32_t)(tuning * RULES_TUNED);
+
+		globals_biosTicks = started + ticks;
+		calendar_spendTuning((uint16_t)started);
+
+		int length = snprintf(
+			rules__line,
+			sizeof rules__line,
+			"tuning ticks %lu time %lu",
+			(unsigned long)ticks,
+			(unsigned long)(globals_gameTime - before)
+		);
+
+		rules__print(length, 0);
+	}
+
+	globals_biosTicks = started;
+	calendar_setElapsed(0);
+	globals_endFlags = 0;
+
+	while (globals_endFlags == 0) {
+		globals_gameTime++;
+		calendar_checkEnd();
+	}
+
+	int length = snprintf(
+		rules__line,
+		sizeof rules__line,
+		"summer ends at %ld",
+		(long)calendar_elapsed()
+	);
+
+	rules__print(length, 0);
+	globals_endFlags = 0;
+	calendar_setElapsed(0);
 }
 
 /** ****************************************************************************

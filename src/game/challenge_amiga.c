@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include "game/amiga.h"
+#include "game/calendar.h"
 #include "game/drive.h"
 #include "game/driving.h"
 #include "game/exe.h"
@@ -39,15 +40,12 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define CHALLENGE_AMIGA_HUNK	  57  /**< The data hunk. */
-#define CHALLENGE_AMIGA_DRAG	  18  /**< Screen 0x12: bets, drag race. */
-#define CHALLENGE_AMIGA_ROAD	  19  /**< Screen 0x13: bets, road race. */
-#define CHALLENGE_AMIGA_KIND	  20  /**< Screen 0x14: drag or road race. */
-#define CHALLENGE_AMIGA_WAIT	  110 /**< WaitEvent units (0x6e). */
-#define CHALLENGE_AMIGA_PAGE	  2	  /**< Under the buttons. */
-
-#define CHALLENGE_AMIGA_DRAG_TIME 600	/**< Game clock: a drag race. */
-#define CHALLENGE_AMIGA_ROAD_TIME 0x41a /**< Game clock: a road race. */
+#define CHALLENGE_AMIGA_HUNK 57	 /**< The data hunk. */
+#define CHALLENGE_AMIGA_DRAG 18	 /**< Screen 0x12: bets, drag race. */
+#define CHALLENGE_AMIGA_ROAD 19	 /**< Screen 0x13: bets, road race. */
+#define CHALLENGE_AMIGA_KIND 20	 /**< Screen 0x14: drag or road race. */
+#define CHALLENGE_AMIGA_WAIT 110 /**< WaitEvent units (0x6e). */
+#define CHALLENGE_AMIGA_PAGE 2	 /**< Under the buttons. */
 
 /*
  * The rectangle SaveScreenRect(0x12) keeps, with the button frames.
@@ -321,9 +319,10 @@ static int16_t challenge__amigaBegin(void) {
 	(void)drive_amigaRun();
 	exe_writeU16(DRIVING_RIVAL_AD, adAt);
 	challenge_wearCar();
-	globals_gameTime += exe_readS16(CHALLENGE_KIND) == CHALLENGE_DRAG
-		? CHALLENGE_AMIGA_DRAG_TIME
-		: CHALLENGE_AMIGA_ROAD_TIME;
+	calendar_spend(
+		exe_readS16(CHALLENGE_KIND) == CHALLENGE_DRAG ? CALENDAR_DRAG_RACE
+													  : CALENDAR_ROAD_RACE
+	);
 
 	return 2;
 }

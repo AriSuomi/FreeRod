@@ -57,4 +57,8 @@ void random_amigaRuntimeSeed(
 	int16_t seed
 );
 
+int16_t random_amigaSound(
+	int16_t range
+);
+
 #endif // GAME_RANDOM_H_INCLUDED

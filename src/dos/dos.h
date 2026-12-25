@@ -82,13 +82,16 @@ void dos_setTimerDivisor(
 	uint16_t divisor
 );
 
-void dos_setTimerRate(
-	uint16_t hertz
-);
-
 void dos_setTimerHandler(
 	dos_TimerHandler pHandler
 );
+
+void dos_blankStart(
+	uint16_t		 hertz,
+	dos_TimerHandler pHandler
+);
+
+void dos_blankStop(void);
 
 void dos_intervalStart(
 	uint32_t		 clockHz,

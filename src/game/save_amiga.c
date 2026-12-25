@@ -34,6 +34,7 @@
 
 #include "game/amiga.h"
 #include "game/amigads.h"
+#include "game/calendar.h"
 #include "game/cars.h"
 #include "game/exe.h"
 #include "game/game.h"
@@ -944,7 +945,7 @@ static bool save__amigaWrite(
 		save__amigaPut(&stream, pAd[RACE_AD_NEW_CAR], 1);
 	}
 
-	save__amigaPut(&stream, globals_gameTime, 4);
+	save__amigaPut(&stream, (uint32_t)calendar_elapsed(), 4);
 	save__amigaPut(&stream, exe_readU16(SAVE_AMIGA_ROUTE), 2);
 
 	return !stream.failed &&
@@ -1043,7 +1044,7 @@ static bool save__amigaRead(
 		pAd[RACE_AD_NEW_CAR] = (uint8_t)save__amigaGet(&stream, 1);
 	}
 
-	globals_gameTime = save__amigaGet(&stream, 4);
+	calendar_setElapsed(save__amigaGet(&stream, 4));
 
 	int16_t route = save__amigaIndex(&stream, 2, SAVE_AMIGA_ROUTES);
 
