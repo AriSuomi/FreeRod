@@ -2,7 +2,8 @@
  *
  * \file	save_amiga.c
  *
- * \brief	Amiga mode: saved games in the original's file format.
+ * \brief	Amiga mode: saved games in the original's file format, and the
+ * 			same screens on the PC's files in mixed mode.
  *
  * \details	A saved game (StreetRodA.sav .. StreetRodO.sav) holds, in this
  * 			order and big-endian: 46 bytes of state from 57:6438 (the
@@ -16,6 +17,8 @@
  * 			that is not zero only says that a record follows.
  * 			The game state itself keeps the PC's layout (state.h), so
  * 			every field is converted here.
+ * 			Mixed mode has the PC's rules and files (HOTROD1.SAV ..
+ * 			HOTROD15.SAV, see save.c), so that PC saves can be copied in.
  *
  ******************************************************************************/
 
@@ -200,6 +203,22 @@ static bool save__amigaRead(
 	bool *		 pOpened
 );
 
+static bool save__amigaLoadFile(
+	const char * pName,
+	bool *		 pOpened
+);
+
+static bool save__amigaPartsFit(
+	uint16_t part
+);
+
+static bool save__amigaCarsFit(
+	uint16_t car,
+	bool	 single
+);
+
+static bool save__amigaStateFits(void);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -290,7 +309,7 @@ int16_t save_amigaLoad(void) {
 
 	save__amigaFileName(slot, name, sizeof name);
 
-	if (save__amigaRead(name, &opened)) {
+	if (save__amigaLoadFile(name, &opened)) {
 		return 0;
 	}
 
@@ -390,7 +409,15 @@ void save_amigaSave(void) {
 			blank ? save__amigaNames[selected] : typed
 		);
 
-		if (save__amigaWrite(name)) {
+		bool written;
+
+		if (amiga_rules()) {
+			written = save__amigaWrite(name);
+		} else {
+			written = save_write(name);
+		}
+
+		if (written) {
 			return;
 		}
 
@@ -405,7 +432,8 @@ void save_amigaSave(void) {
  * \brief	The file name of a slot.
  *
  * \param	slot			Slot, 0..14.
- * \param	pName			Output: "StreetRodA.sav" for slot 0.
+ * \param	pName			Output: "StreetRodA.sav" for slot 0, in mixed mode
+ * 							"HOTROD1.SAV".
  * \param	size			Bytes of pName.
  *
  * \details	The original changes the letter in the text at 57:42ca.
@@ -416,6 +444,11 @@ static void save__amigaFileName(
 	char * pName,
 	size_t size
 ) {
+	if (!amiga_rules()) {
+		save_fileName((int16_t)(slot + 1), pName, size);
+		return;
+	}
+
 	const char * pText =
 		amigads_text(amiga_readU32(SAVE_AMIGA_DATA, SAVE_AMIGA_FILE));
 
@@ -435,13 +468,15 @@ static void save__amigaFileName(
  * \return	Names in save__amigaList.
  *
  * \details	Port of ScanSaveSlots (Amiga 44:0388). A slot holds a game
- * 			when its file has the 46-byte header.
+ * 			when its file has the 46-byte header (36 bytes in a PC file).
+ * 			Both headers start with the name.
  *
  ******************************************************************************/
 static int save__amigaScan(
 	bool withEmpty
 ) {
-	int count = 0;
+	size_t header = amiga_rules() ? SAVE_AMIGA_HEADER : SAVE_HEADER_SIZE;
+	int	   count = 0;
 
 	for (int slot = 0; slot < SAVE_AMIGA_SLOTS; slot++) {
 		char * pSlot = save__amigaNames[slot];
@@ -451,7 +486,7 @@ static int save__amigaScan(
 		save__amigaFileName(slot, name, sizeof name);
 
 		const uint8_t * pFile = plat_readSave(name, &size);
-		bool			used = pFile && size >= SAVE_AMIGA_HEADER;
+		bool			used = pFile && size >= header;
 
 		memset(pSlot, 0, SAVE_AMIGA_NAME);
 
@@ -965,8 +1000,7 @@ static bool save__amigaWrite(
  *
  * \details	Part of LoadGame (Amiga 44:0702..080c): the header, then the
  * 			record tables are reset (44:0236) and the cars and parts read
- * 			into new records, then the rest. The car paint is set and the
- * 			road is laid along the saved route.
+ * 			into new records, then the rest.
  *
  ******************************************************************************/
 static bool save__amigaRead(
@@ -1054,14 +1088,151 @@ static bool save__amigaRead(
 		return false;
 	}
 
-	uint16_t active = exe_readU16(STATE_CAR);
-
-	if (active != 0) {
-		video_amigaSetCarPaint(*exe_data((uint16_t)(active + STATE_CAR_PAINT)));
-	}
-
 	exe_writeU16(SAVE_AMIGA_ROUTE, (uint16_t)route);
-	road_build(route);
 
 	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Load a saved game of the mode's own format.
+ *
+ * \param	pName			File name.
+ * \param	pOpened			Output: whether the file was there.
+ *
+ * \retval	true	Loaded.
+ * \retval	false	The file is missing, too short or damaged; the game
+ *					state may be partly overwritten.
+ *
+ * \details	End of LoadGame (Amiga 44:05d0): the car paint is set
+ * 			and the road is laid along the saved route. A PC file has the
+ * 			King in the PC's paint 0. Mixed mode gives him the Amiga's, as
+ * 			in a new game (game__makeAds).
+ *
+ ******************************************************************************/
+static bool save__amigaLoadFile(
+	const char * pName,
+	bool *		 pOpened
+) {
+	if (amiga_rules()) {
+		if (!save__amigaRead(pName, pOpened)) {
+			return false;
+		}
+	} else {
+		if (!save_read(pName, pOpened) || !save__amigaStateFits()) {
+			return false;
+		}
+
+		uint16_t king = STATE_ADS + STREET_NOBODY * STATE_AD_SIZE;
+
+		*exe_data((uint16_t)(king + STATE_AD_COLOR)) = GAME_AMIGA_LAST_PAINT;
+	}
+
+	uint16_t car = exe_readU16(STATE_CAR);
+
+	if (car != 0) {
+		video_amigaSetCarPaint(*exe_data((uint16_t)(car + STATE_CAR_PAINT)));
+	}
+
+	road_build(exe_readS16(SAVE_AMIGA_ROUTE));
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tell whether the parts of a chain exist.
+ *
+ * \param	part			DS offset of the first part record, or 0.
+ *
+ * \retval	true	All are in the parts table.
+ * \retval	false	One is not.
+ *
+ ******************************************************************************/
+static bool save__amigaPartsFit(
+	uint16_t part
+) {
+	while (part != 0) {
+		if (exe_readU16((uint16_t)(part + STATE_PART_VALUE)) >=
+			STATE_PARTS_COUNT) {
+			return false;
+		}
+
+		part = exe_readU16((uint16_t)(part + STATE_PART_NEXT));
+	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tell whether the cars of a chain and their parts exist.
+ *
+ * \param	car				DS offset of the first car record, or 0.
+ * \param	single			true: only this car (the car in use).
+ *
+ * \retval	true	All models, paints and parts are in their tables.
+ * \retval	false	One is not.
+ *
+ ******************************************************************************/
+static bool save__amigaCarsFit(
+	uint16_t car,
+	bool	 single
+) {
+	while (car != 0) {
+		uint16_t model = exe_readU16((uint16_t)(car + STATE_CAR_MODEL));
+		uint8_t	 paint = *exe_data((uint16_t)(car + STATE_CAR_PAINT));
+
+		if (model >= SAVE_AMIGA_MODELS || paint >= SAVE_AMIGA_PAINTS) {
+			return false;
+		}
+
+		for (int slot = 0; slot < SAVE_AMIGA_PART_SLOTS; slot++) {
+			int slotAt = car + STATE_CAR_GEARBOX + slot * 2;
+
+			if (!save__amigaPartsFit(exe_readU16((uint16_t)slotAt))) {
+				return false;
+			}
+		}
+
+		if (single) {
+			break;
+		}
+
+		car = exe_readU16((uint16_t)(car + STATE_CAR_NEXT));
+	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tell whether a game loaded from a PC file can be shown.
+ *
+ * \retval	true	All models, paints, parts and the route exist.
+ * \retval	false	The file is damaged.
+ *
+ * \details	Not in the original. PC mode trusts its files as the original
+ * 			does. The Amiga's screens use these numbers as indexes, so
+ * 			mixed mode refuses the same files as save__amigaRead.
+ *
+ ******************************************************************************/
+static bool save__amigaStateFits(void) {
+	if (!save__amigaCarsFit(exe_readU16(STATE_CAR), true) ||
+		!save__amigaCarsFit(exe_readU16(STATE_STORED_CARS), false) ||
+		!save__amigaPartsFit(exe_readU16(STATE_SPARE_PARTS))) {
+		return false;
+	}
+
+	for (int index = 0; index < SAVE_AMIGA_OPPONENTS; index++) {
+		int		 record = STATE_ADS + index * STATE_AD_SIZE;
+		uint16_t model = exe_readU16((uint16_t)(record + STATE_AD_CAR));
+		uint8_t	 paint = *exe_data((uint16_t)(record + STATE_AD_COLOR));
+
+		if (model >= SAVE_AMIGA_MODELS || paint >= SAVE_AMIGA_PAINTS) {
+			return false;
+		}
+	}
+
+	return exe_readU16(SAVE_AMIGA_ROUTE) < SAVE_AMIGA_ROUTES;
 }

@@ -67,7 +67,6 @@
 #define GAME_TEXT_NOT_FREE	  0x199f /**< Message: no money for gas. */
 #define GAME_TEXT_TANK_FULL	  0x19b1 /**< Message: the tank is full. */
 #define GAME_AMIGA_LAST_MODEL 25	 /**< Model of ad record 21. */
-#define GAME_AMIGA_LAST_PAINT 13	 /**< Paint of ad record 21. */
 #define GAME_LOW_GAS		  8		 /**< Gas needed for the street. */
 #define GAME_TANK_FULL		  0x8c	 /**< Gas at which the tank is full. */
 #define GAME_NAME_PICTURE	  0x3f8	 /**< Resource of the name screen. */
