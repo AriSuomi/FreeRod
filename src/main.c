@@ -25,6 +25,11 @@
  * 			--amiga				Amiga mode: use the Amiga files
  * 								(docs/amiga.md), opening, question, name and
  * 								resource viewer
+ * 			--amiga-looks		mixed mode, not finished: the Amiga's looks
+ * 								and sound with the PC's rules. Reads the PC
+ * 								files (--data) and the Amiga files
+ * 			--amiga-data DIR	folder with the Amiga files (default:
+ * 								original/Amiga)
  * 			--saves DIR			folder for saved games (default: saves)
  * 			--mod DIR			folder with replacement PNGs, e.g.
  * 								mods/hires (lib1/000.png, ...); Amiga
@@ -101,6 +106,8 @@
  * 								moves through the input handler, log the
  * 								window's messages, the pointer and the
  * 								driving bits and exit
+ * 			--rules-test		print prices, speeds and driving records of
+ * 								the mode's rules as text and exit
  * 			--palette-test		Amiga mode: run the color functions
  * 								(fades, car paint, nearest colors,
  * 								screen flags), log the colors and exit
@@ -137,6 +144,7 @@
 #include "game/question.h"
 #include "game/random.h"
 #include "game/race.h"
+#include "game/rules.h"
 #include "game/save.h"
 #include "game/screen.h"
 #include "game/video.h"
@@ -173,7 +181,9 @@
  */
 typedef struct main__options_tag {
 	const char * pDataDir;	  /**< Folder with the game files. */
+	const char * pAmigaDir;	  /**< Folder with the Amiga files. */
 	bool		 amiga;		  /**< Use the Amiga files. */
+	bool		 mixed;		  /**< With the PC's rules. */
 	const char * pSaveDir;	  /**< Folder for saved games. */
 	const char * pModDir;	  /**< Replacement folder, or NULL. */
 	const char * pScreenshot; /**< Screenshot file, or NULL. */
@@ -205,6 +215,7 @@ typedef struct main__options_tag {
 	bool		 timingTest;  /**< Measure the clock and exit. */
 	bool		 inputTest;	  /**< Test the Amiga input and exit. */
 	bool		 paletteTest; /**< Test the Amiga colors and exit. */
+	bool		 rulesTest;	  /**< Print the rules and exit. */
 	bool		 showVersion; /**< Print the version and exit. */
 } main__Options;
 
@@ -262,6 +273,12 @@ typedef struct main__poke_tag {
 ;-----------------------------------------------------------------------------*/
 
 static void main__exitGame(void);
+
+static bool main__loadModels(void);
+
+static int main__rulesTest(
+	bool amiga
+);
 
 static void main__testHook(void);
 
@@ -387,7 +404,7 @@ static int main__amigaPalette = -1;
  * Amiga mode: the replacement folder, the amiga subfolder of --mod.
  */
 static char main__amigaModDir[512];
-static char main__amigaSaveDir[512]; /**< The saves of the Amiga mode. */
+static char main__amigaSaveDir[512]; /**< Saves with Amiga looks. */
 
 /*******************************************************************************
 ;
@@ -426,7 +443,9 @@ int main(
 ) {
 	main__Options options = {
 		.pDataDir = NULL,
+		.pAmigaDir = NULL,
 		.amiga = false,
+		.mixed = false,
 		.pSaveDir = "saves",
 		.pModDir = NULL,
 		.pScreenshot = NULL,
@@ -455,6 +474,7 @@ int main(
 		.timingTest = false,
 		.inputTest = false,
 		.paletteTest = false,
+		.rulesTest = false,
 		.showVersion = false,
 	};
 
@@ -471,17 +491,29 @@ int main(
 		return 0;
 	}
 
-	if (!options.pDataDir) {
-		options.pDataDir = options.amiga ? "original/Amiga" : "original";
+	if (!options.pAmigaDir) {
+		/* With --amiga alone, --data names the Amiga files. */
+		bool only = options.amiga && !options.mixed && options.pDataDir;
+
+		options.pAmigaDir = only ? options.pDataDir : "original/Amiga";
 	}
 
-	plat_setDataDir(options.pDataDir);
+	if (!options.pDataDir) {
+		options.pDataDir = "original";
+	}
+
+	plat_setDataDir(PLAT_FOLDER_PC, options.pDataDir);
+	plat_setDataDir(PLAT_FOLDER_AMIGA, options.pAmigaDir);
+
+	if (options.mixed) {
+		amiga_usePcRules();
+	}
 
 	if (options.amiga) {
 		snprintf(
 			main__amigaSaveDir,
 			sizeof main__amigaSaveDir,
-			"%s/amiga",
+			options.mixed ? "%s/mixed" : "%s/amiga",
 			options.pSaveDir
 		);
 		options.pSaveDir = main__amigaSaveDir;
@@ -489,6 +521,10 @@ int main(
 
 	plat_setSaveDir(options.pSaveDir);
 	plat_setTestClock(options.fixedClock, options.seed);
+
+	if (options.rulesTest) {
+		return main__rulesTest(options.amiga);
+	}
 
 	if (!plat_init(MAIN_TITLE, options.windowScale, options.renderScale)) {
 		return 1;
@@ -546,7 +582,7 @@ int main(
 	if (options.amiga && !amiga_load()) {
 		plat_log(
 			"could not load the Amiga program from %s",
-			options.pDataDir
+			options.pAmigaDir
 		);
 		plat_shutdown();
 		return 1;
@@ -588,7 +624,7 @@ int main(
 	if (!lib_open()) {
 		plat_log(
 			"could not load the graphics libraries from %s",
-			options.pDataDir
+			options.amiga ? options.pAmigaDir : options.pDataDir
 		);
 		input_shutdown();
 		plat_shutdown();
@@ -642,7 +678,7 @@ int main(
 			music_amigaStartRandom();
 		}
 
-		bool models = hotdata_amigaLoadModels();
+		bool models = main__loadModels();
 
 		hotdata_loadHallOfFame();
 
@@ -663,7 +699,7 @@ int main(
 			plat_log("Amiga manual answer %s", correct ? "correct" : "wrong");
 		}
 		if (!models) {
-			plat_log("Cannot load Amiga car models from SR_data");
+			plat_log("cannot load the car models");
 		} else {
 			int16_t result = game_amigaRun();
 
@@ -995,6 +1031,16 @@ static bool main__parseOptions(
 			continue;
 		}
 
+		if (strcmp(pOption, "--amiga-looks") == 0) {
+			pOptions->mixed = true;
+			continue;
+		}
+
+		if (strcmp(pOption, "--rules-test") == 0) {
+			pOptions->rulesTest = true;
+			continue;
+		}
+
 		if (strcmp(pOption, "--pal") == 0) {
 			pOptions->pal = true;
 			continue;
@@ -1031,6 +1077,8 @@ static bool main__parseOptions(
 
 		if (strcmp(pOption, "--data") == 0) {
 			pOptions->pDataDir = pValue;
+		} else if (strcmp(pOption, "--amiga-data") == 0) {
+			pOptions->pAmigaDir = pValue;
 		} else if (strcmp(pOption, "--saves") == 0) {
 			pOptions->pSaveDir = pValue;
 		} else if (strcmp(pOption, "--mod") == 0) {
@@ -1178,6 +1226,14 @@ static bool main__parseOptions(
 		}
 	}
 
+	if (pOptions->amiga && pOptions->mixed) {
+		plat_log("use --amiga or --amiga-looks, not both");
+		return false;
+	}
+
+	/* Mixed mode is Amiga mode with other rules. */
+	pOptions->amiga = pOptions->amiga || pOptions->mixed;
+
 	if (pOptions->fixedClock && pOptions->pSoundWav) {
 		plat_log("--fixed-clock disables audio playback and --sound-wav");
 		return false;
@@ -1189,11 +1245,13 @@ static bool main__parseOptions(
 		return false;
 	}
 
+	bool amigaOnly = pOptions->amiga && !pOptions->mixed;
+
 	if (pOptions->pStateDump &&
-		(pOptions->shotAt < 0 || pOptions->viewerOnly || pOptions->amiga ||
+		(pOptions->shotAt < 0 || pOptions->viewerOnly || amigaOnly ||
 		 pOptions->timingTest || pOptions->inputTest ||
 		 pOptions->paletteTest || pOptions->soundTest)) {
-		plat_log("--state-dump requires --shot-at in the PC game");
+		plat_log("--state-dump requires --shot-at, and not --amiga");
 		return false;
 	}
 
@@ -1203,6 +1261,50 @@ static bool main__parseOptions(
 	}
 
 	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Load the opponents, bets and car models of the mode.
+ *
+ * \retval	true	Loaded.
+ * \retval	false	A file is missing or wrong.
+ *
+ * \details	PC: Hot_data. Amiga: SR_data. Mixed: Hot_data for the rules, then
+ * 			the looks from SR_data.
+ *
+ ******************************************************************************/
+static bool main__loadModels(void) {
+	bool rules = amiga_rules() || hotdata_load();
+
+	return rules && (!amiga_looks() || hotdata_amigaLoadModels());
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Print the rules of the mode (--rules-test), without a window.
+ *
+ * \param	amiga			Amiga or mixed mode.
+ *
+ * \return	Exit code: 0, or 1 when the files could not be loaded.
+ *
+ * \details	Not in the original. Mixed mode must print the same as PC mode.
+ *
+ ******************************************************************************/
+static int main__rulesTest(
+	bool amiga
+) {
+	bool program = !amiga || amiga_load();
+	bool loaded = program && exe_load() && main__loadModels();
+
+	if (loaded) {
+		rules_test();
+	}
+
+	exe_unload();
+	amiga_unload();
+
+	return loaded ? 0 : 1;
 }
 
 /** ****************************************************************************

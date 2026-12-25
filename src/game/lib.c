@@ -255,7 +255,7 @@ bool lib_open(void) {
 
 		lib__files[index] = amiga
 			? amiga_loadFile(pFile->pFileName, pFile->disk, &size)
-			: plat_loadFile(pFile->pFileName, &size);
+			: plat_loadFile(PLAT_FOLDER_PC, pFile->pFileName, &size);
 
 		if (!lib__files[index]) {
 			lib_close();

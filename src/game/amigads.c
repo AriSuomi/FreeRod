@@ -82,6 +82,12 @@ typedef enum amigads__kind_tag {
 	AMIGADS_RESOURCES, /**< length PC resource numbers from Amiga ones. */
 } amigads__Kind;
 
+/** Who supplies a row in mixed mode. */
+typedef enum amigads__part_tag {
+	AMIGADS_LOOKS, /**< The Amiga program. */
+	AMIGADS_RULES, /**< Sr.exe. */
+} amigads__Part;
+
 /** A row of amigads_table.inc. */
 typedef struct amigads__row_tag {
 	amigads__Kind kind;		   /**< What is copied. */
@@ -89,6 +95,7 @@ typedef struct amigads__row_tag {
 	uint16_t	  length;	   /**< Bytes; entries for the last two kinds. */
 	uint8_t		  hunk;		   /**< Amiga hunk. */
 	uint16_t	  amigaOffset; /**< Offset in the hunk, or the value. */
+	amigads__Part part;		   /**< Who supplies it in mixed mode. */
 } amigads__Row;
 
 /*******************************************************************************
@@ -96,6 +103,11 @@ typedef struct amigads__row_tag {
 ;	S T A T I C   F U N C T I O N S
 ;
 ;-----------------------------------------------------------------------------*/
+
+static int amigads__copyRows(
+	uint8_t * pImage,
+	bool	  looksOnly
+);
 
 static bool amigads__copyRow(
 	uint8_t *			 pImage,
@@ -206,11 +218,58 @@ static const uint8_t amigads__subtypeMask[AMIGADS_PART_KINDS] = {
 int amigads_build(
 	uint8_t * pImage
 ) {
+	int problems = amigads__copyRows(pImage, false);
+
+	problems += amigads__parts(pImage);
+	problems += amigads__kindBytes(pImage);
+
+	return problems;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Lay the looks of the Amiga program over the PC's data segment.
+ *
+ * \param	pImage			The 64 KB image, as Sr.exe has it.
+ *
+ * \return	Regions that could not be filled; each is logged.
+ *
+ * \details	For mixed mode: texts, pointers to them, resource numbers and
+ * 			the places of things on Amiga pictures. The rest stays, with the
+ * 			parts table. Not in the original.
+ *
+ ******************************************************************************/
+int amigads_addLooks(
+	uint8_t * pImage
+) {
+	int problems = amigads__copyRows(pImage, true);
+
+	return problems + amigads__kindBytes(pImage);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Fill the image from the rows of amigads_table.inc.
+ *
+ * \param	pImage			The image.
+ * \param	looksOnly		Leave the AMIGADS_RULES rows out.
+ *
+ * \return	Rows that could not be filled; each is logged.
+ *
+ ******************************************************************************/
+static int amigads__copyRows(
+	uint8_t * pImage,
+	bool	  looksOnly
+) {
 	int problems = 0;
 
 	for (int index = 0; index < AMIGADS_ROW_COUNT; index++) {
 		const amigads__Row * pRow = &amigads__rows[index];
 		bool				 done = false;
+
+		if (looksOnly && pRow->part == AMIGADS_RULES) {
+			continue;
+		}
 
 		if (pRow->kind == AMIGADS_POINTERS) {
 			done = amigads__pointers(pImage, pRow);
@@ -229,9 +288,6 @@ int amigads_build(
 			problems++;
 		}
 	}
-
-	problems += amigads__parts(pImage);
-	problems += amigads__kindBytes(pImage);
 
 	return problems;
 }

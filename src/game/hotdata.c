@@ -81,6 +81,18 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+static void hotdata__amigaRules(
+	const uint8_t * pFile
+);
+
+static uint16_t hotdata__amigaFitted(
+	unsigned bits
+);
+
+static uint16_t hotdata__betAt(
+	int word
+);
+
 /*******************************************************************************
 ;
 ;	D A T A
@@ -116,7 +128,8 @@ static uint16_t hotdata__drivers[HOTDATA_AMIGA_DRIVER_COUNT][2];
  ******************************************************************************/
 bool hotdata_load(void) {
 	size_t			fileSize;
-	const uint8_t * pFile = plat_loadFile(HOTDATA_FILE, &fileSize);
+	const uint8_t * pFile =
+		plat_loadFile(PLAT_FOLDER_PC, HOTDATA_FILE, &fileSize);
 
 	if (!pFile) {
 		plat_log("cannot read %s", HOTDATA_FILE);
@@ -178,7 +191,7 @@ void hotdata_loadHallOfFame(void) {
 	);
 
 	if (!pFile && !amiga) {
-		pFile = plat_loadFile(HOTDATA_HALL_FILE, &fileSize);
+		pFile = plat_loadFile(PLAT_FOLDER_PC, HOTDATA_HALL_FILE, &fileSize);
 	}
 
 	exe_writeU16(HOTDATA_HALL_COUNT, 0);
@@ -235,7 +248,8 @@ void hotdata_loadHallOfFame(void) {
  * 			rectangles of 57:54b4, block ten their names. Keep the low
  * 			three kind bits where game_makeAd reads them. Repack the
  * 			fitted parts for cars_create and resolve the ad offsets in
- * 			block eleven.
+ * 			block eleven. In mixed mode the levels, bets, prices, classes
+ * 			and fitted parts of hotdata_load stay (hotdata__amigaRules).
  *
  ******************************************************************************/
 bool hotdata_amigaLoadModels(void) {
@@ -275,21 +289,8 @@ bool hotdata_amigaLoadModels(void) {
 		HOTDATA_AMIGA_COUNT * 6
 	);
 
-	int				margins = HOTDATA_POWER_WORDS + HOTDATA_MARGINS_WORDS;
-	const uint8_t * pBets = pFile + HOTDATA_AMIGA_BETS;
-
-	for (int word = 0; word < margins + HOTDATA_ODDS_WORDS; word++) {
-		int target = HOTDATA_POWER + word * 2;
-
-		if (word >= margins) {
-			target = HOTDATA_ODDS + (word - margins) * 2;
-		} else if (word >= HOTDATA_POWER_WORDS) {
-			target = HOTDATA_MARGINS + (word - HOTDATA_POWER_WORDS) * 2;
-		}
-		exe_writeU16(
-			(uint16_t)target,
-			(uint16_t)((pBets[word * 2] << 8) | pBets[word * 2 + 1])
-		);
+	if (amiga_rules()) {
+		hotdata__amigaRules(pFile);
 	}
 	for (int sticker = 0; sticker < HOTDATA_AMIGA_STICKER_COUNT; sticker++) {
 		const uint8_t * pRecord = pFile + HOTDATA_AMIGA_DECALS + sticker * 16;
@@ -320,25 +321,16 @@ bool hotdata_amigaLoadModels(void) {
 		hotdata__drivers[driver][0] = (uint16_t)name;
 		hotdata__drivers[driver][1] =
 			(uint16_t)((pRecord[4] << 8) | pRecord[5]);
-		*exe_data((uint16_t)(STATE_ADS + driver * STATE_AD_SIZE)) = pRecord[0];
 	}
 	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
 		const uint8_t * pModel =
 			pFile + HOTDATA_AMIGA_MODELS + index * HOTDATA_AMIGA_SIZE;
-		int		  offset = index * STATE_MODEL_SIZE;
-		uint8_t * pTarget = exe_data((uint16_t)(STATE_MODELS + offset));
-
-		pTarget[STATE_MODEL_CLASS] = pModel[2];
+		int		 offset = index * STATE_MODEL_SIZE;
 		unsigned bits = (pModel[4] << 8) | pModel[5];
-		hotdata__makes[index] = (uint16_t)(bits & 0xf000);
-		unsigned fitted = ((bits >> 13) << 1) | ((bits & 0xc00) >> 6) |
-			((bits & 0x300) >> 2) | ((bits & 7) << 8) | ((bits & 0xf8) << 8);
-		uint16_t at = (uint16_t)(STATE_MODELS + offset);
 
-		exe_writeU16(at, (uint16_t)((pModel[0] << 8) | pModel[1]));
-		exe_writeU16((uint16_t)(at + STATE_MODEL_FITTED), (uint16_t)fitted);
+		hotdata__makes[index] = (uint16_t)(bits & 0xf000);
 		exe_writeU16(
-			(uint16_t)(at + STATE_MODEL_BODY),
+			(uint16_t)(STATE_MODELS + offset + STATE_MODEL_BODY),
 			(uint16_t)((pModel[12] << 8) | pModel[13])
 		);
 		const uint8_t * pIndex = pFile + HOTDATA_AMIGA_INDEX + 2 * index;
@@ -385,6 +377,107 @@ bool hotdata_amigaLoadModels(void) {
 	plat_freeFile(pFile);
 	return counts[0] >= STATE_ADS_PER_SET && counts[1] >= STATE_ADS_PER_SET &&
 		counts[2] >= STATE_ADS_PER_SET;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Store what SR_data says about the rules of the game.
+ *
+ * \param	pFile			The file, checked for its length.
+ *
+ * \details	Part of LoadHotData (Amiga 1:01f4): the level of each opponent,
+ * 			the three bet tables and the class, price and fitted parts of
+ * 			each model. PC and mixed mode have them from Hot_data.
+ *
+ ******************************************************************************/
+static void hotdata__amigaRules(
+	const uint8_t * pFile
+) {
+	const uint8_t * pBets = pFile + HOTDATA_AMIGA_BETS;
+
+	for (int word = 0; word < HOTDATA_BET_WORDS; word++) {
+		exe_writeU16(
+			hotdata__betAt(word),
+			(uint16_t)((pBets[word * 2] << 8) | pBets[word * 2 + 1])
+		);
+	}
+
+	for (int driver = 0; driver < HOTDATA_AMIGA_DRIVER_COUNT; driver++) {
+		*exe_data((uint16_t)(STATE_ADS + driver * STATE_AD_SIZE)) =
+			pFile[driver * HOTDATA_AMIGA_WHO];
+	}
+
+	for (int index = 0; index < HOTDATA_AMIGA_COUNT; index++) {
+		const uint8_t * pModel =
+			pFile + HOTDATA_AMIGA_MODELS + index * HOTDATA_AMIGA_SIZE;
+		uint16_t at = (uint16_t)(STATE_MODELS + index * STATE_MODEL_SIZE);
+		unsigned bits = (pModel[4] << 8) | pModel[5];
+
+		*exe_data((uint16_t)(at + STATE_MODEL_CLASS)) = pModel[2];
+		exe_writeU16(at, (uint16_t)((pModel[0] << 8) | pModel[1]));
+		exe_writeU16(
+			(uint16_t)(at + STATE_MODEL_FITTED),
+			hotdata__amigaFitted(bits)
+		);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Put the fitted parts of a model in the PC's order.
+ *
+ * \param	bits			Word +4 of the model in SR_data.
+ *
+ * \return	The word for STATE_MODEL_FITTED.
+ *
+ ******************************************************************************/
+static uint16_t hotdata__amigaFitted(
+	unsigned bits
+) {
+	return (uint16_t)(((bits >> 13) << 1) | ((bits & 0xc00) >> 6) |
+					  ((bits & 0x300) >> 2) | ((bits & 7) << 8) |
+					  ((bits & 0xf8) << 8));
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Where a word of the three bet tables is.
+ *
+ * \param	word			0..HOTDATA_BET_WORDS - 1: the power of cars, the
+ * 							margins, then the chances, as in the files.
+ *
+ * \return	Its DS offset.
+ *
+ ******************************************************************************/
+static uint16_t hotdata__betAt(
+	int word
+) {
+	int margins = HOTDATA_POWER_WORDS + HOTDATA_MARGINS_WORDS;
+
+	if (word >= margins) {
+		return (uint16_t)(HOTDATA_ODDS + (word - margins) * 2);
+	}
+
+	if (word >= HOTDATA_POWER_WORDS) {
+		return (uint16_t)(HOTDATA_MARGINS + (word - HOTDATA_POWER_WORDS) * 2);
+	}
+
+	return (uint16_t)(HOTDATA_POWER + word * 2);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Get a word of the three bet tables, for --rules-test.
+ *
+ * \param	word			0..HOTDATA_BET_WORDS - 1.
+ *
+ * \return	The word.
+ *
+ ******************************************************************************/
+int16_t hotdata_betWord(
+	int word
+) {
+	return exe_readS16(hotdata__betAt(word));
 }
 
 /** ****************************************************************************
