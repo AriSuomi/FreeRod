@@ -25,7 +25,7 @@
  * 			--amiga				Amiga mode: use the Amiga files
  * 								(docs/amiga.md), opening, question, name and
  * 								resource viewer
- * 			--amiga-looks		mixed mode, not finished: the Amiga's looks
+ * 			--amiga-looks		mixed mode: the Amiga's looks
  * 								and sound with the PC's rules. Reads the PC
  * 								files (--data) and the Amiga files
  * 			--amiga-data DIR	folder with the Amiga files (default:
