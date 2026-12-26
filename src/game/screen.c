@@ -1361,7 +1361,7 @@ static void screen__waitTick(void) {
 void screen_waitRetraces(
 	int16_t count
 ) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		screen_amigaWaitRetraces(count);
 
 		return;

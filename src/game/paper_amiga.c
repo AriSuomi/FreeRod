@@ -144,7 +144,7 @@ static int paper__open(
 							  address,
 							  lines,
 							  part,
-							  (int16_t)amiga_readU16(PAPER_DATA, at),
+							  exe_readS16((uint16_t)(STATE_PARTS + part * 8)),
 							  false };
 		}
 	}
@@ -323,12 +323,12 @@ static bool paper__buy(
 		}
 		*exe_data((uint16_t)(car + STATE_CAR_PAINT)) = (uint8_t)paint;
 		screen_amigaMessage(-2, 0);
-		globals_gameTime += 600;
+		calendar_spend(CALENDAR_BUY_CAR);
 		return true;
 	}
 	plat_copyRect(1, 0, 0, 0, 320, 190);
 	cars_addSparePart(pAd->index, pAd->price);
-	globals_gameTime += 300;
+	calendar_spend(CALENDAR_BUY_PART);
 	return exe_readS16(STATE_PART_COUNT) > 130;
 }
 

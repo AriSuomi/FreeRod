@@ -177,7 +177,8 @@ static void race__amigaText(
  * \details	Port of PC_1000_c613 (Amiga 53:047e), the partner of
  * 			race_result, with the same outcomes in the same order. All of
  * 			it shows on the empty screen the drive leaves, in palette 1
- * 			(AmigaSetScreen(4)).
+ * 			(AmigaSetScreen(4)). Mixed mode limits the wear of the parts
+ * 			here, as the PC does.
  *
  ******************************************************************************/
 int16_t race_amigaResult(void) {
@@ -196,8 +197,14 @@ int16_t race_amigaResult(void) {
 	video_amigaSetStatusColors(1);
 	screen_amigaBankroll();
 	video_amigaSetScreen(4);
+
+	if (!amiga_rules()) {
+		race_limitWear();
+	}
+
 	exe_writeU16(RACE_WON, 0);
 	exe_writeU16(RACE_CLEARED_A, 0);
+	exe_writeU16(RACE_CLEARED_B, 0);
 	exe_writeU16(RACE_CLEARED_C, 0);
 
 	if (exe_readS16(RACE_VIEW_SET) != 0) {
@@ -507,7 +514,7 @@ static int16_t race__amigaTow(
 	}
 
 	race__amigaAddMoney(
-		race_amigaSalePrice(exe_readS16(exe_readU16(STATE_CAR)))
+		race_salePrice(exe_readS16(exe_readU16(STATE_CAR)))
 	);
 	exe_writeU16(STATE_CAR, 0);
 
@@ -671,8 +678,8 @@ void race_amigaAmount(
  * \brief	Show the times of the race.
  *
  * \details	Port of PC_1000_c497 (Amiga 53:0282), the partner of
- * 			FUN_1000_c497 (race__showTimes). The time is the word at
- * 			DS:0x8bc4 in tenths of a second (driving_amigaFinish),
+ * 			FUN_1000_c497 (race__showTimes). The time in tenths of a
+ * 			second (race_tenths; mixed mode has the PC's) is
  * 			printed as time / 10 "." time % 10 with the Amiga's formats
  * 			("Your``winning``time %d.%d sec.,`avg. speed %2d mph" and
  * 			"Congratulations !", or "In %d.%d sec you covered only
@@ -683,7 +690,7 @@ void race_amigaAmount(
  ******************************************************************************/
 void race_amigaShowTimes(void) {
 	char	format[RACE_AMIGA_TEXT_MAX];
-	int16_t time = exe_readS16(DRIVING_RACE_TIME);
+	int32_t time = race_tenths();
 	int16_t seconds = (int16_t)(time / 10);
 	int16_t tenths = (int16_t)(time % 10);
 	char *	pLine1 = (char *)exe_data(RACE_LINE_1);
@@ -734,7 +741,7 @@ void race_amigaShowTimes(void) {
  * \return	price * 4 / 10.
  *
  * \details	Part of PC_1000_c613 (Amiga 53:0a64), the partner of the
- * 			8087 code in race__tow (0.4 times the price). The product is
+ * 			8087 code in race_salePrice (0.4 times the price). The product is
  * 			a word (asl.w): a price above 8191 wraps, as in the original.
  *
  ******************************************************************************/

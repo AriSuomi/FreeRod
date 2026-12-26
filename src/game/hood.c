@@ -38,6 +38,7 @@
 
 #include "dos/dos.h"
 #include "game/anim.h"
+#include "game/calendar.h"
 #include "game/cars.h"
 #include "game/cursor.h"
 #include "game/effects.h"
@@ -60,93 +61,83 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define HOOD_SLOTS			  5		 /**< Engine, manifold, 3 carburetors. */
-#define HOOD_BOLTS			  9		 /**< Bolts of all slots. */
-#define HOOD_SCREEN			  0x15	 /**< Screen of the engine bay. */
-#define HOOD_TUNE_SCREEN	  0x1c	 /**< Screen of the tuning gauge. */
-#define HOOD_WAIT			  3000	 /**< Ticks event_wait waits at most. */
-#define HOOD_TUNE			  (-3)	 /**< Screen 0x15 result: tune. */
-#define HOOD_CHANGE			  (-2)	 /**< Screen 0x15 result: put in a part. */
-#define HOOD_DONE			  (-1)	 /**< Screen 0x15 result: leave. */
-#define HOOD_FASTENER_ID	  0xd	 /**< Hotspot of the 0x446/0x447 part. */
-#define HOOD_TUNE_UP		  (-10)	 /**< Screen 0x1c result: one up. */
-#define HOOD_TUNE_DOWN		  (-7)	 /**< Screen 0x1c result: one down. */
-#define HOOD_TUNE_DONE		  (-1)	 /**< Screen 0x1c result: leave. */
-#define HOOD_TUNE_MAX		  4		 /**< Highest setting of byte +0x20. */
-#define HOOD_TUNE_MIN		  (-8)	 /**< Lowest setting of byte +0x20. */
-#define HOOD_TUNE_TIME_MAX	  0x444	 /**< Clock ticks tuning costs at most. */
-#define HOOD_TUNE_TIME_FACTOR 3		 /**< Clock ticks per BIOS tick tuned. */
-#define HOOD_MUSIC_TUNING	  2		 /**< globals_musicAvailable meanwhile. */
-#define HOOD_TUNE_TONE		  30000	 /**< Speaker divisor at setting 0. */
-#define HOOD_TUNE_TONE_STEP	  0x400	 /**< Added to it per step of setting. */
-#define HOOD_RANDOM_RANGE	  13	 /**< Byte +0x20 becomes 0..12 - 8. */
-#define HOOD_RANDOM_OFFSET	  8		 /**< Subtracted from the random value. */
-#define HOOD_BAY			  0x42d	 /**< Resource of the empty engine bay. */
-#define HOOD_GAUGE			  0x42f	 /**< Resource of the tuning gauge. */
-#define HOOD_NEEDLES		  0x433	 /**< Resource with the gauge's needle. */
-#define HOOD_BAR			  0x4c6	 /**< Resource of the bar under the bay. */
-#define HOOD_ENGINE_SMALL	  0x434	 /**< Resource of engine subtype 0. */
-#define HOOD_ENGINE_MEDIUM	  0x435	 /**< Resource of engine subtype 1. */
-#define HOOD_ENGINE_LARGE	  0x436	 /**< Resource of engine subtype 2. */
-#define HOOD_MANIFOLD_A		  0x437	 /**< Manifold drawn behind a bolt. */
-#define HOOD_MANIFOLD_B		  0x438	 /**< Manifold, first bolt spots. */
-#define HOOD_MANIFOLD_SMALL	  0x438	 /**< Manifold 0 on engine 0x434. */
-#define HOOD_MANIFOLD_OTHER	  0x439	 /**< Manifold 0 on other engines. */
-#define HOOD_CARB_A			  0x43c	 /**< Carburetor, bolt spots from 0. */
-#define HOOD_CARB_B			  0x43d	 /**< Carburetor, bolt spots from 2. */
-#define HOOD_CARB_C			  0x43e	 /**< Carburetor, bolt spots from 4. */
-#define HOOD_BOLT_LOOSE		  0x43f	 /**< Bolt put in (state 1). */
-#define HOOD_BOLT_TURNED	  0x440	 /**< Bolt half tight (state 2). */
-#define HOOD_UNDONE			  0x446	 /**< The engine's part, undone (-1). */
-#define HOOD_DONE_UP		  0x447	 /**< The engine's part, done up (1). */
-#define HOOD_BAY_LEFT		  0x60	 /**< Column of the bay on the screen. */
-#define HOOD_BAY_TOP		  9		 /**< Row of the bay on the screen. */
-#define HOOD_BAR_TOP		  0x94	 /**< Row of the bar under the bay. */
-#define HOOD_BAY_ROWS		  0xaf	 /**< Rows shown with the bar. */
-#define HOOD_STRIP_TOP		  0xd	 /**< First row parts slide in. */
-#define HOOD_STRIP_BOTTOM	  0x93	 /**< Last row parts slide in. */
-#define HOOD_RAISE			  0x14	 /**< Rows a misfit part stays up. */
-#define HOOD_BOLT_SHIFT		  2		 /**< Bolts start 2 columns left. */
-#define HOOD_BOLT_BACK_WIDTH  6		 /**< Columns put back under a bolt. */
-#define HOOD_FASTENER_WIDTH	  0x20	 /**< Columns put back under 0x446/7. */
-#define HOOD_GROUP_CARBS	  4		 /**< First bolt group of carburetors. */
-#define HOOD_FIRST_CARB_SLOT  2		 /**< Slot of the first carburetor. */
-#define HOOD_STATE_TIGHT	  3		 /**< Bolt state when tight. */
-#define HOOD_BOLT_MISSING	  0		 /**< Bolt mode: not in. */
-#define HOOD_BOLT_TIGHTEN	  1		 /**< Bolt mode: being tightened. */
-#define HOOD_BOLT_LOOSEN	  2		 /**< Bolt mode: being loosened. */
-#define HOOD_ELEMENT_SIZE	  18	 /**< Bytes of an element record. */
-#define HOOD_ELEMENT_TEXT	  4		 /**< Element field: text offset. */
-#define HOOD_ELEMENT_ID		  6		 /**< Element field: number. */
-#define HOOD_ELEMENT_LEFT	  8		 /**< Element field: left edge. */
-#define HOOD_ELEMENT_TOP	  10	 /**< Element field: top edge. */
-#define HOOD_ELEMENT_RIGHT	  12	 /**< Element field: right edge. */
-#define HOOD_ELEMENT_BOTTOM	  14	 /**< Element field: bottom edge. */
-#define HOOD_ELEMENT_END	  9		 /**< Element type: end of the list. */
-#define HOOD_FIXED_ELEMENTS	  3		 /**< Tune, change and done. */
-#define HOOD_TIME_ENGINE	  0x666	 /**< Clock: engine in or out. */
-#define HOOD_TIME_ENGINE_BAD  0x888	 /**< Clock: engine that won't fit. */
-#define HOOD_TIME_MANIFOLD	  0x333	 /**< Clock: manifold in or out. */
-#define HOOD_TIME_MANI_BAD	  0x444	 /**< Clock: manifold that won't fit. */
-#define HOOD_TIME_CARB		  0x199	 /**< Clock: carburetor in or out. */
-#define HOOD_TIME_CARB_BAD	  0x222	 /**< Clock: carburetor that won't. */
-#define HOOD_TIME_BOLT		  0x36	 /**< Clock: a click on a bolt. */
-#define HOOD_TIME_FASTENER	  0x6d	 /**< Clock: 0x446/0x447 changed. */
-#define HOOD_TEXT_NO_CAR	  0x0efa /**< Message: no car, dummy. */
-#define HOOD_TEXT_MESS		  0x0ea1 /**< Message: can't tune that mess. */
-#define HOOD_TEXT_NO_ENGINE	  0x0f97 /**< Message: no spare engine. */
-#define HOOD_TEXT_NO_MANI	  0x0fd7 /**< Message: no spare manifold. */
-#define HOOD_TEXT_NO_CARB	  0x0fb5 /**< Message: no spare carburetor. */
-#define HOOD_TEXT_NO_ROOM	  0x1875 /**< Message: where will you put it. */
-#define HOOD_TEXT_NO_FIT	  0x10cd /**< Message: that won't fit. */
-#define HOOD_KIND_ENGINE	  0		 /**< Part kind of engines. */
-#define HOOD_KIND_CARB		  2		 /**< Part kind of carburetors. */
-#define HOOD_KIND_MANIFOLD	  3		 /**< Part kind of manifolds. */
-#define HOOD_PARTS_SCREEN	  4		 /**< Spare parts shelf. */
-#define HOOD_PARTS_DONE		  (-4)	 /**< Screen 4 result: leave. */
-#define HOOD_PARTS_USE		  (-3)	 /**< Screen 4 result: the selection. */
-#define HOOD_PARTS_LIST		  0x49e0 /**< DS: list count and items. */
-#define HOOD_PART_FITS		  3		 /**< Parts table: makes it fits. */
+#define HOOD_SLOTS			 5		/**< Engine, manifold, 3 carburetors. */
+#define HOOD_BOLTS			 9		/**< Bolts of all slots. */
+#define HOOD_SCREEN			 0x15	/**< Screen of the engine bay. */
+#define HOOD_TUNE_SCREEN	 0x1c	/**< Screen of the tuning gauge. */
+#define HOOD_WAIT			 3000	/**< Ticks event_wait waits at most. */
+#define HOOD_TUNE			 (-3)	/**< Screen 0x15 result: tune. */
+#define HOOD_CHANGE			 (-2)	/**< Screen 0x15 result: put in a part. */
+#define HOOD_DONE			 (-1)	/**< Screen 0x15 result: leave. */
+#define HOOD_FASTENER_ID	 0xd	/**< Hotspot of the 0x446/0x447 part. */
+#define HOOD_TUNE_UP		 (-10)	/**< Screen 0x1c result: one up. */
+#define HOOD_TUNE_DOWN		 (-7)	/**< Screen 0x1c result: one down. */
+#define HOOD_TUNE_DONE		 (-1)	/**< Screen 0x1c result: leave. */
+#define HOOD_TUNE_MAX		 4		/**< Highest setting of byte +0x20. */
+#define HOOD_TUNE_MIN		 (-8)	/**< Lowest setting of byte +0x20. */
+#define HOOD_MUSIC_TUNING	 2		/**< globals_musicAvailable meanwhile. */
+#define HOOD_TUNE_TONE		 30000	/**< Speaker divisor at setting 0. */
+#define HOOD_TUNE_TONE_STEP	 0x400	/**< Added to it per step of setting. */
+#define HOOD_RANDOM_RANGE	 13		/**< Byte +0x20 becomes 0..12 - 8. */
+#define HOOD_RANDOM_OFFSET	 8		/**< Subtracted from the random value. */
+#define HOOD_BAY			 0x42d	/**< Resource of the empty engine bay. */
+#define HOOD_GAUGE			 0x42f	/**< Resource of the tuning gauge. */
+#define HOOD_NEEDLES		 0x433	/**< Resource with the gauge's needle. */
+#define HOOD_BAR			 0x4c6	/**< Resource of the bar under the bay. */
+#define HOOD_ENGINE_SMALL	 0x434	/**< Resource of engine subtype 0. */
+#define HOOD_ENGINE_MEDIUM	 0x435	/**< Resource of engine subtype 1. */
+#define HOOD_ENGINE_LARGE	 0x436	/**< Resource of engine subtype 2. */
+#define HOOD_MANIFOLD_A		 0x437	/**< Manifold drawn behind a bolt. */
+#define HOOD_MANIFOLD_B		 0x438	/**< Manifold, first bolt spots. */
+#define HOOD_MANIFOLD_SMALL	 0x438	/**< Manifold 0 on engine 0x434. */
+#define HOOD_MANIFOLD_OTHER	 0x439	/**< Manifold 0 on other engines. */
+#define HOOD_CARB_A			 0x43c	/**< Carburetor, bolt spots from 0. */
+#define HOOD_CARB_B			 0x43d	/**< Carburetor, bolt spots from 2. */
+#define HOOD_CARB_C			 0x43e	/**< Carburetor, bolt spots from 4. */
+#define HOOD_BOLT_LOOSE		 0x43f	/**< Bolt put in (state 1). */
+#define HOOD_BOLT_TURNED	 0x440	/**< Bolt half tight (state 2). */
+#define HOOD_UNDONE			 0x446	/**< The engine's part, undone (-1). */
+#define HOOD_DONE_UP		 0x447	/**< The engine's part, done up (1). */
+#define HOOD_BAY_LEFT		 0x60	/**< Column of the bay on the screen. */
+#define HOOD_BAY_TOP		 9		/**< Row of the bay on the screen. */
+#define HOOD_BAR_TOP		 0x94	/**< Row of the bar under the bay. */
+#define HOOD_BAY_ROWS		 0xaf	/**< Rows shown with the bar. */
+#define HOOD_STRIP_TOP		 0xd	/**< First row parts slide in. */
+#define HOOD_STRIP_BOTTOM	 0x93	/**< Last row parts slide in. */
+#define HOOD_RAISE			 0x14	/**< Rows a misfit part stays up. */
+#define HOOD_BOLT_SHIFT		 2		/**< Bolts start 2 columns left. */
+#define HOOD_BOLT_BACK_WIDTH 6		/**< Columns put back under a bolt. */
+#define HOOD_FASTENER_WIDTH	 0x20	/**< Columns put back under 0x446/7. */
+#define HOOD_GROUP_CARBS	 4		/**< First bolt group of carburetors. */
+#define HOOD_FIRST_CARB_SLOT 2		/**< Slot of the first carburetor. */
+#define HOOD_STATE_TIGHT	 3		/**< Bolt state when tight. */
+#define HOOD_BOLT_MISSING	 0		/**< Bolt mode: not in. */
+#define HOOD_BOLT_TIGHTEN	 1		/**< Bolt mode: being tightened. */
+#define HOOD_BOLT_LOOSEN	 2		/**< Bolt mode: being loosened. */
+#define HOOD_ELEMENT_SIZE	 18		/**< Bytes of an element record. */
+#define HOOD_ELEMENT_TEXT	 4		/**< Element field: text offset. */
+#define HOOD_ELEMENT_ID		 6		/**< Element field: number. */
+#define HOOD_ELEMENT_LEFT	 8		/**< Element field: left edge. */
+#define HOOD_ELEMENT_TOP	 10		/**< Element field: top edge. */
+#define HOOD_ELEMENT_RIGHT	 12		/**< Element field: right edge. */
+#define HOOD_ELEMENT_BOTTOM	 14		/**< Element field: bottom edge. */
+#define HOOD_ELEMENT_END	 9		/**< Element type: end of the list. */
+#define HOOD_FIXED_ELEMENTS	 3		/**< Tune, change and done. */
+#define HOOD_TEXT_NO_CAR	 0x0efa /**< Message: no car, dummy. */
+#define HOOD_TEXT_MESS		 0x0ea1 /**< Message: can't tune that mess. */
+#define HOOD_TEXT_NO_ENGINE	 0x0f97 /**< Message: no spare engine. */
+#define HOOD_TEXT_NO_MANI	 0x0fd7 /**< Message: no spare manifold. */
+#define HOOD_TEXT_NO_CARB	 0x0fb5 /**< Message: no spare carburetor. */
+#define HOOD_TEXT_NO_ROOM	 0x1875 /**< Message: where will you put it. */
+#define HOOD_TEXT_NO_FIT	 0x10cd /**< Message: that won't fit. */
+#define HOOD_KIND_ENGINE	 0		/**< Part kind of engines. */
+#define HOOD_KIND_CARB		 2		/**< Part kind of carburetors. */
+#define HOOD_KIND_MANIFOLD	 3		/**< Part kind of manifolds. */
+#define HOOD_PARTS_SCREEN	 4		/**< Spare parts shelf. */
+#define HOOD_PARTS_DONE		 (-4)	/**< Screen 4 result: leave. */
+#define HOOD_PARTS_USE		 (-3)	/**< Screen 4 result: the selection. */
+#define HOOD_PARTS_LIST		 0x49e0 /**< DS: list count and items. */
+#define HOOD_PART_FITS		 3		/**< Parts table: makes it fits. */
 
 /* Port 61h: the bits that switch the speaker on. */
 #define HOOD_SPEAKER_BITS (DOS_SPEAKER_GATE | DOS_SPEAKER_DATA)
@@ -1285,15 +1276,7 @@ static void hood__tune(
 	music_resume();
 	anim_stop(ANIM_GAUGE);
 
-	uint16_t spent =
-		(uint16_t)(((uint16_t)globals_biosTicks - start) *
-				   HOOD_TUNE_TIME_FACTOR);
-
-	if (spent > HOOD_TUNE_TIME_MAX) {
-		spent = HOOD_TUNE_TIME_MAX;
-	}
-
-	globals_gameTime += spent;
+	calendar_spendTuning(start);
 	ui_close(1);
 }
 
@@ -1334,14 +1317,14 @@ static void hood__takeOff(
 				slot = 0;
 				*exe_data((uint16_t)(carAt + HOOD_CAR_PART)) = 0;
 				hood__fastener = 0;
-				globals_gameTime += HOOD_TIME_ENGINE;
+				calendar_spend(CALENDAR_ENGINE);
 			}
 		} else if (hood__group == 1) {
 			if (pWork->fitted == 2 && pWork->modes[2] == HOOD_BOLT_MISSING &&
 				pWork->modes[3] == HOOD_BOLT_MISSING) {
 				slot = 1;
 				again = 1;
-				globals_gameTime += HOOD_TIME_MANIFOLD;
+				calendar_spend(CALENDAR_MANIFOLD);
 			}
 		} else {
 			int16_t first = bolt;
@@ -1359,7 +1342,7 @@ static void hood__takeOff(
 					again = 2;
 				}
 
-				globals_gameTime += HOOD_TIME_CARB;
+				calendar_spend(CALENDAR_CARB);
 			}
 		}
 
@@ -1427,7 +1410,7 @@ static void hood__turnBolt(
 		return;
 	}
 
-	globals_gameTime += HOOD_TIME_BOLT;
+	calendar_spend(CALENDAR_BOLT);
 
 	uint8_t * pState = exe_data((uint16_t)(carAt + HOOD_CAR_BOLT + bolt));
 	int16_t	  group =
@@ -1519,7 +1502,7 @@ static void hood__toggleFastener(
 
 	hood__fastener = value < 1 ? HOOD_UNDONE : HOOD_DONE_UP;
 	hood__drawFastener();
-	globals_gameTime += HOOD_TIME_FASTENER;
+	calendar_spend(CALENDAR_WIRES);
 
 	if (value >= 1) {
 		hood__placeHotspots();
@@ -1610,7 +1593,7 @@ static void hood__changePart(
 			firstBolt = 0;
 			*exe_data((uint16_t)(carAt + HOOD_CAR_PART)) = 0xff;
 			hood__fastener = HOOD_UNDONE;
-			globals_gameTime += fits ? HOOD_TIME_ENGINE : HOOD_TIME_ENGINE_BAD;
+			calendar_spend(fits ? CALENDAR_ENGINE : CALENDAR_ENGINE_MISFIT);
 		} else if (pWork->fitted == 1) {
 			if (fits) {
 				uint16_t engine =
@@ -1640,8 +1623,7 @@ static void hood__changePart(
 				),
 				HOOD_GROUP_ROW_WORDS * 2
 			);
-			globals_gameTime +=
-				fits ? HOOD_TIME_MANIFOLD : HOOD_TIME_MANI_BAD;
+			calendar_spend(fits ? CALENDAR_MANIFOLD : CALENDAR_MANIFOLD_MISFIT);
 		} else if (pWork->fitted >= 2 && pWork->fitted <= 4) {
 			if (fits) {
 				uint16_t manifold =
@@ -1657,7 +1639,7 @@ static void hood__changePart(
 				fits = *exe_data(fitsAt) != 0;
 			}
 
-			globals_gameTime += fits ? HOOD_TIME_CARB : HOOD_TIME_CARB_BAD;
+			calendar_spend(fits ? CALENDAR_CARB : CALENDAR_CARB_MISFIT);
 			firstBolt = 3;
 			slot = 2;
 

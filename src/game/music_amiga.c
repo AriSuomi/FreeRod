@@ -584,7 +584,7 @@ void music_amigaStartRandom(void) {
 	music__amigaScale = MUSIC_AMIGA_LEVEL;
 	music__amigaLatch = MUSIC_AMIGA_LATCH;
 	music__amigaTranspose = MUSIC_AMIGA_TRANSPOSE;
-	music__amigaTune = random_next(MUSIC_AMIGA_RANDOM_TUNES);
+	music__amigaTune = random_amigaSound(MUSIC_AMIGA_RANDOM_TUNES);
 
 	if (wanted == MUSIC_AMIGA_TUNES) {
 		music_amigaStartRace();

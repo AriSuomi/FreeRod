@@ -37,6 +37,7 @@ public class SetupActivity extends Activity {
     private TextView status;
     private Button playDos;
     private Button playAmiga;
+    private Button playMixed;
     private Button chooseFolder;
     private Button chooseFiles;
 
@@ -56,8 +57,9 @@ public class SetupActivity extends Activity {
         TextView title = addText(column, R.string.app_name);
 
         title.setTextSize(28);
-        playDos = addButton(column, R.string.play_dos, v -> play(false));
-        playAmiga = addButton(column, R.string.play_amiga, v -> play(true));
+        playDos = addButton(column, R.string.play_dos, v -> play(GameActivity.Version.DOS));
+        playAmiga = addButton(column, R.string.play_amiga, v -> play(GameActivity.Version.AMIGA));
+        playMixed = addButton(column, R.string.play_mixed, v -> play(GameActivity.Version.MIXED));
         status = addText(column, R.string.intro);
         chooseFolder = addButton(column, R.string.choose_folder, v -> pick(
             new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_FOLDER));
@@ -102,13 +104,17 @@ public class SetupActivity extends Activity {
 
     /** Offers the versions whose files are there. */
     private void showState() {
-        playDos.setVisibility(dos.missing().isEmpty() ? View.VISIBLE : View.GONE);
-        playAmiga.setVisibility(amiga.missing().isEmpty() ? View.VISIBLE : View.GONE);
+        boolean hasDos = dos.missing().isEmpty();
+        boolean hasAmiga = amiga.missing().isEmpty();
+
+        playDos.setVisibility(hasDos ? View.VISIBLE : View.GONE);
+        playAmiga.setVisibility(hasAmiga ? View.VISIBLE : View.GONE);
+        playMixed.setVisibility(hasDos && hasAmiga ? View.VISIBLE : View.GONE);
     }
 
-    private void play(boolean amigaVersion) {
+    private void play(GameActivity.Version version) {
         startActivity(new Intent(this, GameActivity.class)
-            .putExtra(GameActivity.EXTRA_AMIGA, amigaVersion));
+            .putExtra(GameActivity.EXTRA_VERSION, version.name()));
     }
 
     private void pick(Intent intent, int request) {

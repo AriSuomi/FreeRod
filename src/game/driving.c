@@ -281,7 +281,7 @@ void driving_prepare(
 ) {
 	cars_Setup setup;
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving_amigaPrepare(model, drivingAt);
 
 		return;
@@ -358,7 +358,7 @@ void driving_prepare(
 void driving_reset(
 	uint16_t drivingAt
 ) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving_amigaReset(drivingAt);
 
 		return;
@@ -507,7 +507,7 @@ void driving_setupOpponent(void) {
 	uint16_t rival = DRIVING_OPPONENT;
 	uint16_t adAt = exe_readU16(DRIVING_RIVAL_AD);
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving__writeS16(DRIVING_UNKNOWN_70C0, DRIVING_LANE_LEFT);
 		driving__writeS16(DRIVING_ROAD_LEFT, DRIVING_LANE_LEFT);
 		driving__writeS16(DRIVING_UNKNOWN_7D2E, DRIVING_LANE_RIGHT);
@@ -567,10 +567,8 @@ void driving_setupOpponent(void) {
  * 			is blanked (video table entry 7). DS:0x7d66 and DS:0x8228
  * 			are cleared, the car's paint is set and, for a race, the
  * 			race colors of the paint DS:0x827c
- * 			(driving_setRaceColors). After the drive (drive_run)
- * 			FUN_1f38_7741(0) and FUN_1f38_7728(0) clear DS:0x58da and
- * 			DS:0x58dc and the cursor goes back where driving_reset took
- * 			it from.
+ * 			(driving_setRaceColors). After the drive (drive_run) come
+ * 			the steps of driving_end.
  *
  ******************************************************************************/
 int16_t driving_run(void) {
@@ -594,14 +592,29 @@ int16_t driving_run(void) {
 
 	int16_t result = drive_run();
 
+	driving_end();
+
+	return result;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	End the sounds of a drive and put the cursor back.
+ *
+ * \details	The end of FUN_1000_8e2d: FUN_1f38_7741(0) and
+ * 			FUN_1f38_7728(0) clear DS:0x58da and DS:0x58dc and the cursor
+ * 			goes back where driving_reset took it from, since the drive
+ * 			uses its place for the steering. Mixed mode calls it from
+ * 			drive_amigaRun.
+ *
+ ******************************************************************************/
+void driving_end(void) {
 	exe_writeU16(DRIVING_UNKNOWN_58DA, 0);
 	exe_writeU16(DRIVING_SIREN, 0);
 	globals_cursorX = globals_savedCursorX;
 	globals_cursorY = globals_savedCursorY;
 	globals_savedCursorX = 0;
 	globals_savedCursorY = 0;
-
-	return result;
 }
 
 /** ****************************************************************************
@@ -690,7 +703,7 @@ void driving_move(void) {
 	}
 
 	/* The Amiga has no flag: each step of a sharp turn sounds. */
-	if (amiga_active() && wheelAbs >= DRIVING_SQUEAL_WHEEL &&
+	if (amiga_looks() && wheelAbs >= DRIVING_SQUEAL_WHEEL &&
 		exe_readS16(DRIVING_PLAYER + DRIVING_SPEED) >=
 			DRIVING_SQUEAL_SPEED) {
 		effects_amigaSqueal();
@@ -1090,11 +1103,19 @@ static int16_t driving__speedStep(
  * 			the player, capping speed for active police chases, climbing revs
  * 			and upshifting, then decelerates after passing the finish line.
  *
+ * 			The steps of "Get ready !" count too, so the opponent of the PC
+ * 			has a flying start. The Amiga (52:05a6) makes one step a call,
+ * 			a frame of the race, and its opponent starts at rest.
+ *
  ******************************************************************************/
 static void driving__opponentAi(void) {
 	int16_t savedSpeed = exe_readS16(DRIVING_OPPONENT + DRIVING_SPEED);
 	int16_t oppTime = exe_readS16(DRIVING_PLAYER + DRIVING_TIME);
 	int16_t steps = (int16_t)(oppTime - exe_readS16(DRIVING_UNKNOWN_54D0));
+
+	if (amiga_rules()) {
+		steps = 1;
+	}
 
 	driving__writeS16(DRIVING_UNKNOWN_54D0, oppTime);
 
@@ -1569,19 +1590,19 @@ static void driving__spawnPolice(void) {
 	);
 	driving__matchGear(speed, DRIVING_OPPONENT);
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		video_amigaGreyColors8And9();
 	} else {
 		driving_setRaceColors(DRIVING_POLICE_COLOR);
 	}
 
-	int cars = amiga_active() ? ROADPIC_POSITIONS : DRIVING_POLICE_CARS;
+	int cars = amiga_looks() ? ROADPIC_POSITIONS : DRIVING_POLICE_CARS;
 
 	for (int position = 0; position < cars; position++) {
 		roadpic_set.pOpponent[position] = roadpic_set.pPolice[position];
 	}
 
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving_amigaPoliceSpeeds();
 
 		return;
@@ -1618,7 +1639,7 @@ static void driving__spawnPolice(void) {
  *
  ******************************************************************************/
 static void driving__finish(void) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		driving_amigaFinish();
 
 		return;
@@ -1865,7 +1886,7 @@ static void driving__siren(
 ) {
 	driving__writeS16(DRIVING_SIREN, enable ? 1 : 0);
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		effects_amigaSiren(enable);
 	}
 }
@@ -1878,7 +1899,7 @@ static void driving__siren(
  *
  ******************************************************************************/
 static void driving__bumpSound(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		effects_amigaBump();
 
 		return;

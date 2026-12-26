@@ -82,6 +82,8 @@ static void dos__runKeyboard(void);
 
 static void dos__runTimer(void);
 
+static void dos__runBlank(void);
+
 static void dos__runInterval(void);
 
 /*******************************************************************************
@@ -93,6 +95,12 @@ static void dos__runInterval(void);
 static dos_TimerHandler	   dos__timerHandler;	 /**< INT 8, or NULL. */
 static dos_KeyboardHandler dos__keyboardHandler; /**< INT 9, or NULL. */
 static dos_QuitHandler	   dos__quitHandler;	 /**< Window closed. */
+
+static dos_TimerHandler dos__blankHandler; /**< Vertical blank, or NULL. */
+
+static uint64_t dos__blankBase;	 /**< plat_ticksNs of its start. */
+static uint64_t dos__blankSeen;	 /**< Blanks handled since then. */
+static uint32_t dos__blankHertz; /**< Blanks a second. */
 
 static dos_TimerHandler dos__intervalHandler; /**< CIA timer, or NULL. */
 
@@ -176,25 +184,6 @@ void dos_setTimerDivisor(
 
 /** ****************************************************************************
  *
- * \brief	Run the timer at a fixed rate instead of the timer chip's.
- *
- * \param	hertz			Ticks a second.
- *
- * \details	Not a PC service: the Amiga mode's vertical blank interrupt
- * 			(50 or 60 times a second) is this timer, and its interrupt
- * 			servers run in the handler set with dos_setTimerHandler.
- * 			Ticks that were due at the old rate are dropped.
- *
- ******************************************************************************/
-void dos_setTimerRate(
-	uint16_t hertz
-) {
-	plat_timerSetRate(hertz, 1);
-	dos__timerSeen = plat_timerTicks();
-}
-
-/** ****************************************************************************
- *
  * \brief	Install a timer interrupt handler (INT 8).
  *
  * \param	pHandler		Called once per timer tick; NULL restores the
@@ -211,6 +200,37 @@ void dos_setTimerHandler(
 
 /** ****************************************************************************
  *
+ * \brief	Start the vertical blank interrupt of an Amiga's display.
+ *
+ * \param	hertz			Vertical blanks a second (50 or 60).
+ * \param	pHandler		Called once per vertical blank.
+ *
+ * \details	Not a PC service. It runs besides the timer of
+ * 			dos_setTimerHandler: in mixed mode the Amiga's screens wait for
+ * 			this one while the PC's timer keeps the game's clock.
+ *
+ ******************************************************************************/
+void dos_blankStart(
+	uint16_t		 hertz,
+	dos_TimerHandler pHandler
+) {
+	dos__blankBase = plat_ticksNs();
+	dos__blankSeen = 0;
+	dos__blankHertz = hertz;
+	dos__blankHandler = pHandler;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Stop the vertical blank interrupt.
+ *
+ ******************************************************************************/
+void dos_blankStop(void) {
+	dos__blankHandler = NULL;
+}
+
+/** ****************************************************************************
+ *
  * \brief	Start the interval timer: timer A of the Amiga's CIA-A.
  *
  * \param	clockHz			Steps a second: DOS_CIA_NTSC_HZ or DOS_CIA_PAL_HZ.
@@ -219,8 +239,8 @@ void dos_setTimerHandler(
  * \param	pHandler		Called once per interrupt.
  *
  * \details	Port of the hardware side of MusicTimerAdd (23:0098) and
- * 			MusicTimerStart (23:0000). It runs besides the timer of
- * 			dos_setTimerRate, which is the vertical blank.
+ * 			MusicTimerStart (23:0000). It runs besides the
+ * 			vertical blank (dos_blankStart).
  *
  ******************************************************************************/
 void dos_intervalStart(
@@ -302,10 +322,11 @@ void dos_setQuitHandler(
  *
  * \details	Call this in every loop that waited for an interrupt handler
  * 			or the hardware. It runs the keyboard handler for each key
- * 			event, the interval and timer handlers for each tick since
- * 			the last call, and shows page 0 about 60 times a second. When
- * 			there is nothing to show it sleeps for a millisecond, so
- * 			waiting loops do not use a whole processor core.
+ * 			event, the interval, timer and vertical blank handlers for each
+ * 			tick since the last call, and shows page 0 about 60 times a
+ * 			second. When there is nothing to show it sleeps for a
+ * 			millisecond, so waiting loops do not use a whole processor
+ * 			core.
  *
  ******************************************************************************/
 void dos_service(void) {
@@ -316,6 +337,7 @@ void dos_service(void) {
 	dos__runKeyboard();
 	dos__runInterval();
 	dos__runTimer();
+	dos__runBlank();
 
 	if (dos__serviceHook) {
 		dos__serviceHook();
@@ -595,6 +617,36 @@ static void dos__runTimer(void) {
 		if (dos__timerHandler) {
 			dos__timerHandler();
 		}
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Run the vertical blank's handler once for each blank since the
+ * 			last call.
+ *
+ * \details	As dos__runTimer: after a long stall the rest are dropped.
+ *
+ ******************************************************************************/
+static void dos__runBlank(void) {
+	if (!dos__blankHandler) {
+		return;
+	}
+
+	/* Whole seconds and the rest separately: no overflow. */
+	uint64_t elapsed = plat_ticksNs() - dos__blankBase;
+	uint64_t seconds = elapsed / DOS_NS_PER_SECOND;
+	uint64_t rest = elapsed % DOS_NS_PER_SECOND;
+	uint64_t now = seconds * dos__blankHertz +
+		rest * dos__blankHertz / DOS_NS_PER_SECOND;
+
+	if (now - dos__blankSeen > DOS_MAX_CATCH_UP) {
+		dos__blankSeen = now - DOS_MAX_CATCH_UP;
+	}
+
+	while (dos__blankHandler && dos__blankSeen != now) {
+		dos__blankSeen++;
+		dos__blankHandler();
 	}
 }
 

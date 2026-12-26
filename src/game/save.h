@@ -16,6 +16,7 @@
 ;-----------------------------------------------------------------------------*/
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*******************************************************************************
@@ -24,6 +25,7 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
+#define SAVE_HEADER_SIZE	 0x24 /**< Bytes of state at DS:0x7e9a. */
 #define SAVE_AMIGA_CANCELLED 1003 /**< save_amigaLoad: no game picked. */
 
 /*******************************************************************************
@@ -46,6 +48,21 @@
 
 void save_scanSlots(
 	int16_t withEmpty
+);
+
+void save_fileName(
+	int16_t slot,
+	char *	pName,
+	size_t	size
+);
+
+bool save_write(
+	const char * pName
+);
+
+bool save_read(
+	const char * pName,
+	bool *		 pOpened
 );
 
 int16_t save_load(void);

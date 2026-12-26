@@ -314,9 +314,7 @@ int16_t race_result(void) {
 
 	broke = broke || flags == RACE_BROKE_GEARBOX;
 	broke = broke || flags == RACE_BROKE_BOTH;
-	race__limitUse((uint16_t)(carAt + STATE_CAR_GEARBOX));
-	race__limitUse((uint16_t)(carAt + STATE_CAR_ENGINE));
-	race__limitUse((uint16_t)(carAt + STATE_CAR_TIRES));
+	race_limitWear();
 	exe_writeU16(RACE_WON, 0);
 	exe_writeU16(RACE_CLEARED_A, 0);
 	exe_writeU16(RACE_CLEARED_B, 0);
@@ -402,6 +400,22 @@ int16_t race_result(void) {
 	ui_close(1);
 
 	return RACE_TOWED;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Keep the use of transmission, engine and tires in bounds.
+ *
+ * \details	Part of FUN_1000_c613, also for the results of mixed mode. The
+ * 			Amiga does it earlier, in challenge_wearCar.
+ *
+ ******************************************************************************/
+void race_limitWear(void) {
+	uint16_t carAt = exe_readU16(STATE_CAR);
+
+	race__limitUse((uint16_t)(carAt + STATE_CAR_GEARBOX));
+	race__limitUse((uint16_t)(carAt + STATE_CAR_ENGINE));
+	race__limitUse((uint16_t)(carAt + STATE_CAR_TIRES));
 }
 
 /** ****************************************************************************
@@ -515,7 +529,7 @@ void race_takeCar(void) {
 	*exe_data((uint16_t)(wonAt + STATE_CAR_FLAGS)) = mods;
 
 	/* The Amiga copies the whole byte, which only a saved game shows. */
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		*exe_data((uint16_t)(wonAt + STATE_CAR_UNKNOWN_24)) =
 			pAd[RACE_AD_BODY] & CARS_FLAG_BLOWER;
 	}
@@ -735,8 +749,7 @@ static int16_t race__crashed(
  *
  * \details	Part of FUN_1000_c613. A player who cannot pay sees the pay
  * 			button in color 14 and its keys changed in the screen's key
- * 			map. The car sells for 0.4 times its price (8087 code,
- * 			rounded toward 0; Amiga mode: race_amigaSalePrice).
+ * 			map. The car sells for race_salePrice.
  *
  ******************************************************************************/
 static int16_t race__tow(
@@ -803,19 +816,37 @@ static int16_t race__tow(
 		return event;
 	}
 
-	uint16_t carAt = exe_readU16(STATE_CAR);
-	fpu_Real price = fpu_fromInt(exe_readS16(carAt));
-	fpu_Real sale = fpu_mul(price, fpu_fromDouble(exe_data(RACE_SALE_FACTOR)));
-
-	if (amiga_active()) {
-		ui_addMoney(race_amigaSalePrice(exe_readS16(carAt)));
-	} else {
-		ui_addMoney((int16_t)fpu_toLong(sale));
-	}
+	ui_addMoney(race_salePrice(exe_readS16(exe_readU16(STATE_CAR))));
 	exe_writeU16(STATE_CAR, 0);
 	ui_close(1);
 
 	return RACE_TOWED;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	What a car fetches when it is sold to the tow truck.
+ *
+ * \param	price			The car's price.
+ *
+ * \return	0.4 times the price.
+ *
+ * \details	Part of FUN_1000_c613 (1000:c613), also for the tow screens of
+ * 			mixed mode: 8087 code, rounded toward 0. Amiga mode:
+ * 			race_amigaSalePrice, the same up to $8191. No car of the
+ * 			game costs that much, even with the dearest parts.
+ *
+ ******************************************************************************/
+int16_t race_salePrice(
+	int16_t price
+) {
+	if (amiga_rules()) {
+		return race_amigaSalePrice(price);
+	}
+
+	fpu_Real factor = fpu_fromDouble(exe_data(RACE_SALE_FACTOR));
+
+	return (int16_t)fpu_toLong(fpu_mul(fpu_fromInt(price), factor));
 }
 
 /** ****************************************************************************
@@ -1119,7 +1150,7 @@ static void race__crashPicture(void) {
  *
  ******************************************************************************/
 static void race__showTimes(void) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		race_amigaShowTimes();
 
 		return;
@@ -1165,10 +1196,8 @@ static void race__showTimes(void) {
  * \param	formatAt		DS offset of the format: "%2.1f", then "%2d".
  * \param	number			The number for "%2d".
  *
- * \details	Part of FUN_1000_c497. The time is the float at DS:0x8bc4;
- * 			"%2.1f" becomes the time in tenths, rounded half up (the
- * 			original's sprintf rounds the exact binary value, which can
- * 			differ on a tie).
+ * \details	Part of FUN_1000_c497. "%2.1f" becomes the time in tenths
+ * 			(race_tenths).
  *
  ******************************************************************************/
 static void race__printTime(
@@ -1186,9 +1215,7 @@ static void race__printTime(
 		return;
 	}
 
-	fpu_Real time = fpu_fromSingle(exe_data(RACE_TIME));
-	fpu_Real half = fpu_div(fpu_fromInt(1), fpu_fromInt(2));
-	long	 tenths = fpu_toLong(fpu_add(fpu_mul(time, fpu_fromInt(10)), half));
+	long tenths = race_tenths();
 
 	snprintf(
 		format,
@@ -1206,6 +1233,30 @@ static void race__printTime(
 		tenths % 10,
 		number
 	);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	The time of the race.
+ *
+ * \return	Tenths of a second.
+ *
+ * \details	Part of FUN_1000_c497 and PC_1000_c497 (Amiga 53:0282). The PC
+ * 			keeps seconds as a float at DS:0x8bc4 and prints them with
+ * 			"%2.1f": rounded half up here (the original's sprintf rounds
+ * 			the exact binary value, which can differ on a tie). The
+ * 			Amiga keeps a word in tenths there (driving_amigaFinish).
+ *
+ ******************************************************************************/
+int32_t race_tenths(void) {
+	if (amiga_rules()) {
+		return exe_readS16(RACE_TIME);
+	}
+
+	fpu_Real time = fpu_fromSingle(exe_data(RACE_TIME));
+	fpu_Real half = fpu_div(fpu_fromInt(1), fpu_fromInt(2));
+
+	return (int32_t)fpu_toLong(fpu_add(fpu_mul(time, fpu_fromInt(10)), half));
 }
 
 /** ****************************************************************************

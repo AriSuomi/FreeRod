@@ -1383,7 +1383,7 @@ void ui_addMoney(
 void ui_statusGear(
 	int16_t index
 ) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		drive_amigaShowGear(index);
 
 		return;

@@ -24,8 +24,10 @@
 ;
 ;-----------------------------------------------------------------------------*/
 
-#define GAME_NEW	   (-1)	  /**< Next step: the new game screen. */
-#define GAME_CANCELLED (-666) /**< Loading failed: start a new game. */
+#define GAME_NEW			  (-1)	 /**< Next step: the new game screen. */
+#define GAME_CANCELLED		  (-666) /**< Loading failed: start a new game. */
+
+#define GAME_AMIGA_LAST_PAINT 13 /**< Amiga paint of ad record 21, the King. */
 
 /*******************************************************************************
 ;

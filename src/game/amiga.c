@@ -135,6 +135,7 @@ static bool amiga__readHunks(
 static amiga__Hunk amiga__hunks[AMIGA_MAX_HUNKS]; /**< The loaded hunks. */
 static int		   amiga__hunkCount;			  /**< Hunks in the file. */
 static bool		   amiga__loaded;				  /**< amiga_load succeeded. */
+static bool		   amiga__pcRules;				  /**< Mixed mode was chosen. */
 
 /*******************************************************************************
 ;
@@ -209,14 +210,44 @@ void amiga_unload(void) {
 
 /** ****************************************************************************
  *
- * \brief	Tell whether Amiga mode is active.
+ * \brief	Choose mixed mode: Amiga looks and sound with the PC's rules.
  *
- * \retval	true	amiga_load succeeded: the game runs from the Amiga files.
- * \retval	false	The PC files are used.
+ * \details	Holds until the program ends, whenever amiga_load is called.
+ * 			Without the Amiga program it changes nothing.
  *
  ******************************************************************************/
-bool amiga_active(void) {
+void amiga_usePcRules(void) {
+	amiga__pcRules = true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tell whether the game looks and sounds like the Amiga's.
+ *
+ * \retval	true	Amiga or mixed mode: amiga_load succeeded.
+ * \retval	false	PC mode.
+ *
+ * \details	For pictures, palettes, layouts, fonts, texts, sounds and the
+ * 			program flow. See amiga_rules for what changes the game.
+ *
+ ******************************************************************************/
+bool amiga_looks(void) {
 	return amiga__loaded;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tell whether the game follows the Amiga's rules.
+ *
+ * \retval	true	Amiga mode: amiga_load succeeded, no amiga_usePcRules.
+ * \retval	false	PC or mixed mode.
+ *
+ * \details	For arithmetic, prices, random draws, timing, driving and the
+ * 			format of saved files.
+ *
+ ******************************************************************************/
+bool amiga_rules(void) {
+	return amiga__loaded && !amiga__pcRules;
 }
 
 /** ****************************************************************************
@@ -246,7 +277,9 @@ const uint8_t * amiga_loadFile(
 	snprintf(folder, sizeof folder, AMIGA_DISK_FOLDER, disk);
 	snprintf(path, sizeof path, "%s/%s", folder, pName);
 
-	return plat_loadFile(plat_fileExists(path) ? path : pName, pSize);
+	bool extracted = plat_fileExists(PLAT_FOLDER_AMIGA, path);
+
+	return plat_loadFile(PLAT_FOLDER_AMIGA, extracted ? path : pName, pSize);
 }
 
 /** ****************************************************************************

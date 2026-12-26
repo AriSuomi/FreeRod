@@ -116,6 +116,10 @@ void input_beginTextInput(
 
 void input_endTextInput(void);
 
+void input_beginDriving(void);
+
+void input_endDriving(void);
+
 /* Amiga mode (input_amiga.c) */
 
 void input_amigaSetFrameRate(

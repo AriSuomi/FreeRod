@@ -57,7 +57,6 @@
 #define GAME_MESSAGE_SCREEN	  0x18	 /**< Screen shown under a message. */
 #define GAME_MAX_CARS		  16	 /**< Car records. */
 #define GAME_MANY_PARTS		  0x83	 /**< Parts from which there is no room. */
-#define GAME_TIME_STEP		  0x222	 /**< Clock ticks an action takes. */
 #define GAME_TEXT_CARS_FULL	  0x0e27 /**< Message: 16 cars. */
 #define GAME_TEXT_PARTS_FULL  0x0e3f /**< Message: too many parts. */
 #define GAME_TEXT_NO_CAR	  0x0efa /**< Message: no car at all. */
@@ -68,7 +67,6 @@
 #define GAME_TEXT_NOT_FREE	  0x199f /**< Message: no money for gas. */
 #define GAME_TEXT_TANK_FULL	  0x19b1 /**< Message: the tank is full. */
 #define GAME_AMIGA_LAST_MODEL 25	 /**< Model of ad record 21. */
-#define GAME_AMIGA_LAST_PAINT 13	 /**< Paint of ad record 21. */
 #define GAME_LOW_GAS		  8		 /**< Gas needed for the street. */
 #define GAME_TANK_FULL		  0x8c	 /**< Gas at which the tank is full. */
 #define GAME_NAME_PICTURE	  0x3f8	 /**< Resource of the name screen. */
@@ -536,7 +534,7 @@ static bool game__play(
 				noCar = exe_readU16(STATE_CAR) == 0;
 				stored = exe_readU16(STATE_STORED_CARS) != 0;
 				mode = noCar && stored ? GARAGE_DRAW : GARAGE_WIPE_IN;
-				globals_gameTime += GAME_TIME_STEP;
+				calendar_spend(CALENDAR_TRIP);
 				break;
 
 			case GAME_CHOICE_STREET:
@@ -567,9 +565,9 @@ static bool game__play(
 					if (gas > GAME_LOW_GAS) {
 						globals_place = STREET_PLACE;
 						game_drive();
-						globals_gameTime += GAME_TIME_STEP;
+						calendar_spend(CALENDAR_TRIP);
 						street_visit();
-						globals_gameTime += GAME_TIME_STEP;
+						calendar_spend(CALENDAR_TRIP);
 						mode = GARAGE_DRAW;
 					} else {
 						game_message(GAME_TEXT_LOW_GAS);
@@ -585,9 +583,9 @@ static bool game__play(
 				} else {
 					globals_place = STATION_PLACE;
 					game_drive();
-					globals_gameTime += GAME_TIME_STEP;
+					calendar_spend(CALENDAR_TRIP);
 					station_visit();
-					globals_gameTime += GAME_TIME_STEP;
+					calendar_spend(CALENDAR_TRIP);
 					mode = GARAGE_DRAW;
 				}
 
@@ -759,13 +757,13 @@ static int16_t game__newGame(void) {
  *
  ******************************************************************************/
 void game_initNewGame(void) {
-	bool	 demo = !amiga_active() && globals_demoMode != 0;
+	bool	 demo = !amiga_looks() && globals_demoMode != 0;
 	uint32_t money = demo ? GAME_DEMO_MONEY : GAME_START_MONEY;
 
 	game_initRecords(1);
 	exe_writeU32(STATE_MONEY, money);
 	exe_writeU16(STATE_UNKNOWN_AE, GAME_UNKNOWN_AE);
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		game__makeAds();
 		road_build(ROAD_NEW_ROUTE);
 	} else {
@@ -839,7 +837,8 @@ void game_initRecords(
  * 			0x629 in its +6 field.
  * 			MakeAds (Amiga 44:013a) has no demo substitution. It fills
  * 			record 21, the car without a driver: model 25 in paint 13,
- * 			not met and unchanged.
+ * 			not met and unchanged. The Amiga has the driver's level, skill
+ * 			and curve speed in another table, so they stay.
  *
  ******************************************************************************/
 static void game__makeAds(void) {
@@ -859,7 +858,7 @@ static void game__makeAds(void) {
 		lists[list][++lists[list][0]] = model;
 	}
 
-	if (!amiga_active() && globals_demoMode != 0) {
+	if (!amiga_looks() && globals_demoMode != 0) {
 		lists[0][0]--;
 	}
 
@@ -873,7 +872,7 @@ static void game__makeAds(void) {
 
 	*exe_data(STATE_ADS_DONE) = 0;
 
-	if (!amiga_active() && globals_demoMode != 0) {
+	if (!amiga_looks() && globals_demoMode != 0) {
 		int16_t demoAd = exe_readS16(STATE_DEMO_AD);
 		int		record = STATE_ADS + demoAd * STATE_AD_SIZE;
 
@@ -883,12 +882,17 @@ static void game__makeAds(void) {
 		exe_writeU16((uint16_t)(record + STATE_AD_PRICE), GAME_DEMO_PRICE);
 	}
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		uint16_t  last = STATE_ADS + STREET_NOBODY * STATE_AD_SIZE;
 		uint8_t * pLast = exe_data(last);
 
-		memset(pLast, 0, STATE_AD_SIZE);
-		exe_writeU16((uint16_t)(last + STATE_AD_CAR), GAME_AMIGA_LAST_MODEL);
+		if (amiga_rules()) {
+			uint16_t carAt = (uint16_t)(last + STATE_AD_CAR);
+
+			memset(pLast + STATE_AD_CAR, 0, STATE_AD_SIZE - STATE_AD_CAR);
+			exe_writeU16(carAt, GAME_AMIGA_LAST_MODEL);
+		}
+
 		pLast[STATE_AD_COLOR] = GAME_AMIGA_LAST_PAINT;
 	}
 }
@@ -919,7 +923,7 @@ void game_makeAd(
 ) {
 	int16_t color;
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		color = random_next(13);
 	} else {
 		do {
@@ -1079,7 +1083,9 @@ static int game__amigaWarning(
  *			same with 57:451c = 2 and PC_1000_ab8b (Amiga 43:18d8).
  *			ShowGarage returns at once when globals_endFlags is set. It
  *			checks for the end of the summer on entry, so before every
- *			choice, and again after it: the choice is dropped then.
+ *			choice, and again after it: the choice is dropped then. A
+ *			player without money and car ends it, too, and then only that
+ *			flag stays.
  *			After the newspaper a car that was there stays parked (mode
  *			2) and a car bought into an empty garage drives in (mode 1).
  *
@@ -1107,7 +1113,7 @@ int16_t game_amigaRun(void) {
 				mode = exe_readU16(STATE_STORED_CARS) ? GARAGE_AMIGA_DRIVE_IN
 													  : GARAGE_AMIGA_PARKED;
 			}
-			globals_gameTime += 300;
+			calendar_spend(CALENDAR_TRIP);
 		}
 		garage_amigaShow(mode);
 		revisit = true;
@@ -1115,6 +1121,10 @@ int16_t game_amigaRun(void) {
 
 		for (;;) {
 			calendar_checkEnd();
+			if (globals_endFlags & GAME_END_BROKE) {
+				/* As on the PC, going broke hides the end of the summer. */
+				globals_endFlags = GAME_END_BROKE;
+			}
 			if (globals_endFlags) {
 				result = game__amigaEnd();
 				if (result == FAME_END_QUIT) {
@@ -1163,10 +1173,10 @@ int16_t game_amigaRun(void) {
 					driving_prepare(-1, DRIVING_PLAYER);
 					globals_place = STATION_PLACE;
 					game_amigaDrive();
-					globals_gameTime += 300;
+					calendar_spend(CALENDAR_TRIP);
 					music_amigaAllow(false);
 					station_amigaVisit();
-					globals_gameTime += 300;
+					calendar_spend(CALENDAR_TRIP);
 					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
 					break;
 
@@ -1174,9 +1184,9 @@ int16_t game_amigaRun(void) {
 					driving_prepare(-1, DRIVING_PLAYER);
 					globals_place = STREET_PLACE;
 					game_amigaDrive();
-					globals_gameTime += 300;
+					calendar_spend(CALENDAR_TRIP);
 					street_amigaVisit();
-					globals_gameTime += 300;
+					calendar_spend(CALENDAR_TRIP);
 					garage_amigaShow(GARAGE_AMIGA_DRIVE_IN);
 					break;
 

@@ -56,4 +56,8 @@ int amigads_build(
 	uint8_t * pImage
 );
 
+int amigads_addLooks(
+	uint8_t * pImage
+);
+
 #endif // GAME_AMIGADS_H_INCLUDED

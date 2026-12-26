@@ -171,8 +171,9 @@ static void screen__amigaSlot(
 static int	screen__statusLeft = 88;
 static int	screen__statusWidth = 160;
 static bool screen__seeCar;
-static bool screen__noFix; /**< No Fix it button on 25 and 26. */
-static int	screen__timeout;
+static bool screen__noFix;	 /**< No Fix it button on 25 and 26. */
+static int	screen__timeout; /**< Units of a wait, 0: no limit. */
+static int	screen__ticks;	 /**< Mixed mode: PC ticks in its place. */
 static bool screen__selling; /**< Screen 7 offers "Sell it". */
 static int	screen__hood[7][4];
 static int	screen__rows[SCREEN_AD_ROWS][3];
@@ -752,7 +753,9 @@ static int16_t screen__amigaEvent(
  * \return	The selected event number.
  *
  * \details	Port of WaitEvent(1) (Amiga 19:01c6) for the manual
- * 			question and WaitEvent(5) for text. Each unit takes six signals.
+ * 			question and WaitEvent(5) for text. Each unit takes six signals
+ * 			and moves the game's clock on; mixed mode has the PC's clock
+ * 			and its ticks (screen__ticks) where a rule sets the time.
  * 			A click beside the hotspots ends a text wait without a key.
  * 			Only the loop of AskManualQuestion (50:0000) cycles colors, once
  * 			a unit while the music is on.
@@ -765,8 +768,9 @@ static int16_t screen__amigaWait(
 	uint32_t *		 pHover,
 	uint16_t *		 pKey
 ) {
-	int signals = 0;
-	int timeouts = 0;
+	int		 signals = 0;
+	int		 timeouts = 0;
+	uint32_t started = globals_ticks;
 
 	uint32_t mouse =
 		INPUT_AMIGA_IDCMP_MOUSEMOVE | INPUT_AMIGA_IDCMP_MOUSEBUTTONS;
@@ -803,8 +807,16 @@ static int16_t screen__amigaWait(
 		input_amigaWaitSignal();
 		input_amigaNullEvent();
 
+		if (screen__ticks &&
+			globals_ticks - started >= (uint32_t)screen__ticks) {
+			return 0;
+		}
+
 		if (++signals % 6 == 0) {
-			globals_gameTime++;
+			if (amiga_rules()) {
+				globals_gameTime++;
+			}
+
 			if (pKey) {
 				int units = screen__timeout ? screen__timeout : SCREEN_CARET;
 
@@ -813,7 +825,8 @@ static int16_t screen__amigaWait(
 				}
 				continue;
 			}
-			if (screen__timeout && ++timeouts == screen__timeout) {
+			if (screen__timeout && !screen__ticks &&
+				++timeouts == screen__timeout) {
 				return 0;
 			}
 			signals = 0;
@@ -884,6 +897,7 @@ int16_t screen_amigaSelect(
  *
  * \param	screen			Descriptor table index.
  * \param	units			Six signals per unit.
+ * \param	ticks			The PC's limit for mixed mode, 0: units there, too.
  *
  * \return	Selected event, or zero when the time is up.
  *
@@ -897,12 +911,14 @@ int16_t screen_amigaSelect(
  ******************************************************************************/
 int16_t screen_amigaPoll(
 	int screen,
-	int units
+	int units,
+	int ticks
 ) {
 	if (!screen__pollPointer) {
 		screen__pollPointer = screen__amigaPointer(video_amigaPointer);
 	}
 	screen__timeout = units;
+	screen__ticks = amiga_rules() ? 0 : ticks;
 
 	int16_t event = screen__amigaWait(
 		screen,
@@ -913,6 +929,7 @@ int16_t screen_amigaPoll(
 	);
 
 	screen__timeout = 0;
+	screen__ticks = 0;
 	return event;
 }
 
@@ -922,6 +939,7 @@ int16_t screen_amigaPoll(
  *
  * \param	screen			Descriptor table index.
  * \param	units			Six signals per unit, at least 1.
+ * \param	ticks			The PC's limit for mixed mode, 0: units there, too.
  *
  * \return	Selected event, or zero when the time is up.
  *
@@ -934,17 +952,20 @@ int16_t screen_amigaPoll(
  ******************************************************************************/
 int16_t screen_amigaWaitOnce(
 	int screen,
-	int units
+	int units,
+	int ticks
 ) {
 	uint32_t		 hover = SCREEN_UNSET;
 	int				 number = video_amigaPointer;
 	plat_ImageHandle pointer = screen__amigaPointer(number);
 
 	screen__timeout = units;
+	screen__ticks = amiga_rules() ? 0 : ticks;
 
 	int16_t event = screen__amigaWait(screen, pointer, number, &hover, NULL);
 
 	screen__timeout = 0;
+	screen__ticks = 0;
 	input_amigaModifyIdcmp(0);
 	plat_setCursor(0, 0, 0, 0, 0);
 	plat_imageDestroy(pointer);
@@ -1721,7 +1742,7 @@ bool screen_amigaBody(
 	screen__amigaButton((base & 0xffff) + SCREEN_RECORD, 0);
 	screen__amigaButton((base & 0xffff) + 2 * SCREEN_RECORD, 0);
 	do {
-		event = screen_amigaPoll(16, 3000);
+		event = screen_amigaPoll(16, 3000, 0);
 	} while (!event);
 	screen_amigaPollEnd();
 	plat_copyRect(2, 0, 82, 50, 156, 36);

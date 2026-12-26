@@ -25,6 +25,11 @@
  * 			--amiga				Amiga mode: use the Amiga files
  * 								(docs/amiga.md), opening, question, name and
  * 								resource viewer
+ * 			--amiga-looks		mixed mode: the Amiga's looks
+ * 								and sound with the PC's rules. Reads the PC
+ * 								files (--data) and the Amiga files
+ * 			--amiga-data DIR	folder with the Amiga files (default:
+ * 								original/Amiga)
  * 			--saves DIR			folder for saved games (default: saves)
  * 			--mod DIR			folder with replacement PNGs, e.g.
  * 								mods/hires (lib1/000.png, ...); Amiga
@@ -59,6 +64,13 @@
  * 								(left, up) .. 100 percent, BUTTONS bit 0
  * 								button 1, bit 1 button 2 (up to 16, in
  * 								order)
+ * 			--drive-log			log both cars after each step of a race, by
+ * 								the PC's rules. To compare two runs, each
+ * 								race starts with the same BIOS tick count
+ * 								modulo 48 and the same wait for a step
+ * 			--drive-at STEP X Y BUTTONS	with --drive-log, --joystick-at
+ * 								after that step of a race (up to 32, in
+ * 								order; every race starts over)
  * 			--race-result FLAGS SPEED	ends every race at "Go !" with
  * 								this outcome (bits 0..7 for
  * 								DS:0x799c, 0x100 won, 0x200 against
@@ -74,6 +86,8 @@
  * 								random generator once the road is made
  * 								(1..30000), so that captures do not
  * 								depend on what the road used
+ * 			--random-at TICKS A B C	the same in every mode, at that time
+ * 								(up to 8, in order)
  * 			--accept-bets		the opponent on the street takes every
  * 								bet (for automated runs)
  * 			--sound-test		play test tones and noise on the speaker
@@ -101,6 +115,8 @@
  * 								moves through the input handler, log the
  * 								window's messages, the pointer and the
  * 								driving bits and exit
+ * 			--rules-test		print prices, speeds and driving records of
+ * 								the mode's rules as text and exit
  * 			--palette-test		Amiga mode: run the color functions
  * 								(fades, car paint, nearest colors,
  * 								screen flags), log the colors and exit
@@ -127,6 +143,8 @@
 #include "game/road.h"
 #include "game/challenge.h"
 #include "game/cursor.h"
+#include "game/drive.h"
+#include "game/driving.h"
 #include "game/exe.h"
 #include "game/game.h"
 #include "game/globals.h"
@@ -137,6 +155,7 @@
 #include "game/question.h"
 #include "game/random.h"
 #include "game/race.h"
+#include "game/rules.h"
 #include "game/save.h"
 #include "game/screen.h"
 #include "game/video.h"
@@ -157,6 +176,13 @@
 #define MAIN_MAX_KEYS		 4	/**< Key texts at most. */
 #define MAIN_MAX_MOVES		 16 /**< Test joystick moves at most. */
 #define MAIN_MAX_POKES		 32 /**< Test writes at most. */
+#define MAIN_MAX_STEERS		 32 /**< Test joystick moves of a race at most. */
+#define MAIN_MAX_DRAWS		 8	/**< Test random states at most. */
+
+#define MAIN_BIOS_EVERY		 3	/**< Countdown to a BIOS tick, at its start. */
+#define MAIN_STEP_EVERY		 3	/**< BIOS ticks between steps of a race. */
+#define MAIN_STEP_CYCLE		 48 /**< Steps and wear meet again after so many. */
+#define MAIN_WEAR_CYCLE		 16 /**< BIOS ticks between wear of the engine. */
 
 #define MAIN_BEATS			 8	   /**< Beats of the interval timer test. */
 #define MAIN_BEAT_LATCH		 35000 /**< Timer latch of the first beats. */
@@ -173,7 +199,9 @@
  */
 typedef struct main__options_tag {
 	const char * pDataDir;	  /**< Folder with the game files. */
+	const char * pAmigaDir;	  /**< Folder with the Amiga files. */
 	bool		 amiga;		  /**< Use the Amiga files. */
+	bool		 mixed;		  /**< With the PC's rules. */
 	const char * pSaveDir;	  /**< Folder for saved games. */
 	const char * pModDir;	  /**< Replacement folder, or NULL. */
 	const char * pScreenshot; /**< Screenshot file, or NULL. */
@@ -194,8 +222,13 @@ typedef struct main__options_tag {
 	int			 keysNext;	  /**< Key text being typed. */
 	int			 moveCount;	  /**< Test joystick moves given. */
 	int			 moveNext;	  /**< Next test joystick move to make. */
+	bool		 driveLog;	  /**< Log the steps of a race. */
+	int			 steerCount;  /**< Joystick moves of a race given. */
+	int			 steerNext;	  /**< Next one to make. */
 	int			 pokeCount;	  /**< Test writes given. */
 	int			 pokeNext;	  /**< Next test write to make. */
+	int			 drawCount;	  /**< Test random states given. */
+	int			 drawNext;	  /**< Next test random state to set. */
 	bool		 soundTest;	  /**< Play the test sounds and exit. */
 	const char * pSoundWav;	  /**< Sound recording, or NULL. */
 	const char * pSoundLog;	  /**< Log of the speaker, or NULL. */
@@ -205,6 +238,7 @@ typedef struct main__options_tag {
 	bool		 timingTest;  /**< Measure the clock and exit. */
 	bool		 inputTest;	  /**< Test the Amiga input and exit. */
 	bool		 paletteTest; /**< Test the Amiga colors and exit. */
+	bool		 rulesTest;	  /**< Print the rules and exit. */
 	bool		 showVersion; /**< Print the version and exit. */
 } main__Options;
 
@@ -255,6 +289,14 @@ typedef struct main__poke_tag {
 	uint8_t	 value;	 /**< The new byte. */
 } main__Poke;
 
+/**
+ * A state of the random generator (--random-at).
+ */
+typedef struct main__draw_tag {
+	long tick;	   /**< Tick of the game clock. */
+	int	 state[3]; /**< The three words. */
+} main__Draw;
+
 /*******************************************************************************
 ;
 ;	S T A T I C   F U N C T I O N S
@@ -263,11 +305,38 @@ typedef struct main__poke_tag {
 
 static void main__exitGame(void);
 
+static bool main__loadModels(void);
+
+static int main__rulesTest(
+	bool amiga
+);
+
 static void main__testHook(void);
+
+static void main__parseMove(
+	char **				 pWords,
+	main__JoystickMove * pMove
+);
+
+static void main__moveStick(
+	const main__JoystickMove * pMove
+);
+
+static void main__driveHook(void);
 
 static long main__testNumber(
 	const char * pValue,
 	long		 maximum
+);
+
+static bool main__parseRandom(
+	const char * pOption,
+	char **		 pWords,
+	int *		 pState
+);
+
+static void main__setRandom(
+	const int * pState
 );
 
 static void main__soundTest(void);
@@ -374,9 +443,22 @@ static main__Keys main__keys[MAIN_MAX_KEYS];
 static main__JoystickMove main__moves[MAIN_MAX_MOVES];
 
 /**
+ * The test joystick moves of the --drive-at options, in order, by step.
+ */
+static main__JoystickMove main__steers[MAIN_MAX_STEERS];
+
+/** Last step of a race that was logged, or -1 outside a race. */
+static int16_t main__driveStep = -1;
+
+/**
  * The test writes of the --poke-at options, in order.
  */
 static main__Poke main__pokes[MAIN_MAX_POKES];
+
+/**
+ * The test random states of the --random-at options, in order.
+ */
+static main__Draw main__draws[MAIN_MAX_DRAWS];
 
 /**
  * Amiga viewer palette override, or -1 to follow the picture.
@@ -387,7 +469,7 @@ static int main__amigaPalette = -1;
  * Amiga mode: the replacement folder, the amiga subfolder of --mod.
  */
 static char main__amigaModDir[512];
-static char main__amigaSaveDir[512]; /**< The saves of the Amiga mode. */
+static char main__amigaSaveDir[512]; /**< Saves with Amiga looks. */
 
 /*******************************************************************************
 ;
@@ -426,7 +508,9 @@ int main(
 ) {
 	main__Options options = {
 		.pDataDir = NULL,
+		.pAmigaDir = NULL,
 		.amiga = false,
+		.mixed = false,
 		.pSaveDir = "saves",
 		.pModDir = NULL,
 		.pScreenshot = NULL,
@@ -445,6 +529,8 @@ int main(
 		.keysCount = 0,
 		.keysNext = 0,
 		.moveCount = 0,
+		.driveLog = false,
+		.steerCount = 0,
 		.moveNext = 0,
 		.soundTest = false,
 		.pSoundWav = NULL,
@@ -455,6 +541,7 @@ int main(
 		.timingTest = false,
 		.inputTest = false,
 		.paletteTest = false,
+		.rulesTest = false,
 		.showVersion = false,
 	};
 
@@ -471,17 +558,29 @@ int main(
 		return 0;
 	}
 
-	if (!options.pDataDir) {
-		options.pDataDir = options.amiga ? "original/Amiga" : "original";
+	if (!options.pAmigaDir) {
+		/* With --amiga alone, --data names the Amiga files. */
+		bool only = options.amiga && !options.mixed && options.pDataDir;
+
+		options.pAmigaDir = only ? options.pDataDir : "original/Amiga";
 	}
 
-	plat_setDataDir(options.pDataDir);
+	if (!options.pDataDir) {
+		options.pDataDir = "original";
+	}
+
+	plat_setDataDir(PLAT_FOLDER_PC, options.pDataDir);
+	plat_setDataDir(PLAT_FOLDER_AMIGA, options.pAmigaDir);
+
+	if (options.mixed) {
+		amiga_usePcRules();
+	}
 
 	if (options.amiga) {
 		snprintf(
 			main__amigaSaveDir,
 			sizeof main__amigaSaveDir,
-			"%s/amiga",
+			options.mixed ? "%s/mixed" : "%s/amiga",
 			options.pSaveDir
 		);
 		options.pSaveDir = main__amigaSaveDir;
@@ -489,6 +588,10 @@ int main(
 
 	plat_setSaveDir(options.pSaveDir);
 	plat_setTestClock(options.fixedClock, options.seed);
+
+	if (options.rulesTest) {
+		return main__rulesTest(options.amiga);
+	}
 
 	if (!plat_init(MAIN_TITLE, options.windowScale, options.renderScale)) {
 		return 1;
@@ -508,7 +611,9 @@ int main(
 
 	plat_setModDir(pModDir);
 
-	if (options.moveCount > 0 && !plat_attachTestJoystick()) {
+	bool stick = options.moveCount > 0 || options.steerCount > 0;
+
+	if (stick && !plat_attachTestJoystick()) {
 		plat_shutdown();
 		return 1;
 	}
@@ -546,7 +651,7 @@ int main(
 	if (options.amiga && !amiga_load()) {
 		plat_log(
 			"could not load the Amiga program from %s",
-			options.pDataDir
+			options.pAmigaDir
 		);
 		plat_shutdown();
 		return 1;
@@ -588,7 +693,7 @@ int main(
 	if (!lib_open()) {
 		plat_log(
 			"could not load the graphics libraries from %s",
-			options.pDataDir
+			options.amiga ? options.pAmigaDir : options.pDataDir
 		);
 		input_shutdown();
 		plat_shutdown();
@@ -624,8 +729,8 @@ int main(
 	main__options = options;
 
 	bool testing = options.shotAt >= 0 || options.clickCount > 0 ||
-		options.keysCount > 0 || options.moveCount > 0 ||
-		options.pokeCount > 0;
+		options.keysCount > 0 || options.moveCount > 0 || options.driveLog ||
+		options.pokeCount > 0 || options.drawCount > 0;
 
 	if (testing) {
 		dos_setServiceHook(main__testHook);
@@ -642,16 +747,14 @@ int main(
 			music_amigaStartRandom();
 		}
 
-		bool models = hotdata_amigaLoadModels();
+		bool models = main__loadModels();
 
 		hotdata_loadHallOfFame();
 
 		road_init();
 
 		if (options.random[0] != 0) {
-			globals_randomSeed1 = (int16_t)options.random[0];
-			globals_randomSeed2 = (int16_t)options.random[1];
-			globals_randomSeed3 = (int16_t)options.random[2];
+			main__setRandom(options.random);
 		}
 
 		video_amigaFadeToBlack();
@@ -663,7 +766,7 @@ int main(
 			plat_log("Amiga manual answer %s", correct ? "correct" : "wrong");
 		}
 		if (!models) {
-			plat_log("Cannot load Amiga car models from SR_data");
+			plat_log("cannot load the car models");
 		} else {
 			int16_t result = game_amigaRun();
 
@@ -806,7 +909,7 @@ static void main__showResource(
 
 	char kind[32];
 
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		snprintf(
 			kind,
 			sizeof kind,
@@ -909,6 +1012,53 @@ static bool main__parseSwitch(
 
 /** ****************************************************************************
  *
+ * \brief	Read the three words of the random generator.
+ *
+ * \param	pOption			Name of the option, for the message.
+ * \param	pWords			Three command-line values.
+ * \param	pState			Output: the words.
+ *
+ * \return	True when all three are in 1..RANDOM_SEED_RANGE.
+ *
+ ******************************************************************************/
+static bool main__parseRandom(
+	const char * pOption,
+	char **		 pWords,
+	int *		 pState
+) {
+	for (int word = 0; word < 3; word++) {
+		pState[word] = atoi(pWords[word]);
+
+		if (pState[word] < 1 || pState[word] > RANDOM_SEED_RANGE) {
+			plat_log(
+				"%s needs three numbers in 1..%d",
+				pOption,
+				RANDOM_SEED_RANGE
+			);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Set the random generator of the game.
+ *
+ * \param	pState			The three words.
+ *
+ ******************************************************************************/
+static void main__setRandom(
+	const int * pState
+) {
+	globals_randomSeed1 = (int16_t)pState[0];
+	globals_randomSeed2 = (int16_t)pState[1];
+	globals_randomSeed3 = (int16_t)pState[2];
+}
+
+/** ****************************************************************************
+ *
  * \brief	Read a nonnegative decimal test argument.
  *
  * \param	pValue			Command-line value.
@@ -985,6 +1135,11 @@ static bool main__parseOptions(
 			continue;
 		}
 
+		if (strcmp(pOption, "--drive-log") == 0) {
+			pOptions->driveLog = true;
+			continue;
+		}
+
 		if (strcmp(pOption, "--viewer") == 0) {
 			pOptions->viewerOnly = true;
 			continue;
@@ -992,6 +1147,16 @@ static bool main__parseOptions(
 
 		if (strcmp(pOption, "--amiga") == 0) {
 			pOptions->amiga = true;
+			continue;
+		}
+
+		if (strcmp(pOption, "--amiga-looks") == 0) {
+			pOptions->mixed = true;
+			continue;
+		}
+
+		if (strcmp(pOption, "--rules-test") == 0) {
+			pOptions->rulesTest = true;
 			continue;
 		}
 
@@ -1031,6 +1196,8 @@ static bool main__parseOptions(
 
 		if (strcmp(pOption, "--data") == 0) {
 			pOptions->pDataDir = pValue;
+		} else if (strcmp(pOption, "--amiga-data") == 0) {
+			pOptions->pAmigaDir = pValue;
 		} else if (strcmp(pOption, "--saves") == 0) {
 			pOptions->pSaveDir = pValue;
 		} else if (strcmp(pOption, "--mod") == 0) {
@@ -1098,20 +1265,33 @@ static bool main__parseOptions(
 				return false;
 			}
 
-			for (int word = 0; word < 3; word++) {
-				const char * pWord = word == 0 ? pValue : pArgv[++index];
-				int			 state = atoi(pWord);
-
-				if (state < 1 || state > RANDOM_SEED_RANGE) {
-					plat_log(
-						"--random-state needs three numbers in 1..%d",
-						RANDOM_SEED_RANGE
-					);
-					return false;
-				}
-
-				pOptions->random[word] = state;
+			if (!main__parseRandom(
+					pOption, pArgv + index, pOptions->random
+				)) {
+				return false;
 			}
+
+			index += 2;
+		} else if (strcmp(pOption, "--random-at") == 0) {
+			if (index + 3 >= argc || pOptions->drawCount == MAIN_MAX_DRAWS) {
+				plat_log(
+					"--random-at needs TICKS A B C (at most %d)",
+					MAIN_MAX_DRAWS
+				);
+				return false;
+			}
+
+			main__Draw * pDraw = &main__draws[pOptions->drawCount++];
+
+			pDraw->tick = atol(pValue);
+
+			if (!main__parseRandom(
+					pOption, pArgv + index + 1, pDraw->state
+				)) {
+				return false;
+			}
+
+			index += 3;
 		} else if (strcmp(pOption, "--game-time") == 0) {
 			long units = main__testNumber(pValue, INT32_MAX);
 
@@ -1166,16 +1346,37 @@ static bool main__parseOptions(
 				return false;
 			}
 
-			main__JoystickMove * pMove = &main__moves[pOptions->moveCount++];
+			main__parseMove(
+				&pArgv[index], &main__moves[pOptions->moveCount++]
+			);
+			index += 3;
+		} else if (strcmp(pOption, "--drive-at") == 0) {
+			if (index + 3 >= argc || pOptions->steerCount == MAIN_MAX_STEERS) {
+				plat_log("--drive-at needs STEP X Y BUTTONS (at most 32)");
+				return false;
+			}
 
-			pMove->tick = atol(pValue);
-			pMove->horizontal = main__percentToAxis(atoi(pArgv[++index]));
-			pMove->vertical = main__percentToAxis(atoi(pArgv[++index]));
-			pMove->buttons = (unsigned)atoi(pArgv[++index]);
+			main__parseMove(
+				&pArgv[index], &main__steers[pOptions->steerCount++]
+			);
+			index += 3;
 		} else {
 			plat_log("unknown option: %s", pOption);
 			return false;
 		}
+	}
+
+	if (pOptions->amiga && pOptions->mixed) {
+		plat_log("use --amiga or --amiga-looks, not both");
+		return false;
+	}
+
+	/* Mixed mode is Amiga mode with other rules. */
+	pOptions->amiga = pOptions->amiga || pOptions->mixed;
+
+	if (pOptions->steerCount > 0 && !pOptions->driveLog) {
+		plat_log("--drive-at needs --drive-log");
+		return false;
 	}
 
 	if (pOptions->fixedClock && pOptions->pSoundWav) {
@@ -1189,11 +1390,13 @@ static bool main__parseOptions(
 		return false;
 	}
 
+	bool amigaOnly = pOptions->amiga && !pOptions->mixed;
+
 	if (pOptions->pStateDump &&
-		(pOptions->shotAt < 0 || pOptions->viewerOnly || pOptions->amiga ||
+		(pOptions->shotAt < 0 || pOptions->viewerOnly || amigaOnly ||
 		 pOptions->timingTest || pOptions->inputTest ||
 		 pOptions->paletteTest || pOptions->soundTest)) {
-		plat_log("--state-dump requires --shot-at in the PC game");
+		plat_log("--state-dump requires --shot-at, and not --amiga");
 		return false;
 	}
 
@@ -1203,6 +1406,50 @@ static bool main__parseOptions(
 	}
 
 	return true;
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Load the opponents, bets and car models of the mode.
+ *
+ * \retval	true	Loaded.
+ * \retval	false	A file is missing or wrong.
+ *
+ * \details	PC: Hot_data. Amiga: SR_data. Mixed: Hot_data for the rules, then
+ * 			the looks from SR_data.
+ *
+ ******************************************************************************/
+static bool main__loadModels(void) {
+	bool rules = amiga_rules() || hotdata_load();
+
+	return rules && (!amiga_looks() || hotdata_amigaLoadModels());
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Print the rules of the mode (--rules-test), without a window.
+ *
+ * \param	amiga			Amiga or mixed mode.
+ *
+ * \return	Exit code: 0, or 1 when the files could not be loaded.
+ *
+ * \details	Not in the original. Mixed mode must print the same as PC mode.
+ *
+ ******************************************************************************/
+static int main__rulesTest(
+	bool amiga
+) {
+	bool program = !amiga || amiga_load();
+	bool loaded = program && exe_load() && main__loadModels();
+
+	if (loaded) {
+		rules_test();
+	}
+
+	exe_unload();
+	amiga_unload();
+
+	return loaded ? 0 : 1;
 }
 
 /** ****************************************************************************
@@ -1410,7 +1657,9 @@ static void main__amigaIntervalBeat(void) {
  * 			time of as many WaitRetraces steps as vertical blanks in a
  * 			second, then of 10 WaitEvent units (6 vertical blank signals
  * 			each: 1000 ms NTSC, 1200 ms PAL) with the frames counted, and
- * 			the first 8 numbers of the runtime's rand.
+ * 			the first 8 numbers of the runtime's rand. Mixed mode also
+ * 			counts the ticks of the PC's timer in 10 seconds (728 and 182
+ * 			BIOS ticks) with the vertical blanks in the same time (600).
  *
  * \param	rate			Amiga mode: vertical blanks a second.
  *
@@ -1418,7 +1667,7 @@ static void main__amigaIntervalBeat(void) {
 static void main__timingTest(
 	int16_t rate
 ) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		uint32_t start = plat_ticksMs();
 
 		screen_waitRetraces(73);
@@ -1470,6 +1719,27 @@ static void main__timingTest(
 	}
 
 	plat_log("rand:%s", line);
+
+	if (amiga_rules()) {
+		return;
+	}
+
+	uint32_t firstTick = globals_ticks;
+	uint32_t firstBios = globals_biosTicks;
+
+	firstFrame = input_amigaFrames();
+	start = plat_ticksMs();
+
+	while (plat_ticksMs() - start < 10000) {
+		dos_service();
+	}
+
+	plat_log(
+		"10000 ms: %lu ticks, %lu BIOS ticks, %lu vertical blanks",
+		(unsigned long)(globals_ticks - firstTick),
+		(unsigned long)(globals_biosTicks - firstBios),
+		(unsigned long)(input_amigaFrames() - firstFrame)
+	);
 }
 
 /** ****************************************************************************
@@ -1491,7 +1761,7 @@ static void main__timingTest(
  *
  ******************************************************************************/
 static void main__inputTest(void) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		plat_log("--input-test: Amiga mode only");
 
 		return;
@@ -1601,7 +1871,7 @@ static void main__pointerTest(void) {
  *
  ******************************************************************************/
 static void main__paletteTest(void) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		plat_log("--palette-test: Amiga mode only");
 
 		return;
@@ -1779,10 +2049,10 @@ static void main__runViewer(
 				running = false;
 			}
 
-			bool paletteKey = amiga_active() && key >= '0' &&
+			bool paletteKey = amiga_looks() && key >= '0' &&
 				key < '0' + AMIGA_PALETTE_COUNT;
 
-			if (paletteKey || (amiga_active() && key == 'a')) {
+			if (paletteKey || (amiga_looks() && key == 'a')) {
 				main__amigaPalette = paletteKey ? key - '0' : -1;
 				main__showResource(shown);
 			}
@@ -1817,7 +2087,7 @@ static void main__runViewer(
 static int main__setViewerPalette(
 	int id
 ) {
-	if (!amiga_active()) {
+	if (!amiga_looks()) {
 		video_setGamePalette();
 
 		return 0;
@@ -1869,7 +2139,7 @@ static int main__setViewerPalette(
  *
  ******************************************************************************/
 static void main__testHook(void) {
-	uint32_t ticks = amiga_active() ? input_amigaFrames() : globals_ticks;
+	uint32_t ticks = amiga_looks() ? input_amigaFrames() : globals_ticks;
 
 	while (main__options.pokeNext < main__options.pokeCount &&
 		   ticks >= (uint32_t)main__pokes[main__options.pokeNext].tick) {
@@ -1878,18 +2148,23 @@ static void main__testHook(void) {
 		*exe_data(pPoke->offset) = pPoke->value;
 	}
 
+	while (main__options.drawNext < main__options.drawCount &&
+		   ticks >= (uint32_t)main__draws[main__options.drawNext].tick) {
+		main__setRandom(main__draws[main__options.drawNext++].state);
+	}
+
 	int	 click = main__options.clickNext;
 	bool clickDue = click < main__options.clickCount &&
 		ticks >= (uint32_t)main__clicks[click].tick;
 
 	if (clickDue) {
 		main__options.clickNext++;
-		if (amiga_active() && main__clicks[click].move) {
+		if (amiga_looks() && main__clicks[click].move) {
 			input_amigaTestMove(
 				(int16_t)main__clicks[click].column,
 				(int16_t)main__clicks[click].row
 			);
-		} else if (amiga_active()) {
+		} else if (amiga_looks()) {
 			input_amigaTestClick(
 				(int16_t)main__clicks[click].column,
 				(int16_t)main__clicks[click].row
@@ -1912,11 +2187,11 @@ static void main__testHook(void) {
 
 	if (moveDue) {
 		main__options.moveNext++;
-		plat_setTestJoystick(
-			main__moves[move].horizontal,
-			main__moves[move].vertical,
-			main__moves[move].buttons
-		);
+		main__moveStick(&main__moves[move]);
+	}
+
+	if (main__options.driveLog) {
+		main__driveHook();
 	}
 
 	while (main__options.keysNext < main__options.keysCount &&
@@ -1978,6 +2253,89 @@ static void main__testHook(void) {
 		lib_close();
 		exe_unload();
 		exit(saved ? 0 : 1);
+	}
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Read a move of the test joystick.
+ *
+ * \param	pWords			Time or step, X and Y in percent, buttons.
+ * \param	pMove			Output: the move.
+ *
+ ******************************************************************************/
+static void main__parseMove(
+	char **				 pWords,
+	main__JoystickMove * pMove
+) {
+	pMove->tick = atol(pWords[0]);
+	pMove->horizontal = main__percentToAxis(atoi(pWords[1]));
+	pMove->vertical = main__percentToAxis(atoi(pWords[2]));
+	pMove->buttons = (unsigned)atoi(pWords[3]);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Move the test joystick.
+ *
+ * \param	pMove			Where to.
+ *
+ ******************************************************************************/
+static void main__moveStick(
+	const main__JoystickMove * pMove
+) {
+	plat_setTestJoystick(pMove->horizontal, pMove->vertical, pMove->buttons);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Follow a race for --drive-log and --drive-at.
+ *
+ * \details	The timer moves the player's car every 12th tick, counted from
+ * 			whenever the program started, and the engine wears by the BIOS
+ * 			tick count. Two runs that reach the race at different times
+ * 			would therefore not drive alike. So the engine does not wear
+ * 			before "Get ready !", and from there on both counts start the
+ * 			same. The first step after that is 12 ticks later. The times
+ * 			follow when the result shows them.
+ *
+ ******************************************************************************/
+static void main__driveHook(void) {
+	bool racing = *exe_data(DRIVE_RACING) != 0;
+
+	rules_logTimes();
+
+	if (!racing || exe_readS16(DRIVE_STATE) == 0) {
+		main__driveStep = -1;
+		main__options.steerNext = 0;
+
+		if (racing) {
+			globals_biosTicks -= globals_biosTicks % MAIN_WEAR_CYCLE;
+			globals_biosTicks++;
+		}
+
+		return;
+	}
+
+	if (main__driveStep < 0) {
+		globals_biosCountdown = MAIN_BIOS_EVERY;
+		*exe_data(DRIVE_STEP_WAIT) = MAIN_STEP_EVERY;
+		globals_biosTicks += MAIN_STEP_CYCLE - 1;
+		globals_biosTicks -= globals_biosTicks % MAIN_STEP_CYCLE;
+	}
+
+	int16_t step = exe_readS16(DRIVING_PLAYER + DRIVING_TIME);
+
+	if (step == main__driveStep) {
+		return;
+	}
+
+	main__driveStep = step;
+	rules_logStep();
+
+	while (main__options.steerNext < main__options.steerCount &&
+		   step >= main__steers[main__options.steerNext].tick) {
+		main__moveStick(&main__steers[main__options.steerNext++]);
 	}
 }
 

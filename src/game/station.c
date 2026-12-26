@@ -55,8 +55,6 @@
 #define STATION_CAR_BOTTOM 0xa9	  /**< Row of the bottom of the car. */
 #define STATION_STRIP_TOP  100	  /**< First row the car moves in. */
 #define STATION_WAIT	   3000	  /**< Ticks event_wait waits. */
-#define STATION_TICKS	   0x14	  /**< Ticks between idle checks. */
-#define STATION_FILL_TICKS 0x4c	  /**< Ticks per fill of 30 units. */
 #define STATION_PATIENCE   0x28	  /**< Idle checks before service. */
 
 /*

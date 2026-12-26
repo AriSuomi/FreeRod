@@ -50,6 +50,7 @@
 #define TOUCH_REPEAT_MS		100	 /**< Repeat time of the held keys. */
 #define TOUCH_CIRCLE_POINTS 40	 /**< Corners of a drawn circle. */
 #define TOUCH_FONT			8	 /**< Size of SDL's debug font. */
+#define TOUCH_FIELD_MARGIN	8	 /**< Room for a finger around a text field. */
 #define TOUCH_LEFT_CORNER	0	 /**< Anchor: bottom left. */
 #define TOUCH_RIGHT_CORNER	1	 /**< Anchor: bottom right. */
 
@@ -163,6 +164,10 @@ static void touch__setKeys(
 );
 
 static void touch__showKeyboard(void);
+
+static bool touch__onField(
+	SDL_FPoint place
+);
 
 static void touch__drawCircle(
 	SDL_FPoint center,
@@ -584,7 +589,8 @@ static void touch__fingerDown(
 	}
 
 	/* The player may have put the keyboard away. */
-	if (touch__typing && !SDL_ScreenKeyboardShown(touch__window)) {
+	if (touch__typing && touch__onField(pFinger->place) &&
+		!SDL_ScreenKeyboardShown(touch__window)) {
 		touch__showKeyboard();
 	}
 
@@ -919,6 +925,31 @@ static void touch__showKeyboard(void) {
 	SDL_SetTextInputArea(touch__window, &area, 0);
 	SDL_StartTextInputWithProperties(touch__window, properties);
 	SDL_DestroyProperties(properties);
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Tell whether a touch is on the text field.
+ *
+ * \param	place			The touch in output pixels.
+ *
+ * \details	Only such a touch brings the keyboard back. One on a button
+ * 			ends the text, and the keyboard would then come up over the
+ * 			next screen.
+ *
+ ******************************************************************************/
+static bool touch__onField(
+	SDL_FPoint place
+) {
+	SDL_Rect picture = plat_inputPicture();
+	float	 left = (float)(touch__field.x - TOUCH_FIELD_MARGIN);
+	float	 top = (float)(touch__field.y - TOUCH_FIELD_MARGIN);
+	float	 x = (place.x - (float)picture.x) * PLAT_WIDTH / (float)picture.w;
+	float	 y = (place.y - (float)picture.y) * PLAT_HEIGHT / (float)picture.h;
+
+	return x >= left && y >= top &&
+		x < left + (float)(touch__field.w + 2 * TOUCH_FIELD_MARGIN) &&
+		y < top + (float)(touch__field.h + 2 * TOUCH_FIELD_MARGIN);
 }
 
 /** ****************************************************************************

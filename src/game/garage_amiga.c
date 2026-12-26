@@ -100,7 +100,6 @@
 #define GARAGE_AMIGA_STICKER_HEIGHT 69
 #define GARAGE_AMIGA_STICKER_EVENT	(-30)  /**< Minus the sticker number. */
 #define GARAGE_AMIGA_STICKER_COST	5	   /**< Dollars. */
-#define GARAGE_AMIGA_STICKER_TIME	300	   /**< Clock units. */
 #define GARAGE_AMIGA_STICKER_MASK	0xe0   /**< Body bits kept with it. */
 #define GARAGE_AMIGA_SIGN			0x1cd8 /**< Sign of screen 0 (hunk 57). */
 
@@ -141,7 +140,7 @@ static void garage__paintSample(
  * \return	The price, a multiple of 5.
  *
  * \details	Part of SellSpareParts (Amiga 48:021c..02d0), the partner of
- * 			garage__partPrice. The base is the part record's own price
+ * 			garage_partPrice. The base is the part record's own price
  * 			(the PC takes 100 for the stock engine; the Amiga's parts
  * 			table has 100 there). With c = (10000 - wear) / 100, engines
  * 			and transmissions fetch base * 9c / 1000 (the PC adds part
@@ -325,7 +324,7 @@ void garage_amigaModifyBody(
 	);
 	cars_amigaDraw(-1, CARS_AMIGA_FLOOR);
 	effects_amigaRemovePart();
-	globals_gameTime += roof ? 4800 : 1200;
+	calendar_spend(roof ? CALENDAR_ROOF : CALENDAR_BUMPER);
 	exe_writeU32(STATE_MONEY, money - price);
 	screen_amigaBankroll();
 }
@@ -375,7 +374,7 @@ void garage_amigaSticker(
 		GARAGE_AMIGA_STICKER_TOP
 	);
 	do {
-		event = screen_amigaPoll(GARAGE_AMIGA_STICKER_SCREEN, 3000);
+		event = screen_amigaPoll(GARAGE_AMIGA_STICKER_SCREEN, 3000, 0);
 	} while (!event);
 	plat_copyRect(
 		2,
@@ -397,7 +396,7 @@ void garage_amigaSticker(
 	*pFlags = (uint8_t)((*pFlags & GARAGE_AMIGA_STICKER_MASK) | sticker);
 	cars_amigaWipeSticker(sticker);
 	screen_amigaPollEnd();
-	globals_gameTime += GARAGE_AMIGA_STICKER_TIME;
+	calendar_spend(CALENDAR_STICKER);
 	exe_writeU32(
 		STATE_MONEY, exe_readU32(STATE_MONEY) - GARAGE_AMIGA_STICKER_COST
 	);
@@ -681,13 +680,13 @@ static int garage__fitGearbox(
 			garage__gearbox(picture, true, false);
 			effects_amigaSlide(false);
 			effects_amigaPartDone();
-			globals_gameTime += 900;
+			calendar_spend(CALENDAR_GEARBOX);
 			return picture;
 		}
 		garage__gearbox(picture, true, true);
 		screen_amigaMessage(25, 0);
 		plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(282)), 32, 10);
-		globals_gameTime += 1200;
+		calendar_spend(CALENDAR_GEARBOX_MISFIT);
 	}
 }
 
@@ -781,7 +780,7 @@ void garage_amigaTransmission(
 		if (!pLevel[0] && !pLevel[1]) {
 			screen_amigaWaitRetraces(GARAGE_AMIGA_WAIT_FREE_GEARBOX);
 			plat_drawImage(panel, 32, 10);
-			globals_gameTime += 900;
+			calendar_spend(CALENDAR_GEARBOX);
 			picture = 0;
 			cars_removePart(slot);
 			effects_amigaRemovePart();
@@ -1078,17 +1077,17 @@ static void garage__hoodRemove(
 				return;
 			}
 			pCar[STATE_CAR_UNKNOWN_1F] = 0;
-			globals_gameTime += 900;
+			calendar_spend(CALENDAR_ENGINE);
 			wait = GARAGE_AMIGA_WAIT_FREE_ENGINE;
 		} else if (slot == 1) {
 			if (pPictures[2] || pPictures[3] || pPictures[4] ||
 				*garage__hoodLevel(car, 1) || *garage__hoodLevel(car, 2)) {
 				return;
 			}
-			globals_gameTime += 450;
+			calendar_spend(CALENDAR_MANIFOLD);
 			wait = GARAGE_AMIGA_WAIT_FREE_INTAKE;
 		} else {
-			globals_gameTime += 225;
+			calendar_spend(CALENDAR_CARB);
 		}
 
 		cars_removePart((uint16_t)(car + STATE_CAR_ENGINE + slot * 2));
@@ -1293,7 +1292,7 @@ static void garage__hoodFit(
 
 		if (count == 0) {
 			pCar[STATE_CAR_UNKNOWN_1F] = 0xff;
-			globals_gameTime += fits ? 900 : 1200;
+			calendar_spend(fits ? CALENDAR_ENGINE : CALENDAR_ENGINE_MISFIT);
 		} else if (count == 1) {
 			uint16_t engine = exe_readU16((uint16_t)(car + STATE_CAR_ENGINE));
 			int		 type = amiga_readU16(
@@ -1308,14 +1307,14 @@ static void garage__hoodFit(
 			spot = 1;
 			bolt = 1;
 			capacity = amiga_readU16(57, 0x4464 + layout * 2) + 2;
-			globals_gameTime += fits ? 450 : 600;
+			calendar_spend(fits ? CALENDAR_MANIFOLD : CALENDAR_MANIFOLD_MISFIT);
 		} else {
 			int carb = (flags & 0xc0) >> 6;
 
 			if (fits) {
 				fits = *amiga_data(57, 0x399d + carb + *pLayout * 3, 1) != 0;
 			}
-			globals_gameTime += fits ? 225 : 300;
+			calendar_spend(fits ? CALENDAR_CARB : CALENDAR_CARB_MISFIT);
 			bolt = 3;
 			slot = 2;
 			spot = amiga_readU16(57, 0x4486 + *pLayout * 6);
@@ -1483,7 +1482,8 @@ static void garage__tuneSound(
  *			(-7, down to -8) the signed byte at PC car +20. The needle
  *			(371) moves two columns per step. The engine runs faster
  *			with the setting: 4 - setting vertical blanks per frame.
- *			Leaving costs 600 seconds on top of WaitEvent's clock.
+ *			Leaving costs 600 units on top of WaitEvent's clock, in
+ *			mixed mode what the PC takes (calendar_spendTuning).
  *			Two voices of the engine sound with the setting. Drawing
  *			goes straight to the display, not through the two
  *			swapped pages of FUN_00040776 and FUN_000407f0.
@@ -1499,6 +1499,7 @@ static void garage__tune(
 	plat_ImageHandle needle = screen_resourceImage(lib_indexFromAmigaId(371));
 	int16_t			 event = 0;
 	int				 frame = 0;
+	uint16_t		 startedAt = (uint16_t)globals_biosTicks;
 
 	plat_drawImage(screen_resourceImage(lib_indexFromAmigaId(325)), 224, 0);
 	plat_fillRect(28, 4, 192, 181, 0);
@@ -1522,7 +1523,7 @@ static void garage__tune(
 		plat_drawImage(needle, *pTuned * 2 + 124, 22);
 		input_amigaWaitFrame();
 		screen_amigaWaitRetraces((int16_t)(4 - *pTuned));
-		event = screen_amigaPoll(31, 1);
+		event = screen_amigaPoll(31, 1, 0);
 		if (event == -10) {
 			if (++*pTuned > 4) {
 				*pTuned = 4;
@@ -1542,7 +1543,7 @@ static void garage__tune(
 	music_amigaAllow(true);
 	music_amigaResume();
 	screen_amigaPollEnd();
-	globals_gameTime += 600;
+	calendar_spendTuning(startedAt);
 }
 
 /** ****************************************************************************
@@ -1658,7 +1659,7 @@ void garage_amigaHood(
 			uint8_t * pWires = exe_data((uint16_t)(car + STATE_CAR_UNKNOWN_1F));
 
 			*pWires = (uint8_t)(-*pWires);
-			globals_gameTime += 59;
+			calendar_spend(CALENDAR_WIRES);
 			moving = GARAGE_AMIGA_WIRES;
 			if ((int8_t)*pWires == -1) {
 				released = 0;
@@ -1667,7 +1668,11 @@ void garage_amigaHood(
 			int		  bolt = action - 1;
 			uint8_t * pLevel = garage__hoodLevel(car, bolt);
 
-			globals_gameTime += 29;
+			calendar_spend(CALENDAR_BOLT);
+			if (bolt >= 3 && !amiga_rules()) {
+				/* The picture has one bolt for the PC's two of a carb. */
+				calendar_spend(CALENDAR_BOLT);
+			}
 			if (loosen[bolt]) {
 				if (--*pLevel < 2) {
 					*pLevel = 0;
@@ -1756,7 +1761,7 @@ void garage_amigaTires(
 		(uint16_t)(car + STATE_CAR_TIRES)
 	);
 	cars_amigaChangeTires(before.tires);
-	globals_gameTime += 600;
+	calendar_spend(CALENDAR_TIRES);
 }
 
 /** ****************************************************************************
@@ -1843,7 +1848,7 @@ void garage_amigaPaint(
 			*pPaint = (uint8_t)paint;
 			video_amigaSetCarPaint(paint);
 			effects_amigaGiveBack();
-			globals_gameTime += 1200;
+			calendar_spend(CALENDAR_PAINT);
 			exe_writeU32(
 				STATE_MONEY,
 				exe_readU32(STATE_MONEY) - GARAGE_AMIGA_PAINT_COST
@@ -1919,7 +1924,7 @@ void garage_amigaInfo(
 		STATE_CAR_TIRES,
 	};
 	int			 top = 41;
-	int			 speed = cars_isComplete(car, 1) ? cars_amigaMaxSpeed(-1) : 0;
+	int			 speed = cars_isComplete(car, 1) ? cars_maxSpeed(-1) : 0;
 	int			 gas = exe_readS16((uint16_t)(car + STATE_CAR_FUEL)) / 10;
 	const char * pFuel = amigads_text(amiga_readU32(57, 0x440c));
 	const char * pSpeed = amigads_text(amiga_readU32(57, 0x4424));
@@ -1957,7 +1962,8 @@ void garage_amigaInfo(
  *
  * \return	Agreed price or zero.
  *
- * \details	OwnedCars and AskCounterOffer (Amiga 48:0480, 036a).
+ * \details	OwnedCars and AskCounterOffer (Amiga 48:0480, 036a). The sums
+ *			are the PC's in mixed mode (garage_saleLimit and the others).
  *
  ******************************************************************************/
 static int garage__amigaHaggle(
@@ -1966,14 +1972,14 @@ static int garage__amigaHaggle(
 ) {
 	char	 digits[6] = { 0 };
 	uint16_t price = exe_readU16((uint16_t)(car + STATE_CAR_PRICE));
-	int		 limit = (int16_t)price * (75 + random_next(20)) / 100;
-	int		 offer = limit;
+	uint16_t limit = garage_saleLimit(price);
+	uint16_t offer = limit;
 	int		 asked = screen_amigaPrice(pName, digits);
 
 	if (asked < 0) {
 		return 0;
 	}
-	if (asked > (int16_t)price * 115 / 100) {
+	if (garage_saleTooHigh(price, (uint16_t)asked)) {
 		screen_amigaMessage(10, 0);
 		return 0;
 	}
@@ -1989,10 +1995,10 @@ static int garage__amigaHaggle(
 		}
 	}
 	for (int round = 0; round < 2 && asked > offer; round++) {
-		offer = limit * ((round ? 91 : 85) + random_next(5)) / 100;
+		offer = garage_saleOffer(limit, round);
 		if (offer < asked) {
 			if (offer % 5) {
-				offer -= offer % 5;
+				offer = (uint16_t)(offer - offer % 5);
 				if (!offer) {
 					offer = 5;
 				}
@@ -2008,7 +2014,7 @@ static int garage__amigaHaggle(
 			}
 		}
 	}
-	if (offer < (uint16_t)(asked * 9) / 10) {
+	if (garage_saleRefused((uint16_t)asked, offer)) {
 		screen_amigaMessage(13, 0);
 		return 0;
 	}
@@ -2123,12 +2129,12 @@ void garage_amigaList(
 				continue;
 			}
 		} else {
-			price = garage_amigaPartPrice(item);
+			price = garage_partPrice(item);
 			if (!screen_amigaOffer(title, price ? 6 : 7, price)) {
 				continue;
 			}
 		}
-		globals_gameTime += cars ? 1200 : 600;
+		calendar_spend(cars ? CALENDAR_SELL_CAR : CALENDAR_SELL_PART);
 		exe_writeU32(STATE_MONEY, exe_readU32(STATE_MONEY) + (uint32_t)price);
 		if (item == active) {
 			cars_amigaDriveOut();

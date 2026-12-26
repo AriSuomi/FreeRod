@@ -115,8 +115,6 @@
 #define PAPER_SHORT_FORMAT	 0x4f88 /**< DS offset: "%d short.". */
 #define PAPER_TEXT_SHORT	 0x0e58 /**< Message: not enough money. */
 #define PAPER_TEXT_BOUGHT	 0x0d22 /**< Message: "It's yours!". */
-#define PAPER_CAR_TIME		 0x444	/**< Game time added when buying a car. */
-#define PAPER_PART_TIME		 0x222	/**< Game time added when buying a part. */
 #define PAPER_MAX_PARTS		 0x82	/**< Parts before the ads close. */
 
 /*******************************************************************************
@@ -404,12 +402,12 @@ void paper_showAds(
 
 			*exe_data((uint16_t)(car + STATE_CAR_PAINT)) = (uint8_t)paint;
 			game_message(-PAPER_TEXT_BOUGHT);
-			globals_gameTime += PAPER_CAR_TIME;
+			calendar_spend(CALENDAR_BUY_CAR);
 			break;
 		}
 
 		cars_addSparePart(index, (int16_t)price);
-		globals_gameTime += PAPER_PART_TIME;
+		calendar_spend(CALENDAR_BUY_PART);
 
 		if (exe_readS16(STATE_PART_COUNT) > PAPER_MAX_PARTS) {
 			break;

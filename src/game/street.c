@@ -77,15 +77,6 @@
 #define STREET_UNCOUNTED 1 /**< STREET_BET_EVENT of a race not counted. */
 
 /*
- * Ticks until the next car: after arriving, after a car, and after the
- * list of opponents was closed without a choice.
- */
-#define STREET_FIRST_WAIT 0x8c
-#define STREET_NEXT_WAIT  0x118
-#define STREET_SHORT_WAIT 5
-#define STREET_LOOK_TIME  0x111 /**< Game clock: looking under a hood. */
-
-/*
  * Looking under the opponent's hood (FUN_1000_a265). The original builds the
  * opponent's car record and its seven part records in its stack frame; the
  * stack is DS:0x8f10..0x990f (SS:SP of the header), unused in the port, so
@@ -537,7 +528,7 @@ void street_visit(void) {
 				} else {
 					street__underHood();
 					looks++;
-					globals_gameTime += STREET_LOOK_TIME;
+					calendar_spend(CALENDAR_LOOK);
 				}
 			}
 		} else if (event == STREET_EVENT_LIST) {
@@ -1009,7 +1000,7 @@ void street_select(
 	exe_writeU16(STATE_GARAGE_BODY, body);
 	exe_writeU16(STATE_GARAGE_TIRES, (uint16_t)((fitted >> 4) & 3));
 	exe_writeU16(STATE_GARAGE_PAINT, (uint16_t)paint);
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		video_amigaPaint = paint;
 		video_amigaSetCarPaint(paint);
 	} else {

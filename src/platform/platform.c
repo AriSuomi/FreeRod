@@ -359,8 +359,10 @@ static int		plat__splitRow = PLAT_HEIGHT; /**< First row below it. */
 static plat__Image plat__images[MAX_IMAGES + 1];
 
 static char plat__modDir[512];		  /**< Replacement folder, or empty. */
-static char plat__dataDir[512] = "."; /**< Folder with the game files. */
 static char plat__saveDir[512] = "."; /**< Folder of the saved games. */
+
+/** Folders with the game files. */
+static char plat__dataDirs[PLAT_FOLDER_COUNT][512] = { ".", "." };
 
 static plat__KeyEvent plat__keys[KEY_QUEUE_SIZE]; /**< Ring buffer. */
 static int			  plat__keyHead;			  /**< Next write position. */
@@ -1002,24 +1004,30 @@ void plat_setModDir(
 
 /** ****************************************************************************
  *
- * \brief	Set the folder that holds the original game files.
+ * \brief	Set a folder that holds original game files.
  *
+ * \param	folder			Which game's files.
  * \param	pDirectory		Folder used by plat_loadFile. NULL means the
  * 							current folder.
  *
  ******************************************************************************/
 void plat_setDataDir(
+	plat_Folder	 folder,
 	const char * pDirectory
 ) {
-	const char * pFolder = pDirectory ? pDirectory : ".";
-
-	snprintf(plat__dataDir, sizeof plat__dataDir, "%s", pFolder);
+	snprintf(
+		plat__dataDirs[folder],
+		sizeof plat__dataDirs[folder],
+		"%s",
+		pDirectory ? pDirectory : "."
+	);
 }
 
 /** ****************************************************************************
  *
  * \brief	Load a game file.
  *
+ * \param	folder			Which game's files.
  * \param	pName			File name in the data folder, e.g. "Lib1".
  * \param	pSize			Output: the file size in bytes.
  *
@@ -1033,12 +1041,13 @@ void plat_setDataDir(
  *
  ******************************************************************************/
 const uint8_t * plat_loadFile(
+	plat_Folder	 folder,
 	const char * pName,
 	size_t *	 pSize
 ) {
 	char path[640];
 
-	snprintf(path, sizeof path, "%s/%s", plat__dataDir, pName);
+	snprintf(path, sizeof path, "%s/%s", plat__dataDirs[folder], pName);
 
 	FILE * pFile = fopen(path, "rb");
 
@@ -1074,6 +1083,7 @@ const uint8_t * plat_loadFile(
  *
  * \brief	Tell whether a game file exists.
  *
+ * \param	folder			Which game's files.
  * \param	pName			File name in the data folder, as for
  * 							plat_loadFile.
  *
@@ -1085,11 +1095,12 @@ const uint8_t * plat_loadFile(
  *
  ******************************************************************************/
 bool plat_fileExists(
+	plat_Folder	 folder,
 	const char * pName
 ) {
 	char path[640];
 
-	snprintf(path, sizeof path, "%s/%s", plat__dataDir, pName);
+	snprintf(path, sizeof path, "%s/%s", plat__dataDirs[folder], pName);
 
 	FILE * pFile = fopen(path, "rb");
 
@@ -1335,13 +1346,16 @@ void plat_log(
  * \param	pText			The line, without a line end.
  *
  * \details	The PC platform writes to the standard output, so that
- * 			scripts can read it. Works before plat_init.
+ * 			scripts can read it. Works before plat_init. The line is
+ * 			written at once: with both outputs in one file, plat_log's
+ * 			lines must not fall inside it.
  *
  ******************************************************************************/
 void plat_print(
 	const char * pText
 ) {
 	puts(pText);
+	(void)fflush(stdout);
 }
 
 /** ****************************************************************************

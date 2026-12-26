@@ -15,12 +15,13 @@ FreeRod is a work in progress. Currently implemented:
 - Driving and 3D road rendering (keyboard, mouse, joystick/gamepad, and touch input)
 - PC-speaker sound and music output (music tracks, sound effects, and driving/tuning sounds, calibrated against DOSBox)
 - Amiga graphics, music, sampled sound effects, driving, races, and saved games
+- Mixed mode: Amiga graphics and sound with the DOS version's rules, driving, and saved games
 - Built-in resource viewer (`--viewer`) and optional hi-res PNG art replacement (`--mod`)
 
 Still in progress:
 
 - Driving verification against the original DOS version
-- Future cleanup for modding, Street Rod SE data support, and mixed DOS/Amiga mode
+- Future cleanup for modding and Street Rod SE data support
 
 ## Requirements
 
@@ -137,11 +138,11 @@ cd android
 
 The build downloads the official SDL3 and SDL3_image packages. The app is written to `android/app/build/outputs/apk/debug/app-debug.apk` and needs Android 5.0 or later.
 
-On the first start, choose the folder or ZIP file with your *Street Rod* files, or the files themselves; the app copies them. Tap to click. While driving, buttons for steering, gas, brake and gears appear at the sides. The on-screen keyboard opens where the game asks for a name or a number, and Back is `Esc`.
+On the first start, choose the folder or ZIP file with your *Street Rod* files, or the files themselves; the app copies them. With the files of both versions, it also offers mixed mode. Tap to click. While driving, buttons for steering, gas, brake and gears appear at the sides. The on-screen keyboard opens where the game asks for a name or a number, and Back is `Esc`.
 
 ## Running
 
-The same executable runs both versions. Paths are relative to the working directory.
+The same executable runs both versions, and a mix of the two. Paths are relative to the working directory.
 Use `--data DIR` to override the data directory for the selected version.
 
 ### DOS (default)
@@ -183,12 +184,25 @@ name, then click it or press `1`–`9`, `0`, `F1`, or `F2`.
 - **Viewer** — Run `freerod --amiga --viewer`. Press `0`–`6` to override the palette or `A` to restore automatic selection.
 - **Captures** — In Amiga mode, `--shot-at` counts vertical blanks.
 
+### Mixed mode
+
+Mixed mode has the graphics, music, and sound effects of the Amiga version and
+the rules, driving, and race pace of the DOS version. It needs the files of
+both versions, in the folders described above.
+
+```sh
+freerod --amiga-looks
+```
+
+- `--data DIR` is the folder with the DOS files and `--amiga-data DIR` the one with the Amiga files.
+- Games are saved in the DOS format in the `mixed` subfolder of the saves directory. You can copy DOS saves (`HOTROD*.SAV`, `Hall_dat`) into it. Do not copy mixed mode saves back to the DOS version: mixed mode has more car colors.
+
 ### Common options
 
-
 - `--data DIR` — game files (default `original/` for DOS or `original/Amiga/` for Amiga)
-- `--saves DIR` — directory for saved games and `Hall_dat` (default: `saves`); the Amiga mode uses its `amiga` subfolder
-- `--mod DIR` — directory with hi-res replacement PNGs (e.g. `lib1/000.png` or `lib2/000.png` for DOS and `amiga/lib/000.png` for Amiga)
+- `--amiga-data DIR` — Amiga files for mixed mode (default: `original/Amiga/`)
+- `--saves DIR` — directory for saved games and `Hall_dat` (default: `saves`); the Amiga mode uses its `amiga` subfolder and mixed mode its `mixed` subfolder
+- `--mod DIR` — directory with hi-res replacement PNGs (e.g. `lib1/000.png` or `lib2/000.png` for DOS and `amiga/lib/000.png` for Amiga and mixed mode)
 - `--scale N` — initial window scale multiplier (default: `3`)
 - `--render-scale N` — internal scene resolution multiplier (default: `4`)
 - `--viewer` — launch the built-in resource viewer (`Left`/`Right` to browse, `Home` for title, `Esc` to quit)

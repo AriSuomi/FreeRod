@@ -64,7 +64,6 @@
 #define SAVE_TYPED_NAME		0x2a2e /**< DS: name line of the save list. */
 #define SAVE_ALERT_TEXT		0x291f /**< DS: text of the alert screen. */
 #define SAVE_NO_NAME_TEXT	0x4ff2 /**< DS: pointer to "type a name" text. */
-#define SAVE_HEADER_SIZE	0x24   /**< Bytes of state at DS:0x7e9a. */
 #define SAVE_EXTRA			0x4970 /**< DS: 8 bytes saved after the parts. */
 #define SAVE_EXTRA_SIZE		8	   /**< Bytes at DS:0x4970. */
 #define SAVE_ADS_SIZE		0x18c  /**< Bytes of ads at DS:0x7ff8. */
@@ -116,12 +115,6 @@ typedef struct save__stream_tag {
 ;
 ;-----------------------------------------------------------------------------*/
 
-static void save__fileName(
-	int16_t slot,
-	char *	pName,
-	size_t	size
-);
-
 static bool save__isBlank(
 	const char * pText
 );
@@ -166,15 +159,6 @@ static bool save__getCars(
 	save__Stream * pStream,
 	uint16_t	   listAt,
 	bool		   single
-);
-
-static bool save__write(
-	const char * pName
-);
-
-static bool save__read(
-	const char * pName,
-	bool *		 pOpened
 );
 
 static uint16_t save__word(
@@ -356,7 +340,7 @@ void save_scanSlots(
 		char	  name[16];
 		size_t	  size = 0;
 
-		save__fileName(slot, name, sizeof name);
+		save_fileName(slot, name, sizeof name);
 
 		const uint8_t * pFile = plat_readSave(name, &size);
 
@@ -452,7 +436,7 @@ int16_t save_load(void) {
 	char name[16];
 
 	cursor_set(CURSOR_HIDE_NOW);
-	save__fileName(
+	save_fileName(
 		(int8_t)*exe_data((uint16_t)(SAVE_SLOT_TABLE + slot - 1)),
 		name,
 		sizeof name
@@ -460,7 +444,7 @@ int16_t save_load(void) {
 
 	bool opened;
 
-	if (!save__read(name, &opened)) {
+	if (!save_read(name, &opened)) {
 		cursor_set(CURSOR_SHOW_NOW);
 		ui_run(SAVE_BAD_SCREEN);
 		cursor_set(CURSOR_HIDE);
@@ -474,6 +458,13 @@ int16_t save_load(void) {
 		return GAME_CANCELLED;
 	}
 
+	uint16_t car = exe_readU16(STATE_CAR);
+
+	if (car != 0) {
+		cars_setPaint((int8_t)*exe_data((uint16_t)(car + STATE_CAR_PAINT)));
+	}
+
+	road_build(exe_readS16(SAVE_ROAD_SEED));
 	cursor_set(CURSOR_SHOW_NOW);
 
 	return 0;
@@ -607,7 +598,7 @@ void save_save(void) {
 
 		char name[16];
 
-		save__fileName(slot, name, sizeof name);
+		save_fileName(slot, name, sizeof name);
 
 		if (answer == SAVE_ANSWER_YES) {
 			plat_deleteSave(name);
@@ -623,7 +614,7 @@ void save_save(void) {
 
 		strcpy((char *)exe_data(STATE_PLAYER_NAME), pNewName);
 
-		if (save__write(name)) {
+		if (save_write(name)) {
 			cursor_set(CURSOR_SHOW_NOW);
 			return;
 		}
@@ -649,7 +640,7 @@ void save_save(void) {
  * 			for saved games instead.
  *
  ******************************************************************************/
-static void save__fileName(
+void save_fileName(
 	int16_t slot,
 	char *	pName,
 	size_t	size
@@ -1024,7 +1015,7 @@ static bool save__getCars(
  * 			file in their order (see the file comment).
  *
  ******************************************************************************/
-static bool save__write(
+bool save_write(
 	const char * pName
 ) {
 	save__Stream stream = { save__buffer, sizeof save__buffer, 0 };
@@ -1062,11 +1053,12 @@ static bool save__write(
  *
  * \details	Part of LoadGame (1000:5cdf..5e9b): the header, then the
  * 			record tables are reset (FUN_1000_3614(0)) and the cars and
- * 			parts read into new records, then the rest. The car paint is
- * 			set and the BIOS start time moved back by the ticks played.
+ * 			parts read into new records, then the rest. The BIOS start time
+ * 			is moved back by the ticks played. The callers set the car
+ * 			paint and lay the road, which is not the same in mixed mode.
  *
  ******************************************************************************/
-static bool save__read(
+bool save_read(
 	const char * pName,
 	bool *		 pOpened
 ) {
@@ -1116,13 +1108,6 @@ static bool save__read(
 		played = (played << 8) | clocks[4 + index];
 	}
 
-	uint16_t car = exe_readU16(STATE_CAR);
-
-	if (car != 0) {
-		cars_setPaint((int8_t)*exe_data((uint16_t)(car + STATE_CAR_PAINT)));
-	}
-
-	road_build(exe_readS16(SAVE_ROAD_SEED));
 	globals_biosTicksAtStart = globals_biosTicks - played;
 
 	return true;

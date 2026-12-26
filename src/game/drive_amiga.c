@@ -12,7 +12,9 @@
  *			The port draws both on page 0 and splits the palette
  *			(plat_setSplit). The player's car moves as on the PC
  *			(drive_moveCar in drive.c). The engine sounds in a race, and
- *			on a cruise while the music is off.
+ *			on a cruise while the music is off. Mixed mode shows and
+ *			sounds all this too, but its steps are the PC's (drive_step),
+ *			whose timer moves the car.
  *
  ******************************************************************************/
 
@@ -338,6 +340,11 @@ static uint32_t drive__amigaStartAt;
  *			sounds on until the results (race_amigaResult) or the end of
  *			a cruise (game_amigaDrive).
  *
+ *			The Amiga's flag for a new gear stays set until the knob is
+ *			there. The PC's is cleared after a frame (drive__drawGear),
+ *			as is the one of mixed mode, because the pull of a gear is
+ *			chosen by it (drive__pickRange).
+ *
  ******************************************************************************/
 int16_t drive_amigaRun(void) {
 	uint16_t car = exe_readU16(STATE_CAR);
@@ -390,9 +397,13 @@ int16_t drive_amigaRun(void) {
 		int16_t wheel = drive__amigaPlayer(DRIVING_WHEEL);
 		int16_t speed = drive__amigaPlayer(DRIVING_SPEED);
 		int16_t revs = drive__amigaPlayer(DRIVING_REVS);
+		bool	shifted = drive__amigaPlayer(DRIVING_GEAR_CHANGED) != 0;
 
-		if (drive__amigaKnobState != DRIVE_AMIGA_KNOB_REST ||
-			drive__amigaPlayer(DRIVING_GEAR_CHANGED) != 0) {
+		if (!amiga_rules()) {
+			drive__amigaSetPlayer(DRIVING_GEAR_CHANGED, 0);
+		}
+
+		if (drive__amigaKnobState != DRIVE_AMIGA_KNOB_REST || shifted) {
 			if (drive__amigaKnobState == DRIVE_AMIGA_KNOB_REST) {
 				drive__amigaKnobState = DRIVE_AMIGA_KNOB_START;
 			}
@@ -426,6 +437,10 @@ int16_t drive_amigaRun(void) {
 				drive__amigaWheel(wheel, exe_readS16(DRIVE_AMIGA__WHEEL));
 			exe_writeU16(DRIVE_AMIGA__WHEEL, (uint16_t)wheel);
 		}
+	}
+
+	if (!amiga_rules()) {
+		driving_end();
 	}
 
 	effects_amigaSiren(false);
@@ -736,10 +751,21 @@ static void drive__amigaSplit(void) {
 static void drive__amigaText(
 	uint32_t offset
 ) {
+	drive_amigaStatus((const char *)amiga_data(DRIVE_AMIGA_DATA, offset, 1));
+}
+
+/** ****************************************************************************
+ *
+ * \brief	Show a text of a drive on the status line.
+ *
+ * \param	pText			The text.
+ *
+ ******************************************************************************/
+void drive_amigaStatus(
+	const char * pText
+) {
 	plat_selectPage(0);
-	screen_amigaShowStatus(
-		(const char *)amiga_data(DRIVE_AMIGA_DATA, offset, 1)
-	);
+	screen_amigaShowStatus(pText);
 }
 
 /** ****************************************************************************
@@ -1315,10 +1341,14 @@ static bool drive__amigaMoved(
  *
  * \details	Port of PC_1000_8ea8 (Amiga 42:059a). Unlike on the PC the
  *			player's car moves here, once a frame, not in a timer
- *			handler.
+ *			handler. Mixed mode runs the PC's step.
  *
  ******************************************************************************/
 static int16_t drive__amigaStep(void) {
+	if (!amiga_rules()) {
+		return drive_step();
+	}
+
 	if (*exe_data(DRIVE_RACING) == 0) {
 		return drive__amigaCruise();
 	}

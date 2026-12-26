@@ -8,6 +8,7 @@
     <string name="choose_files">Choose ZIP or game files</string>
     <string name="play_dos">Play the DOS version</string>
     <string name="play_amiga">Play the Amiga version</string>
+    <string name="play_mixed">Play mixed mode</string>
     <string name="importing">Copying the game files…</string>
     <string name="imported">Ready to play.</string>
     <string name="none_found">No Street Rod files were found there.</string>

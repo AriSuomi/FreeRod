@@ -62,12 +62,12 @@
 #define RACE_WON_FLAGS	 0x7a9e	  /**< u16: bit 0, the player won. */
 #define RACE_SPEED		 0x78e0	  /**< s16: speed (mph) at the end. */
 #define RACE_TIRES_BLOWN 0x787c	  /**< u8: the tires blew (DS:0x78ea). */
-#define RACE_TIME		 0x8bc4	  /**< float: seconds driven. */
+#define RACE_TIME		 0x8bc4	  /**< float: seconds (Amiga: s16 tenths). */
 #define RACE_AVERAGE	 0x7644	  /**< s16: average speed (mph). */
 #define RACE_COVERED	 0x82c8	  /**< s16: percent of the distance. */
-#define RACE_CLEARED_A	 0x53e6	  /**< s16: cleared (driving; unknown). */
-#define RACE_CLEARED_B	 0x82be	  /**< s16: cleared (driving; unknown). */
-#define RACE_CLEARED_C	 0x82bc	  /**< s16: cleared (driving; unknown). */
+#define RACE_CLEARED_A	 0x53e6	  /**< s16: 1 once the times are known. */
+#define RACE_CLEARED_B	 0x82be	  /**< Upper word of DRIVING_DISTANCE. */
+#define RACE_CLEARED_C	 0x82bc	  /**< Lower word of DRIVING_DISTANCE. */
 #define RACE_VIEW_SET	 0x7900	  /**< s16: unknown; if set ... */
 #define RACE_VIEW		 0x7904	  /**< s16: ... this becomes 1. */
 #define RACE_SIREN		 0x58dc	  /**< s16: set by FUN_1f38_7728. */
@@ -160,7 +160,15 @@ bool race_testOutcome(void);
 
 int16_t race_result(void);
 
+void race_limitWear(void);
+
+int32_t race_tenths(void);
+
 void race_takeCar(void);
+
+int16_t race_salePrice(
+	int16_t price
+);
 
 int16_t race_newTires(void);
 

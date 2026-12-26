@@ -85,6 +85,15 @@
 typedef int plat_ImageHandle;
 
 /**
+ * Folders with game files. Mixed mode reads from both.
+ */
+typedef enum plat_folder_tag {
+	PLAT_FOLDER_PC,	   /**< The files of the DOS game. */
+	PLAT_FOLDER_AMIGA, /**< The files of the Amiga game. */
+	PLAT_FOLDER_COUNT, /**< Number of folders. */
+} plat_Folder;
+
+/**
  * Key codes returned by plat_getKey. Printable keys and the control keys
  * below use their ASCII codes (letters in lower case), as DOS getch did.
  * Other keys use codes from 0x100 up. Keypad keys report the key printed
@@ -216,15 +225,18 @@ void plat_setModDir(
 );
 
 void plat_setDataDir(
+	plat_Folder	 folder,
 	const char * pDirectory
 );
 
 const uint8_t * plat_loadFile(
+	plat_Folder	 folder,
 	const char * pName,
 	size_t *	 pSize
 );
 
 bool plat_fileExists(
+	plat_Folder	 folder,
 	const char * pName
 );
 

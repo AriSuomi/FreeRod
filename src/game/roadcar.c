@@ -273,7 +273,7 @@ void roadcar_draw(void) {
 		rect.top = (int16_t)(row - rect.height);
 
 		int16_t lowest =
-			amiga_active() ? ROAD_AMIGA_ROWS - 1 : ROADCAR__LOWEST_ROW;
+			amiga_looks() ? ROAD_AMIGA_ROWS - 1 : ROADCAR__LOWEST_ROW;
 
 		if (position == ROADCAR__JUST_AHEAD &&
 			rect.top + rect.height >= lowest) {
@@ -485,7 +485,7 @@ static void roadcar__blit(
 	const roadpic_Picture * pPicture,
 	const roaddraw_Rect *	pRect
 ) {
-	if (amiga_active()) {
+	if (amiga_looks()) {
 		road_amigaBlit(pPicture, pRect);
 
 		return;

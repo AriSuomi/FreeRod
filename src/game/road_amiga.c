@@ -9,7 +9,7 @@
  *			the roadside objects, signs and cars are scaled pictures where
  *			the PC draws lines. The walk along the road and the ground are
  *			shared with the PC (roadstate.c, roadview.c, roaddraw.c and
- *			roadcar.c, with branches on amiga_active()).
+ *			roadcar.c, with branches on amiga_looks()).
  *
  ******************************************************************************/
 

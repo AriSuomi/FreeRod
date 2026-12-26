@@ -188,17 +188,18 @@ static uint8_t exe__font[EXE_FONT_BYTES];
  * \retval	false	Sr.exe is missing or is not the expected program; the
  * 					reason is logged.
  *
- * \details	In Amiga mode (amiga_load succeeded) the data segment is
- * 			built from the Amiga program instead; Sr.exe is not read.
+ * \details	In Amiga mode (amiga_rules) the data segment is built from the
+ * 			Amiga program instead; Sr.exe is not read. In mixed mode
+ * 			amigads_addLooks lays the Amiga's looks over the PC's data.
  *
  ******************************************************************************/
 bool exe_load(void) {
-	if (amiga_active()) {
+	if (amiga_rules()) {
 		return exe__loadAmiga();
 	}
 
 	size_t			fileSize;
-	const uint8_t * pFile = plat_loadFile(EXE_FILE, &fileSize);
+	const uint8_t * pFile = plat_loadFile(PLAT_FOLDER_PC, EXE_FILE, &fileSize);
 
 	if (!pFile) {
 		plat_log("cannot read %s", EXE_FILE);
@@ -253,6 +254,14 @@ bool exe_load(void) {
 	memcpy(exe__font, pImage + fontStart, EXE_FONT_BYTES);
 	exe__pImage = pImage;
 	exe__imageSize = imageSize;
+
+	if (amiga_looks()) {
+		int problems = amigads_addLooks(exe__pData);
+
+		if (problems > 0) {
+			plat_log("Amiga data: %d regions not filled", problems);
+		}
+	}
 
 	return true;
 }
