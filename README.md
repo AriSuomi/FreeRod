@@ -12,7 +12,7 @@ FreeRod is a work in progress. Currently implemented:
 - Newspaper, classified ads, and buying/selling cars and spare parts
 - Garage, under-the-hood engine work, tires, transmission, paint/bodywork, and gas station
 - Street (Bob's Drive-In), opponent challenges, race outcomes, save/load, and Hall of Fame
-- Driving and 3D road rendering (keyboard, mouse, and joystick/gamepad input)
+- Driving and 3D road rendering (keyboard, mouse, joystick/gamepad, and touch input)
 - PC-speaker sound and music output (music tracks, sound effects, and driving/tuning sounds, calibrated against DOSBox)
 - Amiga graphics, music, sampled sound effects, driving, races, and saved games
 - Mixed mode: Amiga graphics and sound with the DOS version's rules, driving, and saved games
@@ -126,6 +126,19 @@ Finally, tell CMake where to find them when configuring FreeRod:
 cmake --preset gcc -DCMAKE_PREFIX_PATH="$HOME/.local"
 cmake --build --preset gcc-debug
 ```
+
+### Android
+
+The Android app is in `android/`. Open that folder in Android Studio, or build it with the Android SDK (platform 36, CMake 3.22.1 and NDK 28.2.13676358) and JDK 17 or later:
+
+```sh
+cd android
+./gradlew assembleDebug
+```
+
+The build downloads the official SDL3 and SDL3_image packages. The app is written to `android/app/build/outputs/apk/debug/app-debug.apk` and needs Android 5.0 or later.
+
+On the first start, choose the folder or ZIP file with your *Street Rod* files, or the files themselves; the app copies them. Tap to click. While driving, buttons for steering, gas, brake and gears appear at the sides. The on-screen keyboard opens where the game asks for a name or a number, and Back is `Esc`.
 
 ## Running
 

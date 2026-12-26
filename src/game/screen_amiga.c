@@ -1499,6 +1499,7 @@ static int16_t screen__amigaEdit(
 	video_amigaUiColor3 = globals_textColor;
 	plat_copyRect(0, 1, left, top, width, 8);
 	input_amigaSetTextInput(!numeric);
+	plat_beginText(left, top, width, 8, numeric);
 	uint32_t mouse =
 		INPUT_AMIGA_IDCMP_MOUSEMOVE | INPUT_AMIGA_IDCMP_MOUSEBUTTONS;
 
@@ -1522,6 +1523,7 @@ static int16_t screen__amigaEdit(
 		}
 	}
 
+	plat_endText();
 	input_amigaSetTextInput(false);
 	input_amigaModifyIdcmp(0);
 	plat_setCursor(0, 0, 0, 0, 0);
@@ -2397,6 +2399,7 @@ int screen_amigaSlots(
 		plat_copyRect(0, 1, left, top, width, 8);
 		screen__amigaField(left, top, width, pText, caret);
 		input_amigaSetTextInput(true);
+		plat_beginText(left, top, width, 8, false);
 		input_amigaModifyIdcmp(INPUT_AMIGA_IDCMP_RAWKEY | mouse);
 	}
 
@@ -2454,6 +2457,7 @@ int screen_amigaSlots(
 	}
 
 	screen__timeout = 0;
+	plat_endText();
 	input_amigaSetTextInput(false);
 	input_amigaModifyIdcmp(0);
 	plat_setCursor(0, 0, 0, 0, 0);

@@ -519,7 +519,9 @@ static uint16_t drive__amigaSteps;
  * 			The original's loop around the set-up (DS:0x58ee above 1)
  * 			never repeats and is left out, as are DS:0x8228 (compared
  * 			with a local, no effect) and the end of a demo (DS:0x610 =
- * 			99). The port's pass also calls dos_service once.
+ * 			99). The port's pass also calls dos_service once, and it
+ * 			tells the platform when the driving starts and ends, for its
+ * 			on-screen controls.
  *
  ******************************************************************************/
 int16_t drive_run(void) {
@@ -561,6 +563,7 @@ int16_t drive_run(void) {
 
 	plat_copyRect(view, display, 0, 0, PLAT_WIDTH, DRIVE_TOP_ROWS);
 	video_showPalette();
+	plat_setDriving(true);
 
 	int16_t result;
 
@@ -595,6 +598,7 @@ int16_t drive_run(void) {
 		}
 	}
 
+	plat_setDriving(false);
 	screen_resetSaved();
 	plat_copyRect(display, view, 0, 0, PLAT_WIDTH, PLAT_HEIGHT);
 	drive__setSurfaces(DRIVE_SURFACES_NORMAL, display, view);

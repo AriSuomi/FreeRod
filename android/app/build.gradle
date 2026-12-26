@@ -1,0 +1,105 @@
+import java.security.MessageDigest
+
+plugins {
+    id 'com.android.application'
+}
+
+// src/version.h is the only place with the version number.
+def versionText = (file('../../src/version.h').text =~ /define FREEROD_VERSION "([0-9.]+)"/)[0][1]
+def versionParts = versionText.tokenize('.')*.toInteger()
+
+// The official SDL packages for Android: Java classes, headers and libraries.
+def sdlDirectory = layout.buildDirectory.dir('sdl')
+def sdlPackages = [
+    [
+        zip: 'https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-devel-3.4.22-android.zip',
+        sha256: '803fe14168ce74c638b16a1188d845e893cc52f934795af4cd934861907c3907',
+        aar: 'SDL3-3.4.22.aar',
+    ],
+    [
+        zip: 'https://github.com/libsdl-org/SDL_image/releases/download/release-3.4.10/SDL3_image-devel-3.4.10-android.zip',
+        sha256: 'e508db4fa4b01eb1aea983f7874ee48bdfd17ff396e7e774b374fb512477c111',
+        aar: 'SDL3_image-3.4.10.aar',
+    ],
+]
+
+def fetchSdl = tasks.register('fetchSdl') {
+    description = 'Downloads the SDL packages and checks them.'
+    inputs.property('packages', sdlPackages.toString())
+    outputs.dir(sdlDirectory)
+
+    doLast {
+        def folder = sdlDirectory.get().asFile
+
+        folder.mkdirs()
+        sdlPackages.each { sdl ->
+            def zip = new File(temporaryDir, "${sdl.aar}.zip")
+
+            new URI(sdl.zip).toURL().withInputStream { input ->
+                zip.withOutputStream { it << input }
+            }
+
+            def digest = MessageDigest.getInstance('SHA-256').digest(zip.bytes).encodeHex().toString()
+
+            if (digest != sdl.sha256) {
+                throw new GradleException("${sdl.zip}: wrong checksum ${digest}")
+            }
+
+            def archive = new java.util.zip.ZipFile(zip)
+
+            try {
+                def entry = archive.getEntry(sdl.aar)
+
+                new File(folder, sdl.aar).withOutputStream { it << archive.getInputStream(entry) }
+            } finally {
+                archive.close()
+            }
+        }
+    }
+}
+
+android {
+    namespace = 'io.github.arisuomi.freerod'
+    compileSdk = 36
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        applicationId = 'io.github.arisuomi.freerod'
+        minSdk = 21
+        targetSdk = 36
+        versionCode = versionParts[0] * 100 + versionParts[1]
+        versionName = versionText
+
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
+
+        externalNativeBuild {
+            cmake {
+                targets 'freerod'
+            }
+        }
+    }
+
+    buildFeatures {
+        prefab = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('../../CMakeLists.txt')
+            version = '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation files(sdlPackages.collect { sdl -> sdlDirectory.map { it.file(sdl.aar) } }) {
+        builtBy fetchSdl
+    }
+}

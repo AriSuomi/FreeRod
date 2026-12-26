@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FreeRod</string>
+    <string name="intro">FreeRod needs the files of your own copy of Street Rod. Choose the folder or ZIP file they are in, or the files themselves. They are copied into the app.</string>
+    <string name="needed_dos">DOS: Sr.exe, Lib1, Lib2 and Hot_data</string>
+    <string name="needed_amiga">Amiga: the files of both disks (Street_Rod, libstart.p, srl0.wave, srl1.wave, srl.ins, srl.env, msr.note, lib.p, SR_data)</string>
+    <string name="choose_folder">Choose folder</string>
+    <string name="choose_files">Choose ZIP or game files</string>
+    <string name="play_dos">Play the DOS version</string>
+    <string name="play_amiga">Play the Amiga version</string>
+    <string name="importing">Copying the game files…</string>
+    <string name="imported">Ready to play.</string>
+    <string name="none_found">No Street Rod files were found there.</string>
+    <string name="missing">Still missing: %1$s</string>
+    <string name="failed">The files could not be read: %1$s</string>
+    <string name="no_picker">This device has no app to choose files with.</string>
+</resources>
