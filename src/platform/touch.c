@@ -496,13 +496,13 @@ void plat_touchDraw(void) {
 		SDL_FPoint			center = touch__center((touch__Button)button);
 		bool				held = touch__buttonHeld((touch__Button)button) ||
 			touch__gear == (touch__Button)button;
-		SDL_FColor face = { 0.35f, 0.35f, 0.4f, held ? 0.85f : 0.45f };
-		SDL_FColor mark = { 1.0f, 1.0f, 1.0f, 0.9f };
+		SDL_FColor face = { 0.35F, 0.35F, 0.4F, held ? 0.85F : 0.45F };
+		SDL_FColor mark = { 1.0F, 1.0F, 1.0F, 0.9F };
 
 		if (button == TOUCH_GAS) {
-			face.g = 0.6f;
+			face.g = 0.6F;
 		} else if (button == TOUCH_BRAKE) {
-			face.r = 0.75f;
+			face.r = 0.75F;
 		}
 
 		touch__drawCircle(center, radius, face);
@@ -695,7 +695,7 @@ static SDL_FRect touch__area(void) {
 	SDL_GetRenderOutputSize(touch__renderer, &width, &height);
 	SDL_GetWindowSize(touch__window, &windowWidth, &windowHeight);
 
-	SDL_FRect area = { 0.0f, 0.0f, (float)width, (float)height };
+	SDL_FRect area = { 0.0F, 0.0F, (float)width, (float)height };
 
 	if (windowWidth > 0 && windowHeight > 0 &&
 		SDL_GetWindowSafeArea(touch__window, &safe) && safe.w > 0 &&
@@ -739,7 +739,7 @@ static float touch__room(void) {
 static float touch__radius(void) {
 	SDL_FRect area = touch__area();
 
-	return SDL_clamp(touch__room() / 4.4f, area.h * 0.09f, area.h * 0.14f);
+	return SDL_clamp(touch__room() / 4.4F, area.h * 0.09F, area.h * 0.14F);
 }
 
 /** ****************************************************************************
@@ -760,17 +760,17 @@ static SDL_FPoint touch__center(
 	const touch__Look * pLook = &touch__looks[button];
 	SDL_FRect			area = touch__area();
 	float				radius = touch__radius();
-	float				step = radius * 2.2f;
+	float				step = radius * 2.2F;
 	int					column = pLook->column;
 	int					row = pLook->row;
 
-	if (button == TOUCH_GEAR_DOWN && touch__room() < step * 1.9f) {
+	if (button == TOUCH_GEAR_DOWN && touch__room() < step * 1.9F) {
 		column = 0;
 		row = 2;
 	}
 
-	float side = radius * 1.1f + (float)column * step;
-	float bottom = area.y + area.h - radius * 1.4f - (float)row * step;
+	float side = radius * 1.1F + (float)column * step;
+	float bottom = area.y + area.h - radius * 1.4F - (float)row * step;
 
 	if (pLook->corner == TOUCH_LEFT_CORNER) {
 		return (SDL_FPoint) { area.x + side, bottom };
@@ -792,7 +792,7 @@ static SDL_FPoint touch__center(
 static touch__Button touch__buttonAt(
 	SDL_FPoint place
 ) {
-	float		  reach = touch__radius() * 1.5f;
+	float		  reach = touch__radius() * 1.5F;
 	float		  nearest = reach * reach;
 	touch__Button found = TOUCH_NONE;
 
@@ -975,7 +975,7 @@ static void touch__drawCircle(
 
 	for (int index = 0; index < TOUCH_CIRCLE_POINTS; index++) {
 		float angle =
-			2.0f * SDL_PI_F * (float)index / (float)TOUCH_CIRCLE_POINTS;
+			2.0F * SDL_PI_F * (float)index / (float)TOUCH_CIRCLE_POINTS;
 
 		corners[index].position.x = center.x + radius * SDL_cosf(angle);
 		corners[index].position.y = center.y + radius * SDL_sinf(angle);
@@ -1012,14 +1012,14 @@ static void touch__drawArrow(
 	SDL_FColor color
 ) {
 	SDL_Vertex corners[3];
-	float	   reach = radius * 0.5f * (float)direction;
+	float	   reach = radius * 0.5F * (float)direction;
 
 	memset(corners, 0, sizeof corners);
 	corners[0].position = (SDL_FPoint) { center.x + reach, center.y };
 	corners[1].position =
-		(SDL_FPoint) { center.x - reach * 0.7f, center.y - radius * 0.5f };
+		(SDL_FPoint) { center.x - reach * 0.7F, center.y - radius * 0.5F };
 	corners[2].position =
-		(SDL_FPoint) { center.x - reach * 0.7f, center.y + radius * 0.5f };
+		(SDL_FPoint) { center.x - reach * 0.7F, center.y + radius * 0.5F };
 
 	for (int index = 0; index < 3; index++) {
 		corners[index].color = color;
@@ -1043,15 +1043,15 @@ static void touch__drawLabel(
 	const char * pLabel
 ) {
 	float length = (float)(strlen(pLabel) * TOUCH_FONT);
-	float scale = radius * 1.5f / (float)(5 * TOUCH_FONT);
+	float scale = radius * 1.5F / (float)(5 * TOUCH_FONT);
 
 	SDL_SetRenderScale(touch__renderer, scale, scale);
 	SDL_SetRenderDrawColor(touch__renderer, 255, 255, 255, 230);
 	SDL_RenderDebugText(
 		touch__renderer,
-		center.x / scale - length / 2.0f,
-		center.y / scale - (float)TOUCH_FONT / 2.0f,
+		center.x / scale - length / 2.0F,
+		center.y / scale - (float)TOUCH_FONT / 2.0F,
 		pLabel
 	);
-	SDL_SetRenderScale(touch__renderer, 1.0f, 1.0f);
+	SDL_SetRenderScale(touch__renderer, 1.0F, 1.0F);
 }

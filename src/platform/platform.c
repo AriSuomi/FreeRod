@@ -367,7 +367,7 @@ static char plat__dataDirs[PLAT_FOLDER_COUNT][512] = { ".", "." };
 static plat__KeyEvent plat__keys[KEY_QUEUE_SIZE]; /**< Ring buffer. */
 static int			  plat__keyHead;			  /**< Next write position. */
 static int			  plat__keyTail;			  /**< Next read position. */
-static bool			  plat__pressRead;			  /**< A press since the poll. */
+static bool			  plat__pressRead;			  /**< Press since the poll. */
 
 static int		plat__pointerLeft;	 /**< Pointer column, 0..319. */
 static int		plat__pointerTop;	 /**< Pointer row, 0..199. */

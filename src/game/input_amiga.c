@@ -780,7 +780,6 @@ void input_amigaSetTextInput(
 void input_amigaBeginDriving(void) {
 	input__amigaDriving = 1;
 	input__amigaDrivingBits = 0;
-	plat_setDriving(true);
 
 	if (!amiga_rules()) {
 		input__amigaPcInput = true;
@@ -788,6 +787,8 @@ void input_amigaBeginDriving(void) {
 		dos_setKeyboardHandler(input__amigaDriveKey);
 		input_beginDriving();
 	}
+
+	plat_setDriving(true);
 }
 
 /** ****************************************************************************
@@ -801,7 +802,6 @@ void input_amigaBeginDriving(void) {
  ******************************************************************************/
 void input_amigaEndDriving(void) {
 	input__amigaDriving = 0;
-	plat_setDriving(false);
 
 	if (input__amigaPcInput) {
 		input_endDriving();
@@ -812,6 +812,8 @@ void input_amigaEndDriving(void) {
 		input__amigaFireHeld = 1;
 		input__amigaPcInput = false;
 	}
+
+	plat_setDriving(false);
 }
 
 /** ****************************************************************************
