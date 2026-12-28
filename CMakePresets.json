@@ -76,6 +76,21 @@
       "cacheVariables": {
         "CMAKE_C_COMPILER": "clang"
       }
+    },
+    {
+      "name": "ios",
+      "displayName": "iPhone and iPad app (Xcode)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "generator": "Xcode",
+      "binaryDir": "${sourceDir}/build/ios",
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "iOS",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0"
+      }
     }
   ],
   "buildPresets": [

@@ -140,6 +140,21 @@ The build downloads the official SDL3 and SDL3_image packages. The app is writte
 
 On the first start, choose the folder or ZIP file with your *Street Rod* files, or the files themselves; the app copies them. With the files of both versions, it also offers mixed mode. Tap to click. While driving, buttons for steering, gas, brake and gears appear at the sides. The on-screen keyboard opens where the game asks for a name or a number, and Back is `Esc`.
 
+### iPhone and iPad
+
+The app is in `ios/` and needs iOS 15 or later. Build it on a Mac with Xcode and CMake 3.28 or later:
+
+```sh
+cmake --preset ios
+open build/ios/FreeRod.xcodeproj
+```
+
+In Xcode, choose the `freerod` scheme and your iPhone, choose your team under *Signing & Capabilities* of the `freerod` target, and run it. A free Apple ID is enough, but the app then has to be installed again every 7 days; its files and saves stay. If Apple does not accept the identifier `io.github.arisuomi.freerod`, configure with your own: `cmake --preset ios -DFREEROD_BUNDLE_ID=com.example.freerod`. `-DFREEROD_TEAM=...` keeps your team when the project is configured again.
+
+The *iOS app* workflow on GitHub also builds the app, without a signature, as `FreeRod-unsigned.ipa`. A tool that signs apps with your own Apple ID, such as Sideloadly or AltStore, can install it.
+
+The app works like the Android one: import your *Street Rod* files on the first start, and tap to click. There is no Back button, so an `ESC` button is shown while driving and, with `OK`, beside a text field.
+
 ## Running
 
 The same executable runs both versions, and a mix of the two. Paths are relative to the working directory.

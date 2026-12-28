@@ -14,7 +14,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # The portable part (main.c, dos/, game/) as the library freerod_core.
 add_subdirectory(src)
 
-# The PC build: freerod_core with the SDL platform layer.
+if(IOS)
+    # The iPhone and iPad app: the same platform layer in an app bundle.
+    add_subdirectory(ios)
+    return()
+endif()
+
+# The PC and Android builds: freerod_core with the SDL platform layer.
 find_package(SDL3 CONFIG REQUIRED)
 find_package(SDL3_image CONFIG REQUIRED)
 
