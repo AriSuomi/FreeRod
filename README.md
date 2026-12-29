@@ -153,7 +153,7 @@ In Xcode, choose the `freerod` scheme and your iPhone, choose your team under *S
 
 The *iOS app* workflow on GitHub also builds the app, without a signature, as `FreeRod-unsigned.ipa`. A tool that signs apps with your own Apple ID, such as Sideloadly or AltStore, can install it.
 
-The app works like the Android one: import your *Street Rod* files on the first start, and tap to click. There is no Back button, so an `ESC` button is shown while driving and, with `OK`, beside a text field.
+The app works like the Android one: import your *Street Rod* files on the first start, and tap to click. There is no Back button, so an `ESC` button is shown while driving in the DOS version and mixed mode, where it ends a cruise, and, with `OK`, beside a text field. There it first puts away the keyboard, which can cover buttons of the game such as *Old Game*; tap the field to get it back.
 
 ## Running
 

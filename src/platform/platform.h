@@ -384,7 +384,8 @@ void plat_getPointer(
 bool plat_pointerPlaced(void);
 
 void plat_setDriving(
-	bool driving
+	bool driving,
+	bool escape
 );
 
 void plat_beginText(

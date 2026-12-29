@@ -25,9 +25,11 @@
  * 			held and for TOUCH_GAS_MS after that, unless a pedal is used.
  *
  * 			An iPhone has no Back button, and its keyboard for numbers no
- * 			Enter key. There an ESC button is shown in a drive, and ESC and
- * 			OK beside the text field while the game reads a text
- * 			(TOUCH_OWN_KEYS).
+ * 			Enter key. There an ESC button is shown in a drive that Esc can
+ * 			end, and ESC and OK beside the text field while the game reads a
+ * 			text (TOUCH_OWN_KEYS). An iPhone's keyboard has no key to put it
+ * 			away either and can cover buttons of the game, so ESC first does
+ * 			that.
  *
  ******************************************************************************/
 
@@ -243,6 +245,7 @@ static SDL_Renderer * touch__renderer; /**< Its renderer. */
 
 static bool touch__used;	/**< The player has a touch screen. */
 static bool touch__driving; /**< The driving controls are active. */
+static bool touch__escape;	/**< Esc does something in this drive. */
 
 static touch__Finger touch__fingers[TOUCH_FINGERS];
 
@@ -309,14 +312,19 @@ void plat_touchClose(void) {
  * \brief	Show or hide the driving controls.
  *
  * \param	driving			true while the player drives.
+ * \param	escape			The drive reads Esc: show a button for it, where
+ * 							the system has none.
  *
  * \details	Keys and the mouse button held by a finger are released, so
  * 			nothing stays pressed across the change.
  *
  ******************************************************************************/
 void plat_setDriving(
-	bool driving
+	bool driving,
+	bool escape
 ) {
+	touch__escape = escape;
+
 	if (driving == touch__driving) {
 		return;
 	}
@@ -619,6 +627,13 @@ static void touch__fingerDown(
 	if (touch__typing) {
 		touch__Button button = touch__buttonAt(pFinger->place);
 
+		if (button == TOUCH_ESCAPE && SDL_ScreenKeyboardShown(touch__window)) {
+			/* A touch on the field brings it back. */
+			SDL_StopTextInput(touch__window);
+
+			return;
+		}
+
 		if (button != TOUCH_NONE) {
 			int key = button == TOUCH_ESCAPE ? PLAT_KEY_ESCAPE : PLAT_KEY_ENTER;
 
@@ -852,7 +867,8 @@ static bool touch__shown(
 	touch__Button button
 ) {
 	if (button == TOUCH_ESCAPE) {
-		return TOUCH_OWN_KEYS && (touch__driving || touch__typing);
+		return TOUCH_OWN_KEYS &&
+			((touch__driving && touch__escape) || touch__typing);
 	}
 
 	if (button == TOUCH_ENTER) {
