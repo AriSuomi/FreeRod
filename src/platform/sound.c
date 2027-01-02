@@ -360,6 +360,30 @@ void plat_soundClose(void) {
 
 /** ****************************************************************************
  *
+ * \brief	Stop the sound while the player is in another app.
+ *
+ * \param	paused			true to stop it, false to go on.
+ *
+ * \details	The queued changes stay. plat__soundQueue corrects the clocks
+ * 			with the first change after the pause.
+ *
+ ******************************************************************************/
+void plat_soundPause(
+	bool paused
+) {
+	if (!plat__soundStream) {
+		return;
+	}
+
+	if (paused) {
+		SDL_PauseAudioStreamDevice(plat__soundStream);
+	} else {
+		SDL_ResumeAudioStreamDevice(plat__soundStream);
+	}
+}
+
+/** ****************************************************************************
+ *
  * \brief	Set the divisor of the timer chip's channel 2, the pitch of
  * 			the speaker.
  *

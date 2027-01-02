@@ -1,0 +1,37 @@
+name: iOS app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake --preset ios
+
+      - name: Build
+        run: >
+          cmake --build build/ios --config Release --target freerod --
+          -sdk iphoneos CODE_SIGNING_ALLOWED=NO
+
+      # Not signed: the player signs it with an Apple ID while installing.
+      - name: Package
+        run: |
+          mkdir -p build/package/Payload
+          cp -R "$(find build/ios -type d -name FreeRod.app | head -n 1)" build/package/Payload/
+          cd build/package
+          zip -qry FreeRod-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FreeRod-unsigned-ipa
+          path: build/package/FreeRod-unsigned.ipa

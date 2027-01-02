@@ -563,7 +563,7 @@ int16_t drive_run(void) {
 
 	plat_copyRect(view, display, 0, 0, PLAT_WIDTH, DRIVE_TOP_ROWS);
 	video_showPalette();
-	plat_setDriving(true);
+	plat_setDriving(true, true);
 
 	int16_t result;
 
@@ -598,7 +598,7 @@ int16_t drive_run(void) {
 		}
 	}
 
-	plat_setDriving(false);
+	plat_setDriving(false, false);
 	screen_resetSaved();
 	plat_copyRect(display, view, 0, 0, PLAT_WIDTH, PLAT_HEIGHT);
 	drive__setSurfaces(DRIVE_SURFACES_NORMAL, display, view);

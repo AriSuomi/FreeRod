@@ -48,4 +48,8 @@ bool plat_soundOpen(void);
 
 void plat_soundClose(void);
 
+void plat_soundPause(
+	bool paused
+);
+
 #endif // PLATFORM_SOUND_H_INCLUDED

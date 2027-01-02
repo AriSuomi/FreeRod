@@ -24,6 +24,13 @@
  * 			works GEAR+ and the gas, so GEAR+ keeps the gas on while it is
  * 			held and for TOUCH_GAS_MS after that, unless a pedal is used.
  *
+ * 			An iPhone has no Back button, and its keyboard for numbers no
+ * 			Enter key. There an ESC button is shown in a drive that Esc can
+ * 			end, and ESC and OK beside the text field while the game reads a
+ * 			text (TOUCH_OWN_KEYS). An iPhone's keyboard has no key to put it
+ * 			away either and can cover buttons of the game, so ESC first does
+ * 			that.
+ *
  ******************************************************************************/
 
 /*******************************************************************************
@@ -54,6 +61,18 @@
 #define TOUCH_LEFT_CORNER	0	 /**< Anchor: bottom left. */
 #define TOUCH_RIGHT_CORNER	1	 /**< Anchor: bottom right. */
 
+/**
+ * Show buttons for Esc and Enter: the system has no keys for them. A PC build
+ * can define it to try them.
+ */
+#ifndef TOUCH_OWN_KEYS
+#	ifdef SDL_PLATFORM_IOS
+#		define TOUCH_OWN_KEYS 1
+#	else
+#		define TOUCH_OWN_KEYS 0
+#	endif
+#endif
+
 /*******************************************************************************
 ;
 ;	T Y P E S
@@ -71,6 +90,8 @@ typedef enum touch__button_tag {
 	TOUCH_GAS,
 	TOUCH_GEAR_DOWN,
 	TOUCH_GEAR_UP,
+	TOUCH_ESCAPE, /**< TOUCH_OWN_KEYS: in a drive and beside a text. */
+	TOUCH_ENTER,  /**< TOUCH_OWN_KEYS: beside a text. */
 	TOUCH_BUTTONS
 } touch__Button;
 
@@ -82,6 +103,7 @@ typedef enum touch__key_tag {
 	TOUCH_KEY_RIGHT,
 	TOUCH_KEY_UP,
 	TOUCH_KEY_DOWN,
+	TOUCH_KEY_ESCAPE,
 	TOUCH_KEY_SHIFT, /**< Last: the direction key must be down first. */
 	TOUCH_KEYS
 } touch__Key;
@@ -151,6 +173,10 @@ static SDL_FPoint touch__center(
 	touch__Button button
 );
 
+static bool touch__shown(
+	touch__Button button
+);
+
 static touch__Button touch__buttonAt(
 	SDL_FPoint place
 );
@@ -201,6 +227,8 @@ static const touch__Look touch__looks[TOUCH_BUTTONS] = {
 	[TOUCH_GAS] = { TOUCH_RIGHT_CORNER, 0, 0, "GAS",	 0  },
 	[TOUCH_GEAR_DOWN] = { TOUCH_RIGHT_CORNER, 1, 1, "GEAR-", 0  },
 	[TOUCH_GEAR_UP] = { TOUCH_RIGHT_CORNER, 0, 1, "GEAR+", 0	 },
+	[TOUCH_ESCAPE] = { TOUCH_LEFT_CORNER,  0, 0, "ESC",   0	 },
+	[TOUCH_ENTER] = { TOUCH_RIGHT_CORNER, 0, 0, "OK",	  0	},
 };
 
 static const int touch__keyCodes[TOUCH_KEYS] = {
@@ -208,6 +236,7 @@ static const int touch__keyCodes[TOUCH_KEYS] = {
 	[TOUCH_KEY_RIGHT] = PLAT_KEY_RIGHT,
 	[TOUCH_KEY_UP] = PLAT_KEY_UP,
 	[TOUCH_KEY_DOWN] = PLAT_KEY_DOWN,
+	[TOUCH_KEY_ESCAPE] = PLAT_KEY_ESCAPE,
 	[TOUCH_KEY_SHIFT] = ' ',
 };
 
@@ -216,6 +245,7 @@ static SDL_Renderer * touch__renderer; /**< Its renderer. */
 
 static bool touch__used;	/**< The player has a touch screen. */
 static bool touch__driving; /**< The driving controls are active. */
+static bool touch__escape;	/**< Esc does something in this drive. */
 
 static touch__Finger touch__fingers[TOUCH_FINGERS];
 
@@ -259,7 +289,7 @@ void plat_touchOpen(
 	touch__window = pWindow;
 	touch__renderer = pRenderer;
 
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
 	touch__used = true;
 #endif
 }
@@ -282,14 +312,19 @@ void plat_touchClose(void) {
  * \brief	Show or hide the driving controls.
  *
  * \param	driving			true while the player drives.
+ * \param	escape			The drive reads Esc: show a button for it, where
+ * 							the system has none.
  *
  * \details	Keys and the mouse button held by a finger are released, so
  * 			nothing stays pressed across the change.
  *
  ******************************************************************************/
 void plat_setDriving(
-	bool driving
+	bool driving,
+	bool escape
 ) {
+	touch__escape = escape;
+
 	if (driving == touch__driving) {
 		return;
 	}
@@ -449,6 +484,7 @@ void plat_touchUpdate(void) {
 
 	wanted[TOUCH_KEY_LEFT] = touch__buttonHeld(TOUCH_STEER_LEFT);
 	wanted[TOUCH_KEY_RIGHT] = touch__buttonHeld(TOUCH_STEER_RIGHT);
+	wanted[TOUCH_KEY_ESCAPE] = touch__buttonHeld(TOUCH_ESCAPE);
 	wanted[TOUCH_KEY_SHIFT] = touch__gear != TOUCH_NONE;
 
 	if (touch__gear != TOUCH_NONE) {
@@ -477,11 +513,11 @@ void plat_touchPointerRead(void) {
 
 /** ****************************************************************************
  *
- * \brief	Draw the driving controls over the finished picture.
+ * \brief	Draw the buttons over the finished picture.
  *
  ******************************************************************************/
 void plat_touchDraw(void) {
-	if (!touch__driving || !touch__used) {
+	if ((!touch__driving && !touch__typing) || !touch__used) {
 		return;
 	}
 
@@ -492,6 +528,10 @@ void plat_touchDraw(void) {
 	SDL_SetRenderDrawBlendMode(touch__renderer, SDL_BLENDMODE_BLEND);
 
 	for (int button = 0; button < TOUCH_BUTTONS; button++) {
+		if (!touch__shown((touch__Button)button)) {
+			continue;
+		}
+
 		const touch__Look * pLook = &touch__looks[button];
 		SDL_FPoint			center = touch__center((touch__Button)button);
 		bool				held = touch__buttonHeld((touch__Button)button) ||
@@ -582,6 +622,26 @@ static void touch__fingerDown(
 		}
 
 		return;
+	}
+
+	if (touch__typing) {
+		touch__Button button = touch__buttonAt(pFinger->place);
+
+		if (button == TOUCH_ESCAPE && SDL_ScreenKeyboardShown(touch__window)) {
+			/* A touch on the field brings it back. */
+			SDL_StopTextInput(touch__window);
+
+			return;
+		}
+
+		if (button != TOUCH_NONE) {
+			int key = button == TOUCH_ESCAPE ? PLAT_KEY_ESCAPE : PLAT_KEY_ENTER;
+
+			plat_inputKey(key, true);
+			plat_inputKey(key, false);
+
+			return;
+		}
 	}
 
 	if (touch__pPointer != NULL) {
@@ -752,6 +812,9 @@ static float touch__radius(void) {
  *
  * \details	Without room for two columns the gear buttons are above each
  * 			other, so that they do not hide the gear shift on the panel.
+ * 			The buttons beside a text end where its field does: the
+ * 			system moves the picture up until the field is just above the
+ * 			keyboard. ESC is at the top in a drive, away from the thumbs.
  *
  ******************************************************************************/
 static SDL_FPoint touch__center(
@@ -772,6 +835,17 @@ static SDL_FPoint touch__center(
 	float side = radius * 1.1F + (float)column * step;
 	float bottom = area.y + area.h - radius * 1.4F - (float)row * step;
 
+	if (touch__typing) {
+		SDL_Rect picture = plat_inputPicture();
+		int		 last = touch__field.y + touch__field.h;
+		int		 end = picture.y + last * picture.h / PLAT_HEIGHT;
+
+		bottom = (float)end - radius;
+		bottom = SDL_max(bottom, area.y + radius);
+	} else if (button == TOUCH_ESCAPE) {
+		bottom = area.y + radius * 1.4F;
+	}
+
 	if (pLook->corner == TOUCH_LEFT_CORNER) {
 		return (SDL_FPoint) { area.x + side, bottom };
 	}
@@ -781,22 +855,51 @@ static SDL_FPoint touch__center(
 
 /** ****************************************************************************
  *
+ * \brief	Tell whether a button is on the screen.
+ *
+ * \param	button			The button.
+ *
+ * \retval	true	It is shown and works.
+ * \retval	false	It is not there.
+ *
+ ******************************************************************************/
+static bool touch__shown(
+	touch__Button button
+) {
+	if (button == TOUCH_ESCAPE) {
+		return TOUCH_OWN_KEYS &&
+			((touch__driving && touch__escape) || touch__typing);
+	}
+
+	if (button == TOUCH_ENTER) {
+		return TOUCH_OWN_KEYS && touch__typing;
+	}
+
+	return touch__driving;
+}
+
+/** ****************************************************************************
+ *
  * \brief	The button at a place.
  *
  * \param	place			Place in output pixels.
  *
- * \return	The nearest button, if the place is on it or close to it, or
- * 			TOUCH_NONE.
+ * \return	The nearest button, if the place is on it or, in a drive,
+ * 			close to it, or TOUCH_NONE.
  *
  ******************************************************************************/
 static touch__Button touch__buttonAt(
 	SDL_FPoint place
 ) {
-	float		  reach = touch__radius() * 1.5F;
+	float		  reach = touch__radius() * (touch__driving ? 1.5F : 1.0F);
 	float		  nearest = reach * reach;
 	touch__Button found = TOUCH_NONE;
 
 	for (int button = 0; button < TOUCH_BUTTONS; button++) {
+		if (!touch__shown((touch__Button)button)) {
+			continue;
+		}
+
 		SDL_FPoint center = touch__center((touch__Button)button);
 		float	   x = place.x - center.x;
 		float	   y = place.y - center.y;
@@ -843,7 +946,8 @@ static bool touch__buttonHeld(
  *
  * \details	Releases come first. Held direction keys repeat like those of
  * 			a keyboard, because the game forgets held keys when it changes
- * 			screens. The shift key does not: each press shifts.
+ * 			screens. The shift key does not: each press shifts. Nor does
+ * 			Esc, which ends what is on the screen.
  *
  ******************************************************************************/
 static void touch__setKeys(
@@ -863,7 +967,8 @@ static void touch__setKeys(
 	}
 
 	for (int key = 0; key < TOUCH_KEYS; key++) {
-		bool again = repeat && key != TOUCH_KEY_SHIFT;
+		bool again =
+			repeat && key != TOUCH_KEY_SHIFT && key != TOUCH_KEY_ESCAPE;
 
 		if (pWanted[key] && (!touch__keysDown[key] || again)) {
 			plat_inputKey(touch__keyCodes[key], true);

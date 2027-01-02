@@ -368,6 +368,7 @@ static plat__KeyEvent plat__keys[KEY_QUEUE_SIZE]; /**< Ring buffer. */
 static int			  plat__keyHead;			  /**< Next write position. */
 static int			  plat__keyTail;			  /**< Next read position. */
 static bool			  plat__pressRead;			  /**< Press since the poll. */
+static bool			  plat__away;				  /**< iOS shows another app. */
 
 static int		plat__pointerLeft;	 /**< Pointer column, 0..319. */
 static int		plat__pointerTop;	 /**< Pointer row, 0..199. */
@@ -1963,7 +1964,8 @@ bool plat_poll(void) {
 
 	plat__pressRead = false;
 
-	while (SDL_PollEvent(&event)) {
+	/* An app that is away waits here until it is back. */
+	while (SDL_PollEvent(&event) || (plat__away && SDL_WaitEvent(&event))) {
 		if (plat__fixedClock && event.type != SDL_EVENT_QUIT &&
 			event.type != SDL_EVENT_JOYSTICK_BUTTON_DOWN) {
 			continue;
@@ -1972,6 +1974,18 @@ bool plat_poll(void) {
 		switch (event.type) {
 			case SDL_EVENT_QUIT:
 				return false;
+
+#ifdef SDL_PLATFORM_IOS
+			/*
+			 * The app is left or shown again. On Android SDL stops the
+			 * program itself.
+			 */
+			case SDL_EVENT_WINDOW_MINIMIZED:
+			case SDL_EVENT_WINDOW_RESTORED:
+				plat__away = event.type == SDL_EVENT_WINDOW_MINIMIZED;
+				plat_soundPause(plat__away);
+				break;
+#endif
 
 			case SDL_EVENT_RENDER_TARGETS_RESET:
 				/* Composed textures are lost: build them again. */
@@ -2619,7 +2633,7 @@ static bool plat__createWindow(
 	SDL_WindowFlags flags =
 		SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
 	/* Without the system's bars. */
 	flags |= SDL_WINDOW_FULLSCREEN;
 #endif

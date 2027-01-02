@@ -1,6 +1,6 @@
 # freerod_core: the portable part of FreeRod (main.c, dos/, game/).
 # No SDL and no platform code: a build links it with a platform layer that
-# implements platform/platform.h (the PC and Android builds: platform/platform.c,
+# implements platform/platform.h (the PC, Android and iOS builds: platform/platform.c,
 # platform/sound.c and platform/touch.c, see ../CMakeLists.txt). Other projects,
 # such as an STM32 build, can use it with add_subdirectory(FreeRod/src freerod).
 

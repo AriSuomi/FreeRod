@@ -788,7 +788,8 @@ void input_amigaBeginDriving(void) {
 		input_beginDriving();
 	}
 
-	plat_setDriving(true);
+	/* The Amiga's own drives do not read Esc; those by the PC's rules do. */
+	plat_setDriving(true, !amiga_rules());
 }
 
 /** ****************************************************************************
@@ -813,7 +814,7 @@ void input_amigaEndDriving(void) {
 		input__amigaPcInput = false;
 	}
 
-	plat_setDriving(false);
+	plat_setDriving(false, false);
 }
 
 /** ****************************************************************************
